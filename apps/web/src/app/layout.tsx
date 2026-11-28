@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { NextIntlClientProvider } from 'next-intl'
 import { getLocale, getTranslations } from 'next-intl/server'
 import { Inter } from 'next/font/google'
@@ -33,6 +33,8 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', title, description, images: [socialPreview] },
 }
 
+export const viewport: Viewport = { themeColor: '#f4f7f9' }
+
 export default async function RootLayout({
   children,
 }: {
@@ -51,9 +53,12 @@ export default async function RootLayout({
         <NextIntlClientProvider>
           <QueryProvider>
             <Providers>
-              <div className="relative flex min-h-screen flex-col">
+              <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-foreground">
+                {t('skip')}
+              </a>
+              <div className="flex min-h-dvh flex-col print:block">
                 <Header />
-                <main className="flex-1">{children}</main>
+                <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 scroll-mt-28 md:scroll-mt-16">{children}</main>
                 <footer className="border-t px-4 py-4 text-center text-sm text-muted-foreground">
                   {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- The route serves a standalone HTML document. */}
                   <a className="hover:text-primary hover:underline" href="/api/docs">{t('apiDocs')}</a>

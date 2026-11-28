@@ -3,33 +3,27 @@
 
 /* Define your theme with @theme */
 @theme {
-  /* Semantic color tokens using OKLCH for better color perception */
-  --color-background: oklch(100% 0 0);
-  --color-foreground: oklch(14.5% 0.025 264);
+  --color-background: #f4f7f9;
+  --color-foreground: #142236;
 
-  --color-primary: oklch(45% 0.18 264);
-  --color-primary-foreground: oklch(98% 0.01 264);
+  --color-primary: #147442;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #1e4664;
+  --color-secondary-foreground: #ffffff;
 
-  --color-secondary: oklch(55% 0.23 303);
-  --color-secondary-foreground: oklch(98% 0.01 303);
+  --color-muted: #eaf0f4;
+  --color-muted-foreground: #526276;
+  --color-accent: #e9f2ee;
+  --color-accent-foreground: #142236;
 
-  --color-muted: oklch(96% 0.01 264);
-  --color-muted-foreground: oklch(46% 0.02 264);
+  --color-destructive: #b42334;
+  --color-destructive-foreground: #ffffff;
+  --color-border: #d7e0e8;
+  --color-ring: #147442;
 
-  --color-accent: oklch(96% 0.01 264);
-  --color-accent-foreground: oklch(14.5% 0.025 264);
-
-  --color-destructive: oklch(53% 0.22 27);
-  --color-destructive-foreground: oklch(98% 0.01 264);
-
-  --color-border: oklch(91% 0.01 264);
-  --color-ring: oklch(14.5% 0.025 264);
-
-  --color-card: oklch(100% 0 0);
-  --color-card-foreground: oklch(14.5% 0.025 264);
-
-  /* Ring offset for focus states */
-  --color-ring-offset: oklch(100% 0 0);
+  --color-card: #ffffff;
+  --color-card-foreground: #142236;
+  --color-ring-offset: #f4f7f9;
 
   /* Radius tokens */
   --radius-sm: 0.25rem;
@@ -87,33 +81,35 @@
 /* Dark mode variant - use @custom-variant for class-based dark mode */
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-input: var(--color-border);
+}
+
 /* Dark mode theme overrides */
 .dark {
-  --color-background: oklch(14.5% 0.025 264);
-  --color-foreground: oklch(98% 0.01 264);
+  color-scheme: dark;
+  --color-background: #0b1220;
+  --color-foreground: #eef3f9;
 
-  --color-primary: oklch(62% 0.18 264);
-  --color-primary-foreground: oklch(98% 0.01 264);
+  --color-primary: #22c55e;
+  --color-primary-foreground: #0b1220;
+  --color-secondary: #a2c8e8;
+  --color-secondary-foreground: #0b1220;
 
-  --color-secondary: oklch(68% 0.2 303);
-  --color-secondary-foreground: oklch(98% 0.01 303);
-  
-  --color-muted: oklch(22% 0.02 264);
-  --color-muted-foreground: oklch(65% 0.02 264);
+  --color-muted: #1b293c;
+  --color-muted-foreground: #a1b0c4;
+  --color-accent: #1a2b30;
+  --color-accent-foreground: #eef3f9;
 
-  --color-accent: oklch(22% 0.02 264);
-  --color-accent-foreground: oklch(98% 0.01 264);
+  --color-destructive: #fda4af;
+  --color-destructive-foreground: #3f1018;
+  --color-border: #29384d;
+  --color-ring: #22c55e;
 
-  --color-destructive: oklch(42% 0.15 27);
-  --color-destructive-foreground: oklch(98% 0.01 264);
-
-  --color-border: oklch(22% 0.02 264);
-  --color-ring: oklch(83% 0.02 264);
-
-  --color-card: oklch(14.5% 0.025 264);
-  --color-card-foreground: oklch(98% 0.01 264);
-
-  --color-ring-offset: oklch(14.5% 0.025 264);
+  --color-card: #111c2c;
+  --color-card-foreground: #eef3f9;
+  --color-ring-offset: #0b1220;
 }
 
 /* Base styles */

@@ -6,7 +6,7 @@ import { useSession } from 'next-auth/react'
 import { useQuery } from '@tanstack/react-query'
 import { Activity, Shield, TrendingUp, Users } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Container, Grid } from '@/components/ui/grid'
+import { Grid } from '@/components/ui/grid'
 
 interface PlatformStats {
   matchCount: number
@@ -39,9 +39,9 @@ export function PlatformOverview() {
   if (!isAdmin) return null
 
   return (
-    <Container>
+    <section aria-labelledby="platform-overview">
       <div className="mb-8">
-        <h2 className="mb-2 text-2xl font-bold tracking-tight">{t('overview')}</h2>
+        <h2 id="platform-overview" className="mb-2 text-2xl font-bold tracking-tight">{t('overview')}</h2>
         <p className="text-muted-foreground">{t('metrics')}</p>
       </div>
       <Grid cols={4} gap="lg">
@@ -93,6 +93,6 @@ export function PlatformOverview() {
           </CardContent>
         </Card>
       </Grid>
-    </Container>
+    </section>
   )
 }

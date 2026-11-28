@@ -12,9 +12,7 @@ export function BrandLink({ fullName = false }: { fullName?: boolean }) {
       fullName ? 'text-xl sm:text-2xl' : 'whitespace-nowrap text-lg',
     )}>
       <Image src={mark} alt="" width={size} height={size} className="shrink-0" unoptimized />
-      <span className={fullName ? undefined : 'max-[23rem]:sr-only'}>
-        {fullName ? 'Football Analytics Pro' : 'FA Pro'}
-      </span>
+      <span>{fullName ? 'Football Analytics Pro' : 'FA Pro'}</span>
     </Link>
   )
 }

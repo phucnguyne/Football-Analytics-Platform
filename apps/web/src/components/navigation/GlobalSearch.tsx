@@ -70,8 +70,10 @@ export function GlobalSearch() {
       }
     }}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label={t('title')}>
-          <Search aria-hidden="true" className="size-5" />
+        <Button variant="ghost" size="icon" aria-label={t('title')}
+          className="lg:w-auto lg:gap-2 lg:px-3 lg:text-muted-foreground lg:hover:text-foreground">
+          <Search aria-hidden="true" className="size-4.5 shrink-0" />
+          <span aria-hidden="true" className="hidden lg:inline">{t('shortcut')}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="w-[calc(100%-2rem)] max-h-[85dvh] overflow-y-auto rounded-xl">

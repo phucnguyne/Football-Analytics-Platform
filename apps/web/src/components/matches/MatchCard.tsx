@@ -22,11 +22,11 @@ export const MatchCard = memo(function MatchCard({ match }: MatchCardProps) {
 
   return (
     <div
-      className={`group p-4 rounded-xl bg-card border-3 border-border/50 hover:border-primary/50 transition-all duration-300 ${isLive ? "ring-1 ring-red-500/50" : ""}`}
+      className={`group rounded-lg border bg-card p-4 transition-colors hover:border-primary/50 ${isLive ? "ring-1 ring-red-500/50" : ""}`}
     >
       {/* Top row: status + date */}
-      <div className="flex items-start justify-between mb-4">
-        <div className="flex items-center gap-2">
+      <div className="mb-4 flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={match.status} />
           {match.competition && (
             <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground uppercase tracking-wider">
@@ -34,7 +34,7 @@ export const MatchCard = memo(function MatchCard({ match }: MatchCardProps) {
             </span>
           )}
         </div>
-        <div className="text-[10px] text-muted-foreground text-right leading-tight">
+        <div className="shrink-0 text-right text-xs leading-tight text-muted-foreground">
           <p>{format.dateTime(new Date(match.utcDate), { dateStyle: 'medium', timeZone })}</p>
           <p>{format.dateTime(new Date(match.utcDate), { timeStyle: 'short', timeZone })}</p>
         </div>

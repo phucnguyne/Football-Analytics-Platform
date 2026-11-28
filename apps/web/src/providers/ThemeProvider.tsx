@@ -80,7 +80,7 @@ export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 
     const root = document.documentElement
     root.classList.remove('light', 'dark')
     root.classList.add(resolvedTheme)
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#09090b' : '#ffffff')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#0b1220' : '#f4f7f9')
   }, [resolvedTheme])
 
   useEffect(() => {
@@ -89,7 +89,7 @@ export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 
       const accent = teamAccents[teamTheme.accent][resolvedTheme]
       style.setProperty('--color-primary', accent)
       style.setProperty('--color-ring', accent)
-      style.setProperty('--color-primary-foreground', resolvedTheme === 'dark' ? '#101625' : '#ffffff')
+      style.setProperty('--color-primary-foreground', resolvedTheme === 'dark' ? '#0b1220' : '#ffffff')
     } else {
       style.removeProperty('--color-primary')
       style.removeProperty('--color-ring')

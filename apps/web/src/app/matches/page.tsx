@@ -55,12 +55,12 @@ export default function MatchesPage() {
   }, [matches])
 
   return (
-    <Container size="2xl" className="py-10">
+    <Container size="2xl" className="py-7 sm:py-9">
       {/* Header + Competition Selector */}
-      <div className="mb-10 flex flex-col md:flex-row md:items-end gap-4">
+      <div className="mb-6 flex flex-col gap-4 border-b pb-5 xl:flex-row xl:items-end">
         <div className="flex-1">
-          <h1 className="text-4xl font-extrabold tracking-tight mb-2">{t('schedule')}</h1>
-          <p className="text-lg text-muted-foreground">
+          <h1 className="mb-2 text-3xl font-bold tracking-tight">{t('schedule')}</h1>
+          <p className="text-sm text-muted-foreground sm:text-base">
             {t('seasonSchedule', { competition: `${selectedComp.flag} ${selectedComp.name}` })}
           </p>
         </div>
@@ -92,14 +92,14 @@ export default function MatchesPage() {
 
       {/* Upcoming match schedule */}
       {upcomingMatches.length > 0 && (
-        <section className="mb-16">
+        <section className="mb-8">
           <div className="flex items-center gap-4 mb-6">
-            <h2 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-primary to-primary/60 whitespace-nowrap">
+            <h2 className="text-xl font-semibold tracking-tight">
               {t('upcoming')}
             </h2>
             <div className="flex-1 h-px bg-border" />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {upcomingMatches.map((match) => (
               <MatchCard key={match.id} match={match} />
             ))}
@@ -108,26 +108,20 @@ export default function MatchesPage() {
       )}
 
       {/* Full season broken down by matchday */}
-      <div className="space-y-12">
+      <div className="space-y-8">
         {matchdays.map(({ day, matches: dayMatches }) => (
-          <section key={day} className="relative">
-            {/* Floating background panel */}
-            <div className="absolute inset-0 bg-card/20 backdrop-blur-sm border-5 border-border/30 rounded-2xl -z-10" />
+          <section key={day}>
+            <div className="mb-3 flex items-center gap-4">
+              <h2 className="text-xl font-semibold tracking-tight">
+                {day === 0 ? t('groupStage') : t('matchday', { day })}
+              </h2>
+              <div className="h-px flex-1 bg-border" />
+            </div>
 
-            <div className="p-6 md:p-8">
-              {/* Matchday header */}
-              <div className="flex items-center gap-4 mb-6">
-                <h2 className="text-2xl font-bold text-foreground/80 whitespace-nowrap">
-                  {day === 0 ? t('groupStage') : t('matchday', { day })}
-                </h2>
-                <div className="flex-1 h-px bg-border/30" />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {dayMatches.map((match) => (
-                  <MatchCard key={match.id} match={match} />
-                ))}
-              </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {dayMatches.map((match) => (
+                <MatchCard key={match.id} match={match} />
+              ))}
             </div>
           </section>
         ))}
