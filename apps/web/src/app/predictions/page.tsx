@@ -8,56 +8,14 @@ import React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Container } from "@/components/ui/grid";
-import { useQuery } from "@tanstack/react-query";
+import { useSeasonForecast } from "@/hooks/useSeasonForecast";
 import { PageSkeleton } from "@/components/ui/Skeleton";
-
-interface TeamPrediction {
-  teamId: number;
-  name: string;
-  shortName: string;
-  crest: string | null;
-  currentPosition: number;
-  predictedPosition: number;
-  currentPoints: number;
-  currentPlayed: number;
-  currentGD: number;
-  avgPoints: number;
-  titleProb: number;
-  topFourProb: number;
-  relegationProb: number;
-}
-
-interface SeasonPrediction {
-  competition: string;
-  season: number;
-  source: string;
-  simulations: number;
-  matchesPlayed: number;
-  matchesRemaining: number;
-  leagueAvgHomeGoals: number;
-  leagueAvgAwayGoals: number;
-  formHalfLifeDays: number;
-  strengthPriorMatches: number;
-  teams: TeamPrediction[];
-}
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/button";
 
 function getErrorStatus(error: unknown): number | undefined {
   return typeof error === 'object' && error !== null && 'status' in error &&
     typeof error.status === 'number' ? error.status : undefined
-}
-
-async function fetchSeasonPrediction(): Promise<SeasonPrediction> {
-  const res = await fetch("/api/predictions/season");
-  if (!res.ok) {
-    // Propagate the error body so the UI can show a specific message
-    const body = await res.json().catch(() => ({}));
-    const err = new Error(
-      body?.error ?? "Failed to fetch predictions",
-    ) as Error & { status: number };
-    err.status = res.status;
-    throw err;
-  }
-  return res.json();
 }
 
 function ProbBar({
@@ -86,21 +44,13 @@ export default function PredictionsPage() {
   const t = useTranslations('Forecast')
   const common = useTranslations('Common')
   const { data: session, status } = useSession()
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["season-prediction", session?.user.id],
-    enabled: status === "authenticated",
-    queryFn: fetchSeasonPrediction,
-    staleTime: 1000 * 60 * 10, // cache 10 min
-    retry: false,
-  });
+  const { data, isLoading, isError, error } = useSeasonForecast(session?.user.id);
 
   if (status === "loading" || isLoading) return <PageSkeleton variant="table" />;
   if (status === "unauthenticated" || getErrorStatus(error) === 401) {
     return (
-      <Container className="space-y-4 py-10">
-        <h1 className="text-3xl font-bold">{t('title')}</h1>
-        <Link className="text-primary hover:underline" href={loginLink('/predictions')}>{common('signIn')}</Link>
-      </Container>
+      <PageHeader title={t('title')} eyebrow="Poisson"
+        actions={<Button asChild><Link href={loginLink('/predictions')}>{common('signIn')}</Link></Button>} />
     );
   }
 
@@ -111,13 +61,10 @@ export default function PredictionsPage() {
     const isProviderUnavailable = status === 502;
 
     return (
-      <Container className="py-10">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
-            <span className="text-4xl">🔮</span> {t('title')}
-          </h1>
-        </div>
-        <div className="flex flex-col items-center justify-center text-center py-20 bg-card rounded-2xl border">
+      <>
+        <PageHeader title={t('title')} eyebrow="Poisson" />
+        <Container className="py-7">
+        <section className="broadcast-panel flex flex-col items-center justify-center px-4 py-16 text-center">
           <span className="text-5xl mb-6">{isNoData ? "📊" : "⚠️"}</span>
           <h2 className="text-xl font-bold mb-3">
             {isNoData ? t('insufficient') : t('unavailable')}
@@ -129,30 +76,26 @@ export default function PredictionsPage() {
                 ? t('providerError')
                 : t('error')}
           </p>
-        </div>
-      </Container>
+        </section>
+        </Container>
+      </>
     );
   }
 
   if (!data) return null;
 
   return (
-    <Container className="py-10">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
-          <span className="text-4xl">🔮</span> {t('competition', { competition: data.competition })}
-        </h1>
-        <p className="text-muted-foreground">
-          {t('overview', {
+    <>
+      <PageHeader title={t('competition', { competition: data.competition })} eyebrow="Poisson"
+        description={t('overview', {
             season: `${data.season}/${String(data.season + 1).slice(-2)}`,
             matches: data.matchesRemaining,
             runs: data.simulations,
-          })}
-        </p>
-      </div>
+          })} />
+      <Container className="py-7">
 
       {/* Model Info */}
-      <div className="bg-card p-5 rounded-2xl border mb-8 flex flex-wrap gap-6 text-sm">
+      <div className="broadcast-panel mb-7 flex flex-wrap gap-5 p-4 text-sm sm:p-5">
         <div>
           <span className="text-muted-foreground">{t('played')}</span>{" "}
           <span className="font-bold">{data.matchesPlayed}</span>
@@ -444,6 +387,7 @@ export default function PredictionsPage() {
           as new results arrive.
         </p>
       </section>
-    </Container>
+      </Container>
+    </>
   );
 }

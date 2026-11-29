@@ -3,6 +3,8 @@
 import { Suspense, use, useEffect } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import Image from "next/image";
+import stadium from "@/assets/brand/broadcast-stadium.webp";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Container } from "@/components/ui/grid";
@@ -154,15 +156,18 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
-    <Container className="py-6 sm:py-10">
-      <Link href="/matches" className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-primary sm:mb-6">
+    <>
+      <section data-no-reveal className="relative isolate overflow-hidden border-b bg-card">
+      <Image src={stadium} alt="" fill sizes="100vw" className="-z-20 object-cover object-[center_62%] opacity-30" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(115deg,color-mix(in_srgb,var(--color-secondary)_22%,var(--color-background)),transparent_65%),linear-gradient(0deg,var(--color-background),transparent_85%)]" />
+      <Container className="py-5 sm:py-8">
+      <Link href="/matches" className="mb-4 inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-primary sm:mb-6">
         <span aria-hidden="true">←</span> {t("back")}
       </Link>
 
-      <section className="mb-6 rounded-2xl border bg-card bg-gradient-to-b from-primary/[.07] to-transparent px-3 py-5 sm:px-8 sm:py-8">
         <h1 className="sr-only">{match.homeTeam.name} {t("versus")} {match.awayTeam.name}</h1>
         <div className="text-center">
-          {match.competition?.name && <p className="text-sm font-bold text-primary">{match.competition.name}</p>}
+          {match.competition?.name && <p className="broadcast-label text-primary">{match.competition.name}</p>}
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:text-sm">
             {status && <StatusBadge status={status} />}
             {playing && currentMinute != null && <span className="font-bold text-primary">{currentMinute}&apos;</span>}
@@ -172,17 +177,17 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
             </time>
           </div>
         </div>
-        <div className="mx-auto mt-6 grid max-w-3xl grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 text-center sm:mt-8 sm:gap-6">
+        <div className="mx-auto mt-6 grid max-w-5xl grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-center sm:mt-8 sm:gap-5">
           {teams.map((team, index) => (
             <Link key={team.id} href={`/teams/${team.id}`}
-              className={`row-start-1 flex min-w-0 flex-col items-center gap-2 text-sm font-semibold transition-colors hover:text-primary sm:gap-3 sm:text-lg ${index === 0 ? "col-start-1" : "col-start-3"}`}>
+              className={`row-start-1 flex min-w-0 flex-col items-center gap-2 text-sm font-black uppercase italic transition-colors hover:text-primary sm:gap-3 lg:px-1 lg:text-2xl ${index === 0 ? "col-start-1 lg:flex-row-reverse" : "col-start-3 lg:flex-row"}`}>
               <TeamCrest team={team} size={72} className="max-h-12 max-w-12 sm:max-h-none sm:max-w-none" />
-              <span>{team.name}</span>
+              <span className="min-w-0 break-words">{team.shortName || team.name}</span>
             </Link>
           ))}
-          <div className="col-start-2 row-start-1 self-start pt-1 sm:pt-2">
-            <p className="whitespace-nowrap text-3xl font-black tabular-nums tracking-tight sm:text-5xl">
-              {hasScore ? `${homeGoals} – ${awayGoals}` : t("versus")}
+          <div className="broadcast-panel col-start-2 row-start-1 min-w-20 rounded-sm bg-card/90 px-2.5 py-3 text-center backdrop-blur md:min-w-42 md:px-5 md:py-4">
+            <p className="font-mono text-3xl font-bold whitespace-nowrap tabular-nums tracking-tight sm:text-5xl">
+              {hasScore ? `${homeGoals} : ${awayGoals}` : t("versus")}
             </p>
             {halfTime?.home != null && halfTime.away != null && (
               <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
@@ -210,8 +215,10 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
             {referee?.name && <span>{t("referee", { name: referee.name })}</span>}
           </p>
         )}
+      </Container>
       </section>
 
+      <Container className="py-6 sm:py-8">
       <Suspense><SharedPrediction /></Suspense>
       {beforeKickoff && positiveId && <MatchPredictionForm matchId={Number(id)} />}
       {beforeKickoff && match.prediction && (
@@ -219,9 +226,9 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
       )}
 
       {sections.length > 1 && (
-        <nav aria-label={t("detailNavigation")} className="mb-5 flex flex-wrap gap-2">
+        <nav aria-label={t("detailNavigation")} className="sticky top-[var(--site-header-height)] z-20 mb-5 flex gap-2 overflow-x-auto border-b bg-background/95 py-2 backdrop-blur [scrollbar-width:thin]">
           {sections.map((section) => (
-            <a key={section.id} href={`#${section.id}`} className="rounded-lg border bg-card px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary sm:text-sm">
+            <a key={section.id} href={`#${section.id}`} className="shrink-0 border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary sm:text-sm">
               {section.label}
             </a>
           ))}
@@ -250,12 +257,13 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
         </div>
 
         <aside className="min-w-0 space-y-5">
-          {lineups.length > 0 && <MatchLineups teams={lineups} />}
           {playing && hasScore && <LiveStandingsImpact match={match} homeGoals={homeGoals} awayGoals={awayGoals} />}
           {positiveId && <MatchComments matchId={id} />}
         </aside>
       </div>
-    </Container>
+      {lineups.length > 0 && <MatchLineups teams={lineups} />}
+      </Container>
+    </>
   );
 }
 

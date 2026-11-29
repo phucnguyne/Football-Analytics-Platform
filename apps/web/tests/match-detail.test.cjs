@@ -13,6 +13,7 @@ jest.mock('@app/database/src/client', () => ({
 const prisma = require('@app/database/src/client').default
 const { fetchProvider } = require('@/lib/provider-timing')
 const { getMatchDetail } = require('@/services/match.service')
+const { loadHomeReview } = require('@/services/home-review.service')
 const { getHistoricalPremierLeagueMatches } = require('@/lib/football-data-uk')
 const { applyLiveSubstitutions, matchEvents } = require('@/lib/match-detail')
 const providerEvents = require('@/app/api/matches/[id]/provider-events/route')
@@ -31,6 +32,29 @@ const match = {
   homeTeam, awayTeam, score: null, league: { id: 2021, name: 'Premier League' },
   winProbHome: null, events: [], lineups: [],
 }
+
+test('Home review uses the latest match with a complete verified statistic and preserves real zeroes', async () => {
+  const score = { homeTeamGoals: 0, awayTeamGoals: 2 }
+  prisma.match.findMany.mockResolvedValueOnce([
+    { ...match, id: 44, score, rawData: { statistics: { shots: { home: 18, away: 9 } } } },
+    {
+      ...match, id: 43, score,
+      rawData: { [MATCH_COVERAGE_KEY]: { statistics: {
+        source: 'highlightly',
+        values: { shotsOnTarget: { home: 0, away: 5 }, possession: { home: 45, away: null } },
+      } } },
+    },
+  ])
+
+  const review = await loadHomeReview()
+  expect(review).toMatchObject({
+    id: 43, score, source: 'highlightly', stats: [{ key: 'shotsOnTarget', home: 0, away: 5 }],
+  })
+  expect(review).not.toHaveProperty('rawData')
+  expect(prisma.match.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ status: 'FINISHED', score: { isNot: null } }),
+  }))
+})
 
 test('match details use the score, lineup and goals written by the sync', async () => {
   prisma.match.findUnique.mockResolvedValueOnce({

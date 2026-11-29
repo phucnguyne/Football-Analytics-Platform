@@ -6,6 +6,8 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Container } from "@/components/ui/grid";
+import { DesignPageHeader } from "@/components/ui/DesignPageHeader";
+import { getCompetition } from "@/lib/competition-seasons";
 import { ChartSkeleton, PageSkeleton } from "@/components/ui/Skeleton";
 
 const PlayerComparisonDashboard = dynamic(
@@ -49,31 +51,26 @@ function CompareContent() {
       : undefined;
 
   return (
-    <Container className="py-10 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
+    <div className="design-reference bg-design-bg text-design-fg">
+      <DesignPageHeader title={t('title')} description={t('intro')} kicker={
           <Link
             href="/players"
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors mb-2"
+            className="inline-flex items-center gap-1 text-xs font-bold text-design-mute uppercase hover:text-design-fg"
           >
             ← {t('back')}
           </Link>
-          <h1 className="text-3xl font-extrabold tracking-tight">
-            {t('title')}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {t('intro')}
-          </p>
-        </div>
-      </div>
-
-      <PlayerComparisonDashboard
-        initialPlayer1Id={player1Id}
-        initialPlayer2Id={player2Id}
-        initialPlayer1TeamId={player1TeamId}
-        initialPlayer2TeamId={player2TeamId}
-      />
-    </Container>
+      } />
+      <Container className="py-10">
+        <PlayerComparisonDashboard
+          initialPlayer1Id={player1Id}
+          initialPlayer2Id={player2Id}
+          initialPlayer1TeamId={player1TeamId}
+          initialPlayer2TeamId={player2TeamId}
+          initialCompetition1={getCompetition(searchParams.get('p1Competition') ?? '')?.code}
+          initialCompetition2={getCompetition(searchParams.get('p2Competition') ?? '')?.code}
+        />
+      </Container>
+    </div>
   );
 }
 

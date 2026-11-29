@@ -22,7 +22,9 @@ test('data labels distinguish simulated data from recorded data and expose their
   const view = render(React.createElement(DataSourceLabel, { kind: 'real', detail: 'StatsBomb' }))
   expect(screen.getByText('Real Data · StatsBomb')).toBeVisible()
   view.rerender(React.createElement(DataSourceLabel, { kind: 'generated' }))
-  expect(screen.getByText('Generated / Mock')).toBeVisible()
+  expect(screen.getByText('Generated data')).toBeVisible()
+  view.rerender(React.createElement(DataSourceLabel, { kind: 'ai', detail: 'Example model' }))
+  expect(screen.getByText('AI analysis · Example model')).toBeVisible()
 })
 
 test('the standings skeleton announces loading and hides decorative placeholders', () => {

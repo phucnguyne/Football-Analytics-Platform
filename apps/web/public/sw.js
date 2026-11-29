@@ -1,10 +1,11 @@
-const cacheName = 'fa-pro-offline-v3'
+const cacheName = 'fa-pro-offline-v5'
 const offlinePage = '/offline.html'
+const offlineAssets = new Set([offlinePage, '/standalone.css', '/scroll-motion.js'])
 const publicPage = /^\/(?:matches(?:\/(?:\d+|upcoming))?|teams(?:\/\d+(?:\/scouting)?)?|players(?:\/(?:\d+|compare))?|standings)?\/?$/
 const publicApi = /^\/api\/(?:competitions\/[A-Z0-9]+\/(?:standings|teams|matches|seasons)|teams\/\d+(?:\/scouting|\/matches)?|persons(?:\/\d+(?:\/(?:career|form|heatmap|similar))?|\/compare)?|matches\/\d+(?:\/(?:shots|tactics|stats))?)$/
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.add(offlinePage)).then(() => self.skipWaiting()))
+  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll([...offlineAssets])).then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (event) => {
@@ -28,7 +29,7 @@ async function networkFirst(request, navigation) {
     if (canCache(response, navigation)) {
       try {
         await cache.put(request, response.clone())
-        const keys = (await cache.keys()).filter(({ url }) => !url.endsWith(offlinePage) && !url.includes('/_next/static/'))
+        const keys = (await cache.keys()).filter(({ url }) => !offlineAssets.has(new URL(url).pathname) && !url.includes('/_next/static/'))
         await Promise.all(keys.slice(0, Math.max(0, keys.length - 60)).map((key) => cache.delete(key)))
       } catch {
         // A full cache must not prevent online navigation.
@@ -51,6 +52,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(publicPage.test(url.pathname)
       ? networkFirst(request, true)
       : fetch(request).catch(() => caches.match(offlinePage)))
+  } else if (offlineAssets.has(url.pathname)) {
+    event.respondWith(networkFirst(request, false))
   } else if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith((async () => {
       const cache = await caches.open(cacheName)

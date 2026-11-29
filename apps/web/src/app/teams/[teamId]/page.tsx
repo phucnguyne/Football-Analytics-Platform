@@ -60,11 +60,11 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
       </Link>
 
       {/* Header */}
-      <div className="mb-10 flex flex-wrap items-center gap-6">
+      <div className="broadcast-panel field-lines mb-8 flex flex-wrap items-center gap-5 p-4 sm:p-6">
         <TeamCrest team={team} size={100} />
-        <div className="flex-1">
+        <div className="min-w-0 flex-1 bg-card p-2">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-4xl font-bold">{team.name}</h1>
+            <h1 className="broadcast-title">{team.name}</h1>
             <FollowTeamButton teamId={Number(teamId)} />
             <TeamThemeButton name={team.name} colors={team.clubColors} />
           </div>

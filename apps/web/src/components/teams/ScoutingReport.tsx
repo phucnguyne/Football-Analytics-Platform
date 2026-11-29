@@ -20,7 +20,7 @@ export function ScoutingReport({ report }: { report: ScoutingReportData }) {
       <header className="flex flex-wrap items-center gap-4 rounded-2xl border bg-card p-6">
         {report.crest && <Image src={report.crest} alt="" width={56} height={56} unoptimized />}
         <div className="grow">
-          <h1 className="text-3xl font-bold">{report.teamName}</h1>
+          <h1 className="broadcast-title">{report.teamName}</h1>
           <p className="text-sm text-muted-foreground">{[report.venue, report.founded].filter(Boolean).join(' · ')}</p>
         </div>
         <Button variant="outline" onClick={() => window.print()} className="print:hidden">{t('pdf')}</Button>

@@ -31,7 +31,7 @@ export interface GridProps
 
 export function Grid({ className, cols, gap, ...props }: GridProps) {
   return (
-    <div className={cn(gridVariants({ cols, gap, className }))} {...props} />
+    <div data-reveal-grid className={cn(gridVariants({ cols, gap, className }))} {...props} />
   )
 }
 
@@ -42,7 +42,7 @@ const containerVariants = cva('mx-auto w-full px-4 sm:px-6 lg:px-8', {
       md: 'max-w-screen-md',
       lg: 'max-w-screen-lg',
       xl: 'max-w-screen-xl',
-      '2xl': 'max-w-screen-2xl',
+      '2xl': 'max-w-screen-xl',
       full: 'max-w-full',
     },
   },

@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next'
 import { NextIntlClientProvider } from 'next-intl'
 import { getLocale, getTranslations } from 'next-intl/server'
-import { Inter } from 'next/font/google'
+import { Inter, JetBrains_Mono } from 'next/font/google'
+import Script from 'next/script'
 import '@/styles/app.css'
 import { Providers } from './providers'
 import { Header } from '@/components/navigation/Header'
+import { Footer } from '@/components/navigation/Footer'
 import { cn } from '@/lib/utils'
 import QueryProvider from '@/providers/query-provider'
 import { Toaster } from 'react-hot-toast'
@@ -12,7 +14,9 @@ import { Toaster } from 'react-hot-toast'
 const inter = Inter({
   subsets: ['latin', 'vietnamese'],
   variable: '--font-inter',
+  style: ['normal', 'italic'],
 })
+const mono = JetBrains_Mono({ subsets: ['latin', 'vietnamese'], variable: '--font-jetbrains' })
 
 const title = 'Football Analytics Pro'
 const description = 'Follow live football scores, explore match insights, and compare player statistics.'
@@ -33,7 +37,7 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', title, description, images: [socialPreview] },
 }
 
-export const viewport: Viewport = { themeColor: '#f4f7f9' }
+export const viewport: Viewport = { themeColor: '#eef1f6' }
 
 export default async function RootLayout({
   children,
@@ -47,7 +51,8 @@ export default async function RootLayout({
       <body
         className={cn(
           'min-h-screen bg-background font-sans antialiased selection:bg-primary/20 selection:text-primary',
-          inter.variable
+          inter.variable,
+          mono.variable,
         )}
       >
         <NextIntlClientProvider>
@@ -58,16 +63,14 @@ export default async function RootLayout({
               </a>
               <div className="flex min-h-dvh flex-col print:block">
                 <Header />
-                <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 scroll-mt-28 md:scroll-mt-16">{children}</main>
-                <footer className="border-t px-4 py-4 text-center text-sm text-muted-foreground">
-                  {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- The route serves a standalone HTML document. */}
-                  <a className="hover:text-primary hover:underline" href="/api/docs">{t('apiDocs')}</a>
-                </footer>
+                <main id="main-content" data-scroll-root tabIndex={-1} className="min-w-0 flex-1">{children}</main>
+                <Footer />
               </div>
             </Providers>
           </QueryProvider>
         </NextIntlClientProvider>
         <Toaster />
+        <Script src="/scroll-motion.js" strategy="afterInteractive" />
       </body>
     </html>
   )

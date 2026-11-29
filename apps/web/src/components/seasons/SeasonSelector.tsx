@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl'
 import { useQuery } from '@tanstack/react-query'
+import { DesignSelect } from '@/components/ui/DesignSelect'
 
 interface SeasonOption {
   id: number
@@ -13,9 +14,10 @@ interface Props {
   competition: string
   value: string
   onChange: (value: string) => void
+  design?: boolean
 }
 
-export function SeasonSelector({ competition, value, onChange }: Props) {
+export function SeasonSelector({ competition, value, onChange, design }: Props) {
   const t = useTranslations('Common')
   const { data, isLoading } = useQuery<{ seasons: SeasonOption[] }>({
     queryKey: ['competition-seasons', competition],
@@ -29,21 +31,26 @@ export function SeasonSelector({ competition, value, onChange }: Props) {
     refetchOnWindowFocus: false,
   })
 
-  return (
-    <select
-      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm sm:w-44"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      disabled={isLoading || !data?.seasons.length}
-      aria-label={t('allSeasons')}
-    >
-      <option value="">{t('currentSeason')}</option>
-      {(data?.seasons ?? []).map((season) => (
+  const current = data?.seasons.find((season) => season.isCurrent)
+  const seasonLabel = (year: number) => competition === 'WC' ? year : `${year}/${String(year + 1).slice(-2)}`
+  const options = (
+    <>
+      <option value="">{design && current ? `${seasonLabel(current.year)} · ${t('current')}` : t('currentSeason')}</option>
+      {(data?.seasons ?? []).filter((season) => !design || !season.isCurrent || value === String(season.id)).map((season) => (
         <option key={season.id} value={season.id}>
-          {competition === 'WC' ? season.year : `${season.year}/${String(season.year + 1).slice(-2)}`}
-          {season.isCurrent ? ` (${t('current')})` : ''}
+          {seasonLabel(season.year)}
+          {season.isCurrent ? design ? ` · ${t('current')}` : ` (${t('current')})` : ''}
         </option>
       ))}
-    </select>
+    </>
+  )
+  const props = { value, onChange: (event: React.ChangeEvent<HTMLSelectElement>) => onChange(event.target.value),
+    disabled: isLoading || !data?.seasons.length, 'aria-label': t('allSeasons') }
+
+  return design ? (
+    <DesignSelect label={t('season')} className="w-full sm:w-40" {...props}>{options}</DesignSelect>
+  ) : (
+    <select className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm sm:w-44"
+      {...props}>{options}</select>
   )
 }

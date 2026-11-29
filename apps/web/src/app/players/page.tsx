@@ -1,16 +1,20 @@
 'use client'
 import { useTranslations } from 'next-intl'
+import { Search } from 'lucide-react'
 import { Suspense, useState } from 'react'
-import { Container, Grid } from '@/components/ui/grid'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Container } from '@/components/ui/grid'
 import { Input } from '@/components/ui/input'
 import { usePlayers } from '@/hooks/usePlayers'
 import { useTeams } from '@/hooks/useTeams'
 import { CardGridSkeleton } from '@/components/ui/Skeleton'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
+import { DesignPageHeader } from '@/components/ui/DesignPageHeader'
+import { DesignSelect } from '@/components/ui/DesignSelect'
+import { DesignLabel } from '@/components/home/DesignScoreCard'
 import { cn } from '@/lib/utils'
 import { PlayerPhoto } from '@/components/players/PlayerPhoto'
 import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
+import { TeamCrest } from '@/components/teams/TeamCrest'
 import { defaultCompetition, getCompetition } from '@/lib/competition-seasons'
 
 import { useSearchParams } from 'next/navigation'
@@ -19,12 +23,11 @@ import Link from 'next/link'
 function PositionBadge({ position }: { position: string }) {
   const pos = position.toUpperCase()
   const color =
-    pos.includes('GOAL') ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400' :
-    pos.includes('DEF')  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' :
-    pos.includes('MID')  ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                           'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
+    pos.includes('GOAL') ? 'text-design-warn' :
+    pos.includes('DEF')  ? 'text-design-info' :
+    pos.includes('MID')  ? 'text-design-accent-text' : 'text-design-live'
   return (
-    <span className={cn('px-2 py-0.5 text-[10px] font-bold tracking-wider rounded uppercase', color)}>
+    <span className={cn('block font-mono text-[10px] font-bold tracking-widest uppercase', color)}>
       {position}
     </span>
   )
@@ -45,85 +48,87 @@ function PlayersDirectory({ urlCompetition, urlTeamId }: { urlCompetition: strin
 
   const { data: teams, isLoading: loadingTeams, isError: teamsError, refetch: refetchTeams } = useTeams(competition)
   const activeTeam = selectedTeamId || teams?.[0]?.id || ''
-  const { data: players, isLoading, isError, refetch } = usePlayers(activeTeam)
+  const club = teams?.find((team) => team.id === activeTeam)
+  const { data: players, isLoading, isError, refetch } = usePlayers(activeTeam, competition)
 
   const filtered = players?.filter((p) =>
     p.name.toLowerCase().includes(search.toLowerCase())
   )
 
   return (
-    <Container className="py-10">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight mb-2">{t('title')}</h1>
-        <p className="text-muted-foreground">{t('browse')}</p>
-      </div>
+    <div className="design-reference bg-design-bg text-design-fg">
+      <DesignPageHeader title={t('title')} description={t('browse')} kicker={<DesignLabel kind="recorded">{getCompetition(competition)?.name}</DesignLabel>}>
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <CompetitionSelector design value={competition} className="sm:w-56" onChange={(code) => {
+            setCompetition(code)
+            setSelectedTeamId('')
+            setSearch('')
+          }} />
+          <DesignSelect label={t('club')} className="shrink-0 sm:w-52"
+            value={activeTeam}
+            aria-label={t('club')}
+            disabled={!activeTeam}
+            onChange={(e) => setSelectedTeamId(e.target.value)}
+          >
+            {activeTeam && !teams?.some((team) => team.id === activeTeam) && <option value={activeTeam}>{t('club')}</option>}
+            {teams?.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </DesignSelect>
+          <div className="relative w-full max-w-sm">
+            <Search className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-design-mute" aria-hidden="true" />
+            <Input
+              placeholder={t('search')}
+              aria-label={t('search')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-12 rounded-none border-design-line bg-design-panel pl-9"
+            />
+          </div>
+        </div>
+      </DesignPageHeader>
 
-      {/* Controls */}
-      <div className="flex flex-col sm:flex-row gap-4 mb-8">
-        <CompetitionSelector value={competition} className="sm:w-56" onChange={(code) => {
-          setCompetition(code)
-          setSelectedTeamId('')
-          setSearch('')
-        }} />
-        <select
-          className="flex h-10 w-full sm:w-64 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          value={activeTeam}
-          aria-label={t('club')}
-          disabled={!activeTeam}
-          onChange={(e) => setSelectedTeamId(e.target.value)}
-        >
-          {activeTeam && !teams?.some((team) => team.id === activeTeam) && <option value={activeTeam}>{t('club')}</option>}
-          {teams?.map((t) => (
-            <option key={t.id} value={t.id}>{t.name}</option>
-          ))}
-        </select>
-        <Input
-          placeholder={t('search')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="sm:max-w-xs"
-        />
-      </div>
+      <Container className="space-y-5 py-10">
+        {(loadingTeams || isLoading) && <CardGridSkeleton />}
+        {teamsError && <ErrorMessage onRetry={refetchTeams} />}
+        {isError && <ErrorMessage onRetry={refetch} />}
 
-      {(loadingTeams || isLoading) && <CardGridSkeleton />}
-      {teamsError && <ErrorMessage onRetry={refetchTeams} />}
-      {isError && <ErrorMessage onRetry={refetch} />}
+        {(!activeTeam || filtered?.length === 0) && !loadingTeams && !isLoading && !teamsError && (
+          <p className="text-center text-muted-foreground py-12">{t('empty')}</p>
+        )}
 
-      {(!activeTeam || filtered?.length === 0) && !loadingTeams && !isLoading && !teamsError && (
-        <p className="text-center text-muted-foreground py-12">{t('empty')}</p>
-      )}
-
-      <Grid cols={4} gap="lg">
-        {filtered?.map((player) => (
-          <Link href={`/players/${player.id}`} key={player.id}>
-            <Card className="group hover:border-primary/50 transition-all h-full cursor-pointer">
-              <CardHeader className="items-center text-center pb-2">
+        <ul data-reveal-grid className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {filtered?.map((player) => (
+            <li key={player.id}>
+              <Link href={`/players/${player.id}`} className="group relative flex h-full items-center gap-4 overflow-hidden border border-design-line bg-design-panel p-4 transition-colors hover:border-design-accent/60">
+                <span data-shirt-number={player.shirtNumber ?? undefined}
+                  aria-label={player.shirtNumber != null ? t('shirtNumberLabel', { number: player.shirtNumber }) : t('shirtNumberUnknown')}
+                  role="img"
+                  className={cn('pointer-events-none absolute top-2 right-3 font-mono font-bold tabular-nums',
+                    player.shirtNumber == null ? 'pt-1 text-xl text-design-mute' :
+                      'text-4xl text-design-fg/15 [-webkit-text-stroke:1px_var(--mute)] group-hover:text-design-accent/20')}>
+                  {player.shirtNumber ?? '—'}
+                </span>
                 <PlayerPhoto
                   playerId={player.id}
                   name={player.name}
                   photo={player.photo}
-                  className="mb-2 h-20 w-20 rounded-full border-2 border-primary/20"
+                  className="size-14 shrink-0 rounded-full border border-design-line"
                 />
-                <CardTitle className="text-sm group-hover:text-primary transition-colors">
-                  {player.name}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-center space-y-1 pt-0">
-                {player.position && (
-                  <PositionBadge position={String(player.position)} />
-                )}
-                {player.nationality && (
-                  <p className="text-xs text-muted-foreground">{player.nationality}</p>
-                )}
-                {player.shirtNumber && (
-                  <p className="text-xs text-muted-foreground">#{player.shirtNumber}</p>
-                )}
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
-      </Grid>
-    </Container>
+                <span className={cn('relative min-w-0 flex-1', (player.shirtNumber ?? 0) >= 100 ? 'pr-16' : 'pr-12')}>
+                  <span className="block truncate font-bold group-hover:text-design-accent-text" title={player.name}>{player.name}</span>
+                  {player.position && <PositionBadge position={String(player.position)} />}
+                  <span className="mt-1 flex items-center gap-1.5 text-xs text-design-mute">
+                    {club && <TeamCrest team={club} size={14} />}
+                    {[club?.shortName, player.nationality].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Container>
+    </div>
   )
 }
 

@@ -9,7 +9,7 @@ export function Card({
     <div
       ref={ref}
       className={cn(
-        'rounded-lg border border-border bg-card text-card-foreground shadow-sm transition-all hover:shadow-md duration-300 relative overflow-hidden',
+        'broadcast-panel relative overflow-hidden transition-colors duration-200',
         className
       )}
       {...props}

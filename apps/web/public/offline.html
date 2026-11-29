@@ -4,16 +4,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>FA Pro · Offline</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 32rem; padding: 12vh 1.5rem; }
-  h1 { font-size: 2rem; }
-  p { line-height: 1.6; }
-</style>
-<main>
-  <h1>You're offline</h1>
-  <p>This page needs a connection. You can still open public pages you recently visited on this device.</p>
-  <a href="/">Go to home</a>
+<link rel="stylesheet" href="/standalone.css">
+<header class="standalone-top">
+  <span>FA <b>PRO</b></span>
+  <div data-scroll-progress class="site-scroll-progress" aria-hidden="true"></div>
+</header>
+<main data-scroll-root class="standalone-message">
+  <section>
+    <h1>You're offline</h1>
+    <p>This page needs a connection. You can still open public pages you recently visited on this device.</p>
+    <a href="/">Go to home</a>
+  </section>
 </main>
+<script defer src="/scroll-motion.js"></script>
 <script>
   if (document.cookie.split('; ').includes('FA_LOCALE=vi')) {
     document.documentElement.lang = 'vi'

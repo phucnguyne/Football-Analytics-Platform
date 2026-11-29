@@ -18,6 +18,7 @@ import type { FormMatch, FormSummary } from '@/lib/player-analytics'
 
 interface PlayerFormTrendProps {
   playerId: number
+  compact?: boolean
 }
 
 // Defined outside the component so Recharts gets a stable reference and
@@ -69,7 +70,7 @@ function FormCustomTooltip({ active, payload }: {
   return null
 }
 
-export function PlayerFormTrend({ playerId }: PlayerFormTrendProps) {
+export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendProps) {
   const t = useTranslations('Player')
   const [metric, setMetric] = useState<'rating' | 'xg_xa' | 'goals_assists'>('rating')
 
@@ -97,9 +98,30 @@ export function PlayerFormTrend({ playerId }: PlayerFormTrendProps) {
     [matches]
   )
 
-  if (isLoading) return <ChartSkeleton className="h-72" />
+  if (isLoading) return <ChartSkeleton className={compact ? 'h-40' : 'h-72'} />
+
+  const recent = compact ? matches?.slice(-10) : undefined
+  if (!isError && recent?.some((match) => match.rating !== null)) {
+    return (
+      <ul aria-label={t('formTrend')} className="flex h-48 items-end gap-2 p-4">
+        {recent.map(({ matchId, opponent, rating }) => (
+          <li key={matchId} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1"
+            aria-label={`${opponent.name} · ${rating ?? '—'}`}>
+            <span className="font-mono text-[10px] font-bold tabular-nums">{rating ?? '—'}</span>
+            <span aria-hidden="true" className={rating === null ? 'h-1 w-full border border-dashed border-design-line' : 'w-full'}
+              style={rating === null ? undefined : {
+                height: `${Math.min(rating, 10) * 10}%`,
+                background: rating >= 7.5 ? 'var(--accent)' : rating >= 6.5 ? 'var(--info)' : 'var(--mute)',
+              }} />
+            <span className="w-full truncate text-center font-mono text-[9px] text-design-mute">{opponent.shortName || opponent.name}</span>
+          </li>
+        ))}
+      </ul>
+    )
+  }
 
   if (isError || !data || !matches?.length) {
+    if (compact) return <p className="p-4 text-sm text-design-mute">{t('formUnavailable')}</p>
     return (
       <div className="bg-card p-6 rounded-2xl border text-center text-muted-foreground text-sm">
         {t('formUnavailable')}

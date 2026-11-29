@@ -8,11 +8,13 @@ import { signIn } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
 import { Suspense } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
+import stands from '@/assets/brand/broadcast-stands.webp'
 import { BrandLink } from '@/components/navigation/BrandLink'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card'
 
 function LoginForm() {
   const t = useTranslations('Login')
@@ -55,16 +57,17 @@ function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <BrandLink fullName />
-          <p className="text-muted-foreground text-sm mt-2">{t('access')}</p>
-        </div>
+    <div className="grid min-h-[min(48rem,calc(100svh_-_var(--site-header-height)))] lg:grid-cols-[1.2fr_1fr]">
+      <div data-no-reveal className="relative isolate hidden items-end overflow-hidden bg-[#060a13] p-10 text-white lg:flex xl:p-14">
+        <Image src={stands} alt="" fill sizes="60vw" className="-z-20 object-cover" />
+        <div className="absolute inset-0 -z-10 bg-linear-to-t from-[#060a13] via-[#060a13]/35 to-transparent" aria-hidden="true" />
+        <BrandLink fullName />
+      </div>
+      <div className="grid place-items-center bg-background px-4 py-9 sm:px-8 lg:py-12">
 
-        <Card>
+        <Card className="w-full max-w-md">
           <CardHeader>
-            <CardTitle>{t('title')}</CardTitle>
+            <h1 className="broadcast-title">{t('title')}</h1>
             <CardDescription>{t('credentials')}</CardDescription>
           </CardHeader>
 

@@ -5,8 +5,8 @@ export default function NotFound() {
   const t = useTranslations('Common')
   return (
     <section className="container mx-auto flex min-h-[50vh] max-w-xl flex-col items-center justify-center gap-4 px-4 text-center">
-      <p className="text-sm font-semibold uppercase tracking-widest text-primary">404</p>
-      <h1 className="text-3xl font-bold">{t('notFound')}</h1>
+      <p className="broadcast-label text-primary">404</p>
+      <h1 className="broadcast-title">{t('notFound')}</h1>
       <p className="text-muted-foreground">
         {t('notFoundDescription')}
       </p>

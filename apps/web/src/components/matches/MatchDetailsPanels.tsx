@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useFormatter, useTranslations } from 'next-intl'
 import { TeamCrest } from '@/components/teams/TeamCrest'
+import { PitchCanvas } from '@/components/tactics/PitchCanvas'
 import type { FootballDataMatchEvent, FootballDataTeam, MatchFormResult } from '@/types/football-data'
 
 export function MatchForm({ teams }: {
@@ -12,7 +13,7 @@ export function MatchForm({ teams }: {
   const format = useFormatter()
 
   return (
-    <section id="match-form" className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6">
+    <section id="match-form" className="broadcast-panel scroll-mt-14 p-5 sm:p-6">
       <h2 className="text-xl font-bold">{t('formGuide')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t('formGuideDescription')}</p>
       <div className="mt-5 grid gap-5 md:grid-cols-2">
@@ -57,7 +58,7 @@ export function MatchEvents({ events }: { events: FootballDataMatchEvent[] }) {
   const t = useTranslations('Match')
 
   return (
-    <section id="match-events" className="scroll-mt-32 rounded-2xl border bg-card p-5 sm:p-6">
+    <section id="match-events" className="broadcast-panel scroll-mt-14 p-5 sm:p-6">
       <h2 className="text-xl font-bold">{t('events')}</h2>
       <ol className="mt-4 divide-y">
         {events.map((event, index) => (
@@ -101,24 +102,63 @@ export function MatchEvents({ events }: { events: FootballDataMatchEvent[] }) {
   )
 }
 
+function formationPositions(team: FootballDataTeam) {
+  if (team.lineup?.length !== 11 || !team.formation?.match(/^[1-9](?:-[1-9]){2,4}$/)) return []
+  const rows = [1, ...team.formation.split('-').map(Number)]
+  if (rows.reduce((sum, length) => sum + length, 0) !== team.lineup.length) return []
+  const starters = team.lineup
+  let offset = 0
+  return rows.flatMap((count, row) => {
+    const group = starters.slice(offset, offset + count)
+    offset += count
+    return group.map((player, index) => ({
+      player,
+      x: 8 + 34 * row / (rows.length - 1),
+      y: 7 + 86 * (index + 1) / (count + 1),
+    }))
+  })
+}
+
 export function MatchLineups({ teams }: { teams: FootballDataTeam[] }) {
   const t = useTranslations('Match')
+  const formations = teams.map(formationPositions)
+  const hasPitch = teams.length === 2 && formations.every((players) => players.length === 11)
 
   return (
-    <section id="match-lineups" className="scroll-mt-32 rounded-2xl border bg-card p-5">
-      <h2 className="text-lg font-bold">{t('lineup')}</h2>
-      <div className="mt-4 space-y-5">
+    <section id="match-lineups" className="mt-7 scroll-mt-14">
+      <h2 className="mb-4 text-2xl font-black uppercase italic">{t('lineup')}</h2>
+      <div className={hasPitch ? 'grid items-start gap-4 xl:grid-cols-[1.2fr_1fr]' : undefined}>
+      {hasPitch && (
+        <PitchCanvas className="!rounded-none">
+          <div className="absolute inset-0">
+            {formations.flatMap((team, side) => team.map(({ player, x, y }) => (
+              <Link key={`${side}:${player.id}`} href={`/players/${player.profileId ?? player.id}`}
+                aria-label={player.name} title={player.name}
+                className="group absolute grid -translate-1/2 justify-items-center"
+                style={{ left: `${side === 0 ? x : 100 - x}%`, top: `${y}%` }}>
+                <span className={`grid size-6 place-items-center rounded-full border border-white/75 font-mono text-[10px] font-bold text-[#060a13] sm:size-8 sm:text-xs ${side === 0 ? 'bg-brand' : 'bg-[#5cb8ff]'}`}>
+                  {player.shirtNumber ?? '·'}
+                </span>
+                <span aria-hidden="true" className="absolute top-full mt-1 hidden max-w-20 truncate bg-[#060a13]/85 px-1 text-center text-[9px] font-semibold text-white group-hover:block sm:block">
+                  {player.name.split(' ').at(-1)}
+                </span>
+              </Link>
+            )))}
+          </div>
+        </PitchCanvas>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
         {teams.map((team) => (
-          <div key={team.id}>
-            <h3 className="flex flex-wrap items-center gap-2 border-b pb-2 text-sm font-semibold">
+          <div key={team.id} className="broadcast-panel min-w-0">
+            <h3 className="flex flex-wrap items-center gap-2 border-b bg-muted/45 px-3 py-2.5 text-sm font-bold">
               <TeamCrest team={team} size={20} />
               {team.shortName || team.name}
-              {team.formation && <span className="ml-auto text-xs text-muted-foreground">{team.formation}</span>}
+              {team.formation && <span className="ml-auto font-mono text-xs text-muted-foreground">{team.formation}</span>}
             </h3>
-            <ul className="space-y-1 pt-2">
+            <ul className="divide-y">
               {team.lineup?.map((player) => (
-                <li key={player.id} className="flex items-baseline gap-2 text-sm">
-                  <span className="w-6 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{player.shirtNumber ?? ''}</span>
+                <li key={player.id} className="flex items-baseline gap-2 px-2.5 py-1.5 text-sm">
+                  <span className="w-6 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{player.shirtNumber ?? ''}</span>
                   <Link href={`/players/${player.profileId ?? player.id}`}
                     className="rounded-sm text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
                     {player.name}
@@ -129,6 +169,7 @@ export function MatchLineups({ teams }: { teams: FootballDataTeam[] }) {
             </ul>
           </div>
         ))}
+      </div>
       </div>
     </section>
   )

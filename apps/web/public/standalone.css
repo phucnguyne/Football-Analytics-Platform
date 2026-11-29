@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  --surface: #eef1f6;
+  --panel: #fff;
+  --ink: #0a1322;
+  --subtle: #46526a;
+  --line: #cdd4df;
+  --lime: #a3f05a;
+  --accent: #256303;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #060a13;
+    --panel: #0c1322;
+    --ink: #f1f5fb;
+    --subtle: #9aa8bf;
+    --line: #233045;
+    --accent: #a3f05a;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface); color: var(--ink); font-family: system-ui, sans-serif; }
+.standalone-top { position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--line); background: var(--surface); }
+.standalone-top > span { display: block; width: min(100% - 2rem, 76rem); margin-inline: auto; padding: 1rem 0; font-weight: 900; font-style: italic; }
+.standalone-top b { color: var(--accent); }
+.site-scroll-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--lime);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.standalone-message { display: grid; min-height: 80vh; place-items: center; padding: 1rem; }
+.standalone-message section { max-width: 36rem; padding: clamp(1.25rem, 5vw, 3rem); border: 1px solid var(--line); background: var(--panel); }
+.standalone-message h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); line-height: 1; text-transform: uppercase; font-style: italic; }
+.standalone-message p { color: var(--subtle); line-height: 1.6; }
+.standalone-message a { color: var(--accent); font-weight: 700; }
+.standalone-message button { border: 0; padding: .7rem 1rem; background: var(--lime); color: #0a1404; font: inherit; font-weight: 700; cursor: pointer; }
+.docs-shell { width: min(100%, 80rem); margin-inline: auto; padding: clamp(1rem, 4vw, 2rem); }
+.docs-shell > h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1; font-style: italic; text-transform: uppercase; }
+.docs-shell > a { display: inline-block; margin-bottom: 1rem; color: var(--accent); }
+/* The interactive API console uses its own high-contrast light palette. */
+#swagger-ui { margin-top: 1.5rem; border: 1px solid var(--line); color-scheme: light; background: #fff; color: #0a1322; }
+#swagger-ui .info .title { font-size: clamp(1.35rem, 4vw, 2rem); }

@@ -47,7 +47,7 @@ export function MatchInsight({ matchId, status }: { matchId: string; status: str
     <section className="space-y-2 rounded-2xl border bg-card p-5">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-bold">{t(data?.state === 'ready' ? data.kind : status === 'FINISHED' ? 'review' : 'preview')}</h2>
-        {data?.state === 'ready' && <DataSourceLabel kind="generated" detail={data.model ?? 'AI'} />}
+        {data?.state === 'ready' && <DataSourceLabel kind="ai" detail={data.model ?? undefined} />}
       </div>
       {data?.state === 'missing' ? (
         <Link href={loginLink(`/matches/${matchId}`)} className="text-sm text-primary hover:underline">{t('missing')}</Link>

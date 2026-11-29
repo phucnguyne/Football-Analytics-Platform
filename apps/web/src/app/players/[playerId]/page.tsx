@@ -86,7 +86,7 @@ export default function PlayerDetailsPage({
         </Link>
         <section className="max-w-xl space-y-4 rounded-2xl border bg-card p-6">
           <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight">{player.name}</h1>
+            <h1 className="broadcast-title">{player.name}</h1>
             {player.shirtNumber != null && <span className="rounded-md bg-muted px-2 py-1 text-sm">#{player.shirtNumber}</span>}
           </div>
           {player.position && <p className="text-sm text-muted-foreground">{player.position}</p>}
@@ -114,8 +114,8 @@ export default function PlayerDetailsPage({
       <div className="grid lg:grid-cols-3 gap-8">
         {/* Left Col: Player Profile Card */}
         <div className="space-y-6">
-          <div className="bg-card p-6 rounded-2xl border shadow-sm relative overflow-hidden flex flex-col items-center text-center">
-            <div className="absolute top-0 left-0 w-full h-24 bg-gradient-to-b from-primary/10 to-transparent pointer-events-none" />
+          <div className="broadcast-panel relative flex flex-col items-center overflow-hidden p-6 text-center">
+            <div className="field-lines pointer-events-none absolute inset-x-0 top-0 h-24 [mask-image:linear-gradient(black,transparent)]" aria-hidden="true" />
 
             <PlayerPhoto
               playerId={player.id}
@@ -124,7 +124,7 @@ export default function PlayerDetailsPage({
               className="relative z-10 mb-4 h-24 w-24 rounded-full border-4 border-background shadow-md"
             />
 
-            <h1 className="text-3xl font-bold tracking-tight mb-1">
+            <h1 className="broadcast-title mb-1">
               {player.name}
             </h1>
             <div className="flex items-center gap-2 text-muted-foreground text-sm font-medium mb-4 uppercase tracking-wider">

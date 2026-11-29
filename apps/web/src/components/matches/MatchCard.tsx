@@ -1,128 +1,81 @@
-"use client";
+'use client'
+
 import { useFormatter, useTranslations } from 'next-intl'
-import { memo } from "react";
-import Link from "next/link";
+import { memo } from 'react'
+import Link from 'next/link'
+import { ArrowUpRight } from 'lucide-react'
 import { TeamCrest } from '@/components/teams/TeamCrest'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
-import { StatusBadge } from "@/components/ui/Badge";
-import type { Match } from "@/types/TypesBarrel";
+import { StatusBadge } from '@/components/ui/Badge'
+import { cn } from '@/lib/utils'
+import type { Match } from '@/types/TypesBarrel'
 
-interface MatchCardProps {
-  match: Match;
-}
-
-export const MatchCard = memo(function MatchCard({ match }: MatchCardProps) {
+export const MatchCard = memo(function MatchCard({ match }: { match: Match }) {
   const t = useTranslations('Match')
   const format = useFormatter()
+  const date = new Date(match.utcDate)
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const home = match.homeTeam;
-  const away = match.awayTeam;
-  const score = match.score;
-  const isLive = match.status === "IN_PLAY" || match.status === "PAUSED";
+  const live = match.status === 'IN_PLAY' || match.status === 'PAUSED'
+  const upcoming = match.status === 'SCHEDULED' || match.status === 'TIMED'
+  const hasScore = match.score?.homeTeamGoals != null && match.score.awayTeamGoals != null
+  const teams = [
+    { team: match.homeTeam, goals: match.score?.homeTeamGoals },
+    { team: match.awayTeam, goals: match.score?.awayTeamGoals },
+  ]
 
   return (
-    <div
-      className={`group rounded-lg border bg-card p-4 transition-colors hover:border-primary/50 ${isLive ? "ring-1 ring-red-500/50" : ""}`}
-    >
-      {/* Top row: status + date */}
-      <div className="mb-4 flex items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+    <article className={cn('broadcast-panel relative min-w-0 transition-colors hover:border-primary/45',
+      live && 'border-live/60')}>
+      <div className="flex items-center justify-between gap-2 border-b bg-muted/25 px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
           <StatusBadge status={match.status} />
-          {match.competition && (
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground uppercase tracking-wider">
-              {match.competition.name}
-            </span>
-          )}
+          {match.competition && <span className="truncate text-xs font-medium text-muted-foreground">{match.competition.name}</span>}
         </div>
-        <div className="shrink-0 text-right text-xs leading-tight text-muted-foreground">
-          <p>{format.dateTime(new Date(match.utcDate), { dateStyle: 'medium', timeZone })}</p>
-          <p>{format.dateTime(new Date(match.utcDate), { timeStyle: 'short', timeZone })}</p>
-        </div>
+        <time dateTime={match.utcDate} className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          {format.dateTime(date, { hour: 'numeric', minute: '2-digit', timeZone })}
+        </time>
       </div>
-
-      {/* Score row */}
-      <div className="flex items-center justify-between gap-2">
-        {/* Home */}
-        <Link
-          href={`/teams/${home.id}`}
-          className="flex-1 flex items-center gap-2 min-w-0 hover:text-primary transition-colors cursor-pointer"
-          title={home.name}
-        >
-          <TeamCrest team={home} size={28} />
-          <span className="font-bold text-sm truncate">
-            {home.shortName || home.name}
-          </span>
-        </Link>
-
-        {/* Center column: Score, Details, HT */}
-        <div className="flex-shrink-0 w-20 flex flex-col items-center">
-          <Link
-            href={`/matches/${match.id}`}
-            className="flex flex-col items-center hover:text-primary transition-colors group/link"
-          >
-            {score?.homeTeamGoals != null && score.awayTeamGoals != null ? (
-              <span className="text-lg font-black tracking-tight mb-1">
-                {score.homeTeamGoals} - {score.awayTeamGoals}
-              </span>
-            ) : (
-              <span className="text-sm font-medium text-muted-foreground mb-1">
-                {t('versus')}
-              </span>
-            )}
-            <span className="text-[9px] text-muted-foreground uppercase tracking-widest font-semibold group-hover/link:text-primary transition-colors">
-              {t('details')}
-            </span>
-          </Link>
-          {score?.homeTeamGoalsHT !== undefined &&
-            score.homeTeamGoalsHT !== null && (
-              <p className="text-[10px] text-muted-foreground mt-1 font-medium">
-                {t('halfTimeScore', { home: score.homeTeamGoalsHT, away: score.awayTeamGoalsHT ?? '—' })}
-              </p>
-            )}
-        </div>
-
-        {/* Away */}
-        <Link
-          href={`/teams/${away.id}`}
-          className="flex-1 flex items-center justify-end gap-2 min-w-0 hover:text-primary transition-colors cursor-pointer"
-          title={away.name}
-        >
-          <span className="font-bold text-sm truncate text-right">
-            {away.shortName || away.name}
-          </span>
-          <TeamCrest team={away} size={28} />
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] divide-x">
+        <ul className="space-y-1.5 px-3 py-2.5 sm:px-4">
+          {teams.map(({ team, goals }) => (
+            <li key={team.id}>
+              <Link href={`/teams/${team.id}`} className="flex min-h-8 items-center gap-2.5 text-sm font-semibold hover:text-primary" title={team.name}>
+                <TeamCrest team={team} size={25} />
+                <span className="min-w-0 flex-1 truncate">{team.shortName || team.name}</span>
+                {hasScore && <span className="shrink-0 font-mono text-lg font-bold tabular-nums">{goals}</span>}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link href={`/matches/${match.id}`}
+          className="flex min-w-13 flex-col items-center justify-center gap-1 px-2 text-primary transition-colors hover:bg-muted sm:px-3"
+          aria-label={`${t('details')} · ${match.homeTeam.name} ${t('versus')} ${match.awayTeam.name}`}>
+          <ArrowUpRight className="size-4" aria-hidden="true" />
+          <span aria-hidden="true" className="text-[10px] font-bold uppercase">{t('details')}</span>
         </Link>
       </div>
-
-      {/* Mini Prediction Bar for upcoming matches */}
-      {match.prediction &&
-        (match.status === "SCHEDULED" || match.status === "TIMED") && (
-          <div className="mt-3 pt-3 border-t border-border/30">
-            <DataSourceLabel kind="model" className="mb-2" />
-            <div className="flex h-1.5 rounded-full overflow-hidden">
-              <div
-                style={{ width: `${match.prediction.homeWin.toFixed(0)}%` }}
-                className="bg-blue-500"
-                title={`${home.shortName}: ${match.prediction.homeWin.toFixed(0)}%`}
-              ></div>
-              <div
-                style={{ width: `${match.prediction.draw.toFixed(0)}%` }}
-                className="bg-neutral-400"
-                title={`Draw: ${match.prediction.draw.toFixed(0)}%`}
-              ></div>
-              <div
-                style={{ width: `${match.prediction.awayWin.toFixed(0)}%` }}
-                className="bg-red-500"
-                title={`${away.shortName}: ${match.prediction.awayWin.toFixed(0)}%`}
-              ></div>
-            </div>
-            <div className="flex justify-between text-[9px] text-muted-foreground mt-1 font-medium tabular-nums">
-              <span>{match.prediction.homeWin.toFixed(0)}%</span>
-              <span>{match.prediction.draw.toFixed(0)}%</span>
-              <span>{match.prediction.awayWin.toFixed(0)}%</span>
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-t px-3 py-2 font-mono text-[11px] text-muted-foreground sm:px-4">
+        <span>{format.dateTime(date, { dateStyle: 'medium', timeZone })}</span>
+        {match.score?.homeTeamGoalsHT != null && match.score.awayTeamGoalsHT != null && (
+          <span>{t('halfTimeScore', { home: match.score.homeTeamGoalsHT, away: match.score.awayTeamGoalsHT })}</span>
         )}
-    </div>
-  );
-});
+      </div>
+
+      {match.prediction && upcoming && (
+        <div className="space-y-2 border-t px-3 py-3 sm:px-4">
+          <DataSourceLabel kind="model" />
+          <div aria-hidden="true" className="flex h-1 overflow-hidden">
+            <span className="bg-secondary" style={{ width: `${match.prediction.homeWin}%` }} />
+            <span className="bg-muted-foreground" style={{ width: `${match.prediction.draw}%` }} />
+            <span className="bg-live" style={{ width: `${match.prediction.awayWin}%` }} />
+          </div>
+          <div className="flex justify-between gap-1 text-[11px] text-muted-foreground">
+            <span>{match.homeTeam.shortName} {match.prediction.homeWin.toFixed(0)}%</span>
+            <span>{t('draw')} {match.prediction.draw.toFixed(0)}%</span>
+            <span>{match.awayTeam.shortName} {match.prediction.awayWin.toFixed(0)}%</span>
+          </div>
+        </div>
+      )}
+    </article>
+  )
+})

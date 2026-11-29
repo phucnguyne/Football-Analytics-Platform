@@ -8,8 +8,8 @@ export function StatusBadge({ status, className }: { status: string, className?:
   const isLive = status === 'IN_PLAY' || status === 'PAUSED'
   return (
     <span className={cn(
-      "px-2 py-1 text-[10px] font-bold tracking-wider rounded-md uppercase",
-      isLive ? "bg-destructive/10 text-destructive animate-pulse" : "bg-muted text-muted-foreground",
+      "shrink-0 rounded-sm px-2 py-1 font-mono text-[10px] font-bold tracking-wider uppercase",
+      isLive ? "bg-live/12 text-live" : "bg-muted text-muted-foreground",
       className
     )}>
       {t.has(key) ? t(key) : status.replaceAll('_', ' ')}

@@ -22,6 +22,16 @@ export function GlobalSearch() {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
   useEffect(() => {
+    function openSearch(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      event.preventDefault()
+      setOpen(true)
+    }
+    window.addEventListener('keydown', openSearch)
+    return () => window.removeEventListener('keydown', openSearch)
+  }, [])
+
+  useEffect(() => {
     if (!open) return
     const timer = window.setTimeout(() => setQuery(term), 250)
     return () => window.clearTimeout(timer)
@@ -71,9 +81,10 @@ export function GlobalSearch() {
     }}>
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon" aria-label={t('title')}
-          className="lg:w-auto lg:gap-2 lg:px-3 lg:text-muted-foreground lg:hover:text-foreground">
+          className="lg:w-auto lg:gap-2 lg:border lg:bg-card lg:px-3 lg:text-muted-foreground lg:hover:text-foreground">
           <Search aria-hidden="true" className="size-4.5 shrink-0" />
           <span aria-hidden="true" className="hidden lg:inline">{t('shortcut')}</span>
+          <kbd aria-hidden="true" className="hidden bg-muted px-1.5 py-0.5 font-mono text-[10px] xl:inline">Ctrl K</kbd>
         </Button>
       </DialogTrigger>
       <DialogContent className="w-[calc(100%-2rem)] max-h-[85dvh] overflow-y-auto rounded-xl">

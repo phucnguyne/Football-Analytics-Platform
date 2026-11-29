@@ -3,14 +3,24 @@
 import { useTranslations } from 'next-intl'
 import { competitions } from '@/lib/competition-seasons'
 import { cn } from '@/lib/utils'
+import { DesignSelect } from '@/components/ui/DesignSelect'
 
-export function CompetitionSelector({ value, onChange, label, className }: {
+export function CompetitionSelector({ value, onChange, label, className, design }: {
   value: string
   onChange: (code: string) => void
   label?: string
   className?: string
+  design?: boolean
 }) {
   const t = useTranslations('Match')
+  const options = competitions.map(({ code, name, flag }) => <option key={code} value={code}>{design ? code + ' ·' : flag} {name}</option>)
+
+  if (design) return (
+    <DesignSelect label={label ?? t('competitionLabel')} className={className}
+      aria-label={label ?? t('chooseLeague')} value={value} onChange={(event) => onChange(event.target.value)}>
+      {options}
+    </DesignSelect>
+  )
 
   return (
     <select
@@ -19,9 +29,7 @@ export function CompetitionSelector({ value, onChange, label, className }: {
       onChange={(event) => onChange(event.target.value)}
       aria-label={label ?? t('chooseLeague')}
     >
-      {competitions.map(({ code, name, flag }) => (
-        <option key={code} value={code}>{flag} {name}</option>
-      ))}
+      {options}
     </select>
   )
 }

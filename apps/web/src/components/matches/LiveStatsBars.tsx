@@ -23,7 +23,7 @@ export function LiveStatsBars({ stats, source, homeTeam, awayTeam }: { stats: Ma
     : source === 'football-data.co.uk' ? 'Football-Data.co.uk' : undefined
 
   return (
-    <section id="match-statistics" className="scroll-mt-32 bg-card p-5 sm:p-6 rounded-2xl border">
+    <section id="match-statistics" className="broadcast-panel scroll-mt-14 p-5 sm:p-6">
       <h3 className="text-xl font-bold mb-6 flex flex-wrap items-center gap-2">
         <span className="w-2 h-6 bg-primary rounded-full" />
         {t('statistics')}

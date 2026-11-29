@@ -7,6 +7,7 @@ import type { FootballDataMatch } from "@/types/TypesBarrel";
 
 export interface LiveMatchUpdate {
   matchId: number;
+  utcDate: string;
   status: string;
   minute: number | null;
   homeTeamId: number;
@@ -50,6 +51,7 @@ async function fetchLiveMatches(signal: AbortSignal): Promise<Record<number, Liv
     (matches: Record<number, LiveMatchUpdate>, match) => {
       matches[match.id] = {
         matchId: match.id,
+        utcDate: match.utcDate,
         status: match.status,
         minute: match.minute ?? null,
         homeTeamId: match.homeTeam.id,
