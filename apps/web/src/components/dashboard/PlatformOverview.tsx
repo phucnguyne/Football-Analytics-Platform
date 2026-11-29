@@ -89,7 +89,7 @@ export function PlatformOverview() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold"><StatValue value={stats?.leagueCount} /></div>
-            <DataSourceLabel kind="real" />
+            <DataSourceLabel kind={stats ? 'real' : 'unavailable'} />
           </CardContent>
         </Card>
       </Grid>

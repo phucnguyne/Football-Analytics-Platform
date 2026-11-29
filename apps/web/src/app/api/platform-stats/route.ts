@@ -26,10 +26,9 @@ export async function GET() {
       { headers: privateHeaders }
     )
   } catch {
-    // Return zeroes gracefully so the home page still renders
     return NextResponse.json(
-      { matchCount: 0, playerCount: 0, finishedCount: 0, leagueCount: 0 },
-      { headers: privateHeaders }
+      { error: 'Platform totals are unavailable' },
+      { status: 503, headers: privateHeaders },
     )
   }
 }

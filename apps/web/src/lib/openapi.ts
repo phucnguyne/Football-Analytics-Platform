@@ -107,7 +107,7 @@ add('/api/search', 'get', 'Search players, clubs and fixtures', {
   schema: object({ players: list(ref('Player')), teams: list(ref('Team')), matches: list(generic) }),
 })
 add('/api/platform-stats', 'get', 'Platform totals', {
-  access: 'admin', schema: object({ matchCount: integer, playerCount: integer, finishedCount: integer, leagueCount: integer }),
+  access: 'admin', failures: [503], schema: object({ matchCount: integer, playerCount: integer, finishedCount: integer, leagueCount: integer }),
 })
 add('/api/dashboard', 'get', 'Personal dashboard', {
   access: 'session', schema: object({
