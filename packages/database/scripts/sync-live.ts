@@ -324,10 +324,12 @@ async function syncLiveMatches() {
         if (detail) {
           await saveMatchEvents(m.id, existing.homeTeamId, detail);
           // Save raw data
-          await prisma.match.update({
-            where: { id: m.id },
-            data: { rawData: detail },
-          });
+          await prisma.$executeRaw`
+            UPDATE matches
+            SET "rawData" = (CASE WHEN jsonb_typeof("rawData") = 'object' THEN "rawData" ELSE '{}'::jsonb END)
+              || ${JSON.stringify(detail)}::jsonb
+            WHERE id = ${m.id}::integer
+          `;
           detailsFetched++;
         }
       }

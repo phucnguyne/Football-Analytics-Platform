@@ -27,23 +27,21 @@ interface LiveStoreState {
   liveMatches: Record<number, LiveMatchUpdate>;
   isConnected: boolean;
   isInitializing: boolean;
-  connect: () => Promise<void>;
-  disconnect: () => void;
+  hasSnapshot: boolean;
+  refreshFailed: boolean;
+  checkedAt: number | null;
+  connect: (matchId?: number) => Promise<void>;
+  disconnect: (matchId?: number) => void;
+  refresh: () => Promise<void>;
 }
 
-let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
-let liveConsumers = 0;
-let connectPromise: Promise<void> | null = null;
-let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-let fallbackPollTimer: ReturnType<typeof setInterval> | null = null;
-let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-let reconnectAttempts = 0;
-
-const FALLBACK_POLL_INTERVAL_MS = 30_000;
+const POLL_MS = 5_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
+const REALTIME_REFRESH_DELAY_MS = 1200;
 
-async function fetchLiveMatches(): Promise<Record<number, LiveMatchUpdate>> {
-  const response = await fetch("/api/matches?status=IN_PLAY,PAUSED&recentResults=true");
+async function fetchLiveMatches(signal: AbortSignal): Promise<Record<number, LiveMatchUpdate>> {
+  const response = await fetch("/api/matches?status=IN_PLAY,PAUSED&recentResults=true", { signal });
   if (!response.ok)
     throw new Error(`Failed to load live matches (${response.status})`);
 
@@ -74,21 +72,35 @@ async function fetchLiveMatches(): Promise<Record<number, LiveMatchUpdate>> {
 }
 
 export const useLiveStore = create<LiveStoreState>((set, get) => {
-  let refreshing = false;
+  let consumers = 0;
+  let channel: ReturnType<typeof supabase.channel> | undefined;
+  let request: AbortController | undefined;
   let refreshQueued = false;
-  const refreshLiveMatches = async () => {
-    if (refreshing) {
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let reconnectAttempts = 0;
+  const subscriptions = new Map<number | undefined, number>();
+
+  const canRefresh = () => consumers > 0 && document.visibilityState !== "hidden" && navigator.onLine;
+
+  const refresh = async () => {
+    if (!canRefresh()) return;
+    if (request) {
       refreshQueued = true;
       return;
     }
-    refreshing = true;
+    const controller = new AbortController();
+    request = controller;
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const nextMatches = await fetchLiveMatches();
-      if (liveConsumers === 0) return;
+      const nextMatches = await fetchLiveMatches(controller.signal);
+      if (request !== controller || consumers === 0) return;
+
       const previousMatches = get().liveMatches;
-      for (const [key, next] of Object.entries(nextMatches)) {
-        const previous = previousMatches[Number(key)];
-        if (!previous) continue;
+      for (const next of Object.values(nextMatches)) {
+        const previous = previousMatches[next.matchId];
+        if (!previous || next.homeGoals == null || next.awayGoals == null) continue;
         if (previous.status !== "FINISHED" && next.status === "FINISHED") {
           toast(
             `${next.homeTeamName} ${next.homeGoals}-${next.awayGoals} ${next.awayTeamName}\nMatch Finished`,
@@ -96,8 +108,7 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
           );
         } else if (
           (next.status === "IN_PLAY" || next.status === "PAUSED") &&
-          ((next.homeGoals ?? 0) + (next.awayGoals ?? 0)) >
-            ((previous.homeGoals ?? 0) + (previous.awayGoals ?? 0))
+          next.homeGoals + next.awayGoals > (previous.homeGoals ?? 0) + (previous.awayGoals ?? 0)
         ) {
           toast.success(
             `⚽ GOAL! ${next.homeTeamName} ${next.homeGoals}-${next.awayGoals} ${next.awayTeamName}`,
@@ -105,130 +116,122 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
           );
         }
       }
-      set({ liveMatches: nextMatches });
-    } catch (error) {
-      console.error("Failed to load live matches", error);
+      set({ liveMatches: nextMatches, hasSnapshot: true, refreshFailed: false, checkedAt: Date.now() });
+    } catch {
+      if (request === controller) set({ refreshFailed: true });
     } finally {
-      refreshing = false;
-      const shouldRefreshAgain = refreshQueued;
-      refreshQueued = false;
-      if (liveConsumers > 0) {
+      clearTimeout(timeout);
+      if (request === controller) {
+        request = undefined;
         set({ isInitializing: false });
-        if (shouldRefreshAgain) void refreshLiveMatches();
+        if (refreshQueued) {
+          refreshQueued = false;
+          void refresh();
+        }
       }
     }
   };
 
   const scheduleRefresh = () => {
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => void refreshLiveMatches(), 250);
+    if (!canRefresh()) return;
+    clearTimeout(refreshTimer);
+    // Wait through the shared server snapshot window after the last database change.
+    refreshTimer = setTimeout(() => void refresh(), REALTIME_REFRESH_DELAY_MS);
   };
 
-  const startFallbackPolling = () => {
-    if (fallbackPollTimer) return;
-    fallbackPollTimer = setInterval(
-      () => void refreshLiveMatches(),
-      FALLBACK_POLL_INTERVAL_MS,
+  const subscribe = () => {
+    if (!consumers || channel || !navigator.onLine) return;
+    const subscription = supabase.channel("live-match-updates").on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "live_match_updates" },
+      (payload) => {
+        const change = payload.eventType === "DELETE" ? payload.old : payload.new;
+        const matchId = (change as { match_id?: number }).match_id;
+        if (matchId === undefined || subscriptions.has(undefined) || subscriptions.has(matchId)) scheduleRefresh();
+      },
     );
-  };
-
-  const stopFallbackPolling = () => {
-    if (!fallbackPollTimer) return;
-    clearInterval(fallbackPollTimer);
-    fallbackPollTimer = null;
-  };
-
-  const scheduleReconnect = () => {
-    if (reconnectTimer || liveConsumers === 0) return;
-
-    const delay = Math.min(
-      1_000 * 2 ** reconnectAttempts,
-      MAX_RECONNECT_DELAY_MS,
-    );
-    reconnectAttempts += 1;
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      if (liveConsumers > 0 && !realtimeChannel) subscribeToRealtime();
-    }, delay);
-  };
-
-  const subscribeToRealtime = () => {
-    const channel = supabase
-      .channel("live-match-updates")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "live_match_updates" },
-        scheduleRefresh,
-      );
-
-    realtimeChannel = channel;
-    channel.subscribe((status, error) => {
-      // An earlier channel can report CLOSED after it has been replaced.
-      if (realtimeChannel !== channel) return;
-
-      const connected = status === "SUBSCRIBED";
-      set({ isConnected: connected });
-
-      if (connected) {
+    channel = subscription;
+    subscription.subscribe((status) => {
+      if (channel !== subscription) return;
+      if (status === "SUBSCRIBED") {
         reconnectAttempts = 0;
-        stopFallbackPolling();
+        set({ isConnected: true });
         scheduleRefresh();
-        return;
-      }
-
-      if (
-        status === "CHANNEL_ERROR" ||
-        status === "TIMED_OUT" ||
-        status === "CLOSED"
-      ) {
-        // Keep live scores fresh even when the browser cannot maintain a
-        // WebSocket, then retry with bounded exponential backoff.
-        console.warn("Supabase Realtime unavailable; using polling fallback", {
-          status,
-          error,
-        });
-        realtimeChannel = null;
-        void supabase.removeChannel(channel);
-        startFallbackPolling();
-        scheduleReconnect();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        channel = undefined;
+        void supabase.removeChannel(subscription);
+        set({ isConnected: false });
+        const delay = Math.min(1_000 * 2 ** reconnectAttempts, MAX_RECONNECT_DELAY_MS);
+        reconnectAttempts += 1;
+        reconnectTimer = setTimeout(subscribe, delay);
       }
     });
+  };
+
+  const resume = () => {
+    if (!canRefresh()) return;
+    subscribe();
+    void refresh();
+  };
+  const offline = () => {
+    if (!consumers) return;
+    const subscription = channel;
+    channel = undefined;
+    if (subscription) void supabase.removeChannel(subscription);
+    clearTimeout(reconnectTimer);
+    set({ isConnected: false, refreshFailed: true, isInitializing: false });
   };
 
   return {
     liveMatches: {},
     isConnected: false,
     isInitializing: true,
+    hasSnapshot: false,
+    refreshFailed: false,
+    checkedAt: null,
+    refresh,
 
-    connect: async () => {
-      liveConsumers += 1;
-      if (realtimeChannel) return;
-      if (connectPromise) return connectPromise;
-
-      connectPromise = (async () => {
-        await refreshLiveMatches();
-        if (liveConsumers > 0 && !realtimeChannel) subscribeToRealtime();
-      })();
-
-      try {
-        await connectPromise;
-      } finally {
-        connectPromise = null;
-      }
+    connect: async (matchId) => {
+      subscriptions.set(matchId, (subscriptions.get(matchId) ?? 0) + 1);
+      consumers += 1;
+      if (consumers !== 1) return;
+      document.addEventListener("visibilitychange", resume);
+      window.addEventListener("online", resume);
+      window.addEventListener("offline", offline);
+      pollTimer = setInterval(() => {
+        if (!request) void refresh();
+      }, POLL_MS);
+      subscribe();
+      if (!navigator.onLine) offline();
+      await refresh();
     },
 
-    disconnect: () => {
-      liveConsumers = Math.max(0, liveConsumers - 1);
-      if (liveConsumers > 0) return;
-      if (refreshTimer) clearTimeout(refreshTimer);
-      if (fallbackPollTimer) clearInterval(fallbackPollTimer);
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (realtimeChannel) void supabase.removeChannel(realtimeChannel);
-      realtimeChannel = null;
-      fallbackPollTimer = null;
-      reconnectTimer = null;
+    disconnect: (matchId) => {
+      const count = subscriptions.get(matchId);
+      if (!count) return;
+      if (count === 1) subscriptions.delete(matchId);
+      else subscriptions.set(matchId, count - 1);
+      consumers = Math.max(0, consumers - 1);
+      if (consumers) return;
+
+      clearTimeout(refreshTimer);
+      clearInterval(pollTimer);
+      clearTimeout(reconnectTimer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("offline", offline);
+      request?.abort();
+      request = undefined;
+      refreshQueued = false;
+
+      const subscription = channel;
+      channel = undefined;
+      if (subscription) void supabase.removeChannel(subscription);
       reconnectAttempts = 0;
-      set({ liveMatches: {}, isConnected: false, isInitializing: true });
+      set({
+        liveMatches: {}, isConnected: false, isInitializing: true, hasSnapshot: false,
+        refreshFailed: false, checkedAt: null,
+      });
     },
   };
 });

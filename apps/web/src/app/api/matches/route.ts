@@ -15,6 +15,44 @@ const matchStatuses = [
 ] as const
 
 const matchStatusSchema = z.enum(matchStatuses)
+const LIVE_SNAPSHOT_MS = 1000
+const teamFields = { id: true, name: true, shortName: true, crest: true, founded: true, venue: true } as const
+
+async function loadMatches(statuses: (typeof matchStatuses)[number][], includeRecentResults: boolean) {
+  const matches = await prisma.match.findMany({
+    where: includeRecentResults ? {
+      OR: [
+        { status: { in: statuses } },
+        { status: 'FINISHED', utcDate: { gte: new Date(Date.now() - 12 * 60 * 60_000) }, score: { isNot: null } },
+      ],
+    } : { status: { in: statuses } },
+    select: {
+      id: true, utcDate: true, status: true, minute: true, matchday: true, stage: true, lastUpdated: true,
+      winProbHome: true, winProbDraw: true, winProbAway: true,
+      homeTeam: { select: teamFields },
+      awayTeam: { select: teamFields },
+      score: true,
+      league: { select: { id: true, name: true, emblem: true } },
+    },
+    orderBy: { utcDate: 'asc' },
+  })
+  return { matches: matches.map(toMatchResponse) }
+}
+
+let liveSnapshot: { createdAt: number; data: ReturnType<typeof loadMatches>; pending: boolean } | undefined
+
+function sharedLiveSnapshot() {
+  if (liveSnapshot && (liveSnapshot.pending || Date.now() - liveSnapshot.createdAt < LIVE_SNAPSHOT_MS)) {
+    return liveSnapshot.data
+  }
+  const snapshot = { createdAt: Date.now(), data: loadMatches(['IN_PLAY', 'PAUSED'], true), pending: true }
+  liveSnapshot = snapshot
+  void snapshot.data.then(
+    () => { snapshot.pending = false },
+    () => { if (liveSnapshot === snapshot) liveSnapshot = undefined },
+  )
+  return snapshot.data
+}
 
 export async function GET(req: NextRequest) {
   const statusParam = req.nextUrl.searchParams.get('status') ?? 'IN_PLAY,PAUSED'
@@ -31,32 +69,11 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const matches = await prisma.match.findMany({
-      where: includeRecentResults ? {
-        OR: [
-          { status: { in: parsedStatuses.data } },
-          {
-            status: 'FINISHED',
-            utcDate: { gte: new Date(Date.now() - 12 * 60 * 60_000) },
-            score: { isNot: null },
-          },
-        ],
-      } : { status: { in: parsedStatuses.data } },
-      include: {
-        homeTeam: true,
-        awayTeam: true,
-        score: true,
-        league: true,
-      },
-      orderBy: { utcDate: 'asc' },
-    })
-
-    return NextResponse.json({
-      matches: matches.map(toMatchResponse),
-    }, {
-      // Realtime clients refetch this endpoint after Supabase database events.
-      headers: { 'Cache-Control': 'no-store' },
-    })
+    const { data: statuses } = parsedStatuses
+    const isLiveFeed = includeRecentResults && statuses.length === 2 &&
+      statuses.includes('IN_PLAY') && statuses.includes('PAUSED')
+    const data = await (isLiveFeed ? sharedLiveSnapshot() : loadMatches(statuses, includeRecentResults))
+    return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('Error fetching matches:', error)
     return NextResponse.json({ error: 'internal error' }, { status: 500 })

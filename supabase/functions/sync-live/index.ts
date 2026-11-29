@@ -55,6 +55,43 @@ const durationMap: Record<string, string> = {
   PENALTY_SHOOTOUT: "PENALTY",
 };
 
+type Candidate = { id: number; status: string; utcDate: string; lastUpdated: string | null };
+const minuteMs = 60_000;
+const batchSize = 25;
+
+async function upcomingAndLiveIds(now: Date): Promise<number[]> {
+  const nowMs = now.getTime();
+  const { data, error } = await admin.from("matches")
+    .select("id,status,utcDate,lastUpdated")
+    .in("status", ["SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "SUSPENDED", "FINISHED"])
+    .gte("utcDate", new Date(nowMs - 36 * 60 * minuteMs).toISOString())
+    .lte("utcDate", new Date(nowMs + 3 * minuteMs).toISOString());
+  if (error) throw error;
+
+  const catchUp = now.getUTCMinutes() % 15 === 0;
+  return ((data ?? []) as Candidate[]).flatMap((match) => {
+    if (match.status === "FINISHED") {
+      // Continue checking briefly for an official full-time correction.
+      return match.lastUpdated && Date.parse(match.lastUpdated) >= nowMs - 5 * minuteMs ? [match.id] : [];
+    }
+    if (match.status === "IN_PLAY" || match.status === "PAUSED") return [match.id];
+    const sinceKickoff = nowMs - Date.parse(match.utcDate);
+    return sinceKickoff <= 4 * 60 * minuteMs || catchUp ? [match.id] : [];
+  });
+}
+
+type ProviderMatch = {
+  id: number;
+  status: string;
+  minute?: number | null;
+  score?: {
+    fullTime?: { home?: number | null; away?: number | null };
+    halfTime?: { home?: number | null; away?: number | null };
+    winner?: string | null;
+    duration?: string | null;
+  };
+};
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return Response.json({ error: "method not allowed" }, { status: 405 });
@@ -64,31 +101,25 @@ Deno.serve(async (request) => {
   }
 
   try {
-    const today = new Date().toISOString().slice(0, 10);
-    const providerResponse = await fetch(
-      `${footballDataApiUrl}/matches?date=${today}`,
-      { headers: { "X-Auth-Token": footballDataApiKey }, redirect: "error", signal: AbortSignal.timeout(10_000) },
-    );
-    if (!providerResponse.ok) {
-      throw new Error(
-        `football-data.org returned ${providerResponse.status}`,
-      );
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    const ids = await upcomingAndLiveIds(now);
+    const fixtures: ProviderMatch[] = [];
+    for (let offset = 0; offset < ids.length; offset += batchSize) {
+      const batch = ids.slice(offset, offset + batchSize);
+      const url = new URL(`${footballDataApiUrl.replace(/\/$/, "")}/matches`);
+      url.searchParams.set("ids", batch.join(","));
+      const response = await fetch(url, {
+        headers: { "X-Auth-Token": footballDataApiKey },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error(`football-data.org returned ${response.status}`);
+      const payload: { matches?: ProviderMatch[] } = await response.json();
+      const requested = new Set(batch);
+      fixtures.push(...(payload.matches ?? []).filter((match) => requested.has(match.id)));
     }
-
-    const providerData: {
-      matches?: {
-        id: number;
-        status: string;
-        minute?: number | null;
-        score?: {
-          fullTime?: { home?: number | null; away?: number | null };
-          halfTime?: { home?: number | null; away?: number | null };
-          winner?: string | null;
-          duration?: string | null;
-        };
-      }[];
-    } = await providerResponse.json();
-    const updates = (providerData.matches ?? []).flatMap((fixture) => {
+    const updates = fixtures.flatMap((fixture) => {
       const status = statusMap[fixture.status];
       if (!Number.isSafeInteger(fixture.id) || fixture.id <= 0 || !status) return [];
       return [{
@@ -110,7 +141,7 @@ Deno.serve(async (request) => {
     if (result.error) throw result.error;
 
     await dispatchMatchPush();
-    return Response.json({ ok: true, ...result.data, date: today });
+    return Response.json({ ok: true, ...result.data, date: today, providerRequests: Math.ceil(ids.length / batchSize) });
   } catch (error) {
     console.error("live sync failed", error);
     return Response.json(
