@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "predev": "pnpm --filter @app/config build",
-    "dev": "next dev",
+    "dev": "node dev.mjs",
     "prebuild": "pnpm --filter @app/config build",
     "build": "next build",
     "start": "next start",

@@ -303,7 +303,10 @@ pnpm dev
 ```
 
 This first applies database changes and generates Prisma Client, then starts
-all three workspace applications. Code edits reload in the running dev servers.
+all three workspace applications. The web dev command also starts a local
+score worker when its PostgreSQL database is local and `FOOTBALL_DATA_API_KEY`
+is configured. It checks for eligible matches immediately and every minute,
+and stops with the web dev server. Code edits reload in the running dev servers.
 After a Prisma schema edit, restart with `pnpm dev` to load the regenerated
 client. Use `pnpm apply:dev` when you only want to apply the database changes.
 The Fastify API and Socket.IO service are used for local or self-hosted setups.

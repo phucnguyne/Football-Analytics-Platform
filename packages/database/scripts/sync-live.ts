@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 import { deliverMatchPush } from "../src/push-delivery";
 import { env, getFootballDataEnv } from "@app/config";
 import {
@@ -20,6 +21,11 @@ const { FOOTBALL_DATA_API_KEY: API_KEY, FOOTBALL_DATA_API_URL: API_URL } =
   getFootballDataEnv();
 
 const headers = { "X-Auth-Token": API_KEY };
+const watch = process.argv.includes("--watch");
+const scoresOnly = process.argv.includes("--scores-only");
+const syncInterval = 60_000;
+const catchUpInterval = 15 * syncInterval;
+let lastCatchUp = 0;
 
 const realtimeUrl = process.env.REALTIME_INTERNAL_URL?.replace(/\/$/, "");
 const internalServiceSecret = process.env.INTERNAL_SERVICE_SECRET;
@@ -50,6 +56,18 @@ const STATUS_MAP: Record<string, MatchStatus> = {
   POSTPONED: "POSTPONED",
   CANCELLED: "CANCELLED",
   SUSPENDED: "SUSPENDED",
+};
+
+type ProviderFixture = {
+  id: number;
+  status: string;
+  minute?: number | null;
+  score?: {
+    fullTime?: { home?: number | null; away?: number | null };
+    halfTime?: { home?: number | null; away?: number | null };
+    winner?: string | null;
+    duration?: string | null;
+  };
 };
 
 function mapWinner(w: string | null): Winner | null {
@@ -123,7 +141,7 @@ async function notifyRealtime(data: {
 
 async function fetchMatchDetails(matchId: number) {
   console.log(`  Fetching details for match ${matchId}...`);
-  const res = await fetch(`${API_URL}/matches/${matchId}`, { headers });
+  const res = await fetch(`${API_URL}/matches/${matchId}`, { headers, redirect: "error", signal: AbortSignal.timeout(10_000) });
   if (!res.ok) {
     console.warn(`  Failed to fetch match ${matchId}: ${res.statusText}`);
     return null;
@@ -204,31 +222,61 @@ async function saveMatchEvents(matchId: number, homeTeamId: number, data: any) {
 async function syncLiveMatches() {
   const startTime = Date.now();
   const today = todayISO();
-  console.log(
-    `\n[${new Date().toISOString()}] Starting live sync for ${today}...`,
-  );
-
-  // Create sync log
-  const syncLog = await prisma.syncLog.create({
-    data: {
-      entity: "live-matches",
-      status: "RUNNING",
-      message: `Syncing matches for ${today}`,
-    },
+  const syncLog = await prisma.$transaction(async (tx) => {
+    // Starting two local web servers should not double the upstream requests.
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1725305)`;
+    const active = await tx.syncLog.findFirst({
+      where: {
+        entity: "live-matches",
+        OR: [
+          { status: "RUNNING", startTime: { gte: new Date(startTime - 2 * syncInterval) } },
+          ...(watch ? [{ startTime: { gt: new Date(startTime - syncInterval) } }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (active) return null;
+    return tx.syncLog.create({
+      data: { entity: "live-matches", status: "RUNNING", message: `Syncing matches for ${today}` },
+    });
   });
+  if (!syncLog) return;
+  console.log(`\n[${new Date(startTime).toISOString()}] Starting live sync for ${today}...`);
 
   try {
-    // Fetch today's matches from API
-    console.log(`Fetching /matches?date=${today}...`);
-    const res = await fetch(`${API_URL}/matches?date=${today}`, { headers });
-
-    if (!res.ok) {
-      throw new Error(`API returned ${res.status}: ${res.statusText}`);
+    // The status-only feed can miss an in-play result for a known fixture.
+    const scheduled = await prisma.match.findMany({
+      where: {
+        utcDate: { lte: new Date(startTime + 180_000) },
+        OR: [
+          { status: { in: ["IN_PLAY", "PAUSED"] } },
+          {
+            utcDate: { gte: new Date(startTime - 36 * 3_600_000) },
+            status: { in: ["TIMED", "SCHEDULED", "SUSPENDED", "FINISHED"] },
+          },
+        ],
+      },
+      select: { id: true, status: true, utcDate: true, lastUpdated: true },
+      orderBy: { utcDate: "asc" },
+    });
+    const catchUp = startTime - lastCatchUp >= catchUpInterval;
+    const ids = scheduled.filter((match) => {
+      if (match.status === "FINISHED") return (match.lastUpdated?.getTime() ?? 0) >= startTime - 300_000;
+      if (match.status === "IN_PLAY" || match.status === "PAUSED") return true;
+      return catchUp || startTime - match.utcDate.getTime() <= 4 * 3_600_000;
+    }).map(({ id }) => id);
+    const apiMatches: ProviderFixture[] = [];
+    for (let offset = 0; offset < ids.length; offset += 25) {
+      const batch = ids.slice(offset, offset + 25);
+      const url = new URL(`${API_URL.replace(/\/$/, "")}/matches`);
+      url.searchParams.set("ids", batch.join(","));
+      const res = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`API returned ${res.status}: ${res.statusText}`);
+      const data: { matches?: ProviderFixture[] } = await res.json();
+      const requested = new Set(batch);
+      apiMatches.push(...(data.matches ?? []).filter((match) => requested.has(match.id)));
     }
-
-    const data = await res.json();
-    const apiMatches = data.matches ?? [];
-    console.log(`Found ${apiMatches.length} matches for today`);
+    console.log(`Received ${apiMatches.length} of ${ids.length} requested fixtures`);
 
     let processed = 0;
     let detailsFetched = 0;
@@ -250,11 +298,10 @@ async function syncLiveMatches() {
         continue;
       }
 
-      const status = STATUS_MAP[m.status] ?? "SCHEDULED";
-      const homeScore =
-        m.score?.fullTime?.home ?? existing.score?.homeTeamGoals ?? 0;
-      const awayScore =
-        m.score?.fullTime?.away ?? existing.score?.awayTeamGoals ?? 0;
+      const status = STATUS_MAP[m.status];
+      if (!status) continue;
+      const homeScore = m.score?.fullTime?.home ?? existing.score?.homeTeamGoals;
+      const awayScore = m.score?.fullTime?.away ?? existing.score?.awayTeamGoals;
       const minute = m.minute ?? 0;
       const scoreChanged =
         existing.score?.homeTeamGoals !== homeScore ||
@@ -262,48 +309,19 @@ async function syncLiveMatches() {
       const statusChanged =
         existing.status !== status || existing.minute !== (m.minute ?? null);
 
-      // Update match status
-      await prisma.match.update({
-        where: { id: m.id },
-        data: {
-          status,
-          minute: m.minute ?? null,
-          lastUpdated: new Date(),
-        },
-      });
+      const update = {
+        match_id: m.id, status, minute: m.minute ?? null, score_id: randomUUID(),
+        home_goals: m.score?.fullTime?.home ?? null, away_goals: m.score?.fullTime?.away ?? null,
+        home_half: m.score?.halfTime?.home ?? null, away_half: m.score?.halfTime?.away ?? null,
+        winner: mapWinner(m.score?.winner ?? null), duration: m.score?.duration ? mapDuration(m.score.duration) : null,
+      };
+      await prisma.$queryRaw`SELECT public.apply_live_match_updates(${JSON.stringify([update])}::jsonb)`;
 
-      // Upsert score
-      if (Number.isInteger(m.score?.fullTime?.home) && Number.isInteger(m.score?.fullTime?.away)) {
-        await prisma.matchScore.upsert({
-          where: { matchId: m.id },
-          update: {
-            homeTeamGoals: m.score.fullTime?.home ?? 0,
-            awayTeamGoals: m.score.fullTime?.away ?? 0,
-            homeTeamGoalsHT: m.score.halfTime?.home,
-            awayTeamGoalsHT: m.score.halfTime?.away,
-            winner: mapWinner(m.score.winner),
-            duration: mapDuration(m.score.duration),
-          },
-          create: {
-            matchId: m.id,
-            homeTeamGoals: m.score.fullTime?.home ?? 0,
-            awayTeamGoals: m.score.fullTime?.away ?? 0,
-            homeTeamGoalsHT: m.score.halfTime?.home,
-            awayTeamGoalsHT: m.score.halfTime?.away,
-            winner: mapWinner(m.score.winner),
-            duration: mapDuration(m.score.duration),
-          },
-        });
-      }
-
-      // Keep Redis and Socket.IO in sync after the DB transaction has committed. We
-      // also publish every active match once per cycle so a restarted realtime
-      // service repopulates its cache without a manual intervention.
+      // Keep Redis and Socket.IO in sync after the DB transaction has committed.
+      // Republish active matches so a restarted realtime service can fill its cache.
       if (
-        scoreChanged ||
-        statusChanged ||
-        status === "IN_PLAY" ||
-        status === "PAUSED"
+        !scoresOnly && homeScore != null && awayScore != null
+        && (scoreChanged || statusChanged || status === "IN_PLAY" || status === "PAUSED")
       ) {
         await notifyRealtime({
           matchId: String(m.id),
@@ -317,7 +335,7 @@ async function syncLiveMatches() {
       }
 
       // If FINISHED and no events saved yet, fetch details
-      if (status === "FINISHED" && existing.events.length === 0) {
+      if (!scoresOnly && status === "FINISHED" && existing.events.length === 0) {
         // Rate limit: wait 1.5s between detail fetches (10 req/min limit)
         await sleep(1500);
         const detail = await fetchMatchDetails(m.id);
@@ -351,6 +369,7 @@ async function syncLiveMatches() {
       },
     });
 
+    if (catchUp) lastCatchUp = startTime;
     console.log(
       `\nSync complete! ${processed} matches processed, ${detailsFetched} details fetched (${durationMs}ms)`,
     );
@@ -367,21 +386,20 @@ async function syncLiveMatches() {
         message: msg,
       },
     });
-    process.exitCode = 1;
+    if (!watch) process.exitCode = 1;
   }
 }
 
-const watch = process.argv.includes("--watch");
-
 async function run() {
   do {
-    await syncLiveMatches();
     try {
-      await deliverMatchPush(prisma);
+      await syncLiveMatches();
+      if (!scoresOnly) await deliverMatchPush(prisma);
     } catch (error) {
-      console.error("Match push dispatch failed:", error);
+      console.error("Live worker cycle failed:", error);
+      if (!watch) process.exitCode = 1;
     }
-    if (watch) await sleep(60_000);
+    if (watch) await sleep(syncInterval);
   } while (watch);
 }
 
