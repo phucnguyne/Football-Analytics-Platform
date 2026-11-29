@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchPlayers } from "@/services/player.service";
+import { getCompetition } from "@/lib/competition-seasons";
 
 const cacheControl = {
   short: "public, s-maxage=60, stale-while-revalidate=120",
@@ -24,7 +25,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const result = await searchPlayers({ query, limit, teamId });
+    const competition = getCompetition(searchParams.get("competition"))?.code;
+    const result = await searchPlayers({ query, limit, teamId, competition });
     return NextResponse.json(result.data, {
       status: result.status,
       headers: result.cache ? { "Cache-Control": cacheControl[result.cache] } : undefined,

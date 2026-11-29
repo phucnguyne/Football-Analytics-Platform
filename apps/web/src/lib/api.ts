@@ -94,10 +94,12 @@ export async function getTeam(teamId: string): Promise<Team | null> {
 // }
 
 /** Fetch all players (squad) for a team */
-export async function getPlayers(teamId: string): Promise<Player[]> {
-  return cached(`players:photos:${teamId}`, async () => {
+export async function getPlayers(teamId: string, competition?: string): Promise<Player[]> {
+  return cached(`players:roster:${teamId}:${competition ?? ''}`, async () => {
+    const params = new URLSearchParams({ teamId, limit: '50' })
+    if (competition) params.set('competition', competition)
     const data = await fdFetch<{ players: FootballDataPerson[] }>(
-      `/persons?teamId=${encodeURIComponent(teamId)}&limit=50`,
+      `/persons?${params}`,
     )
     return (data.players ?? []).map((player) => normalizePlayer(player, teamId))
   })

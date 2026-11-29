@@ -37,6 +37,7 @@ export interface FootballDataLineupPlayer {
 export interface FootballDataTeamDetail extends FootballDataTeam {
   squad?: FootballDataPerson[]
   players?: FootballDataPerson[]
+  runningCompetitions?: FootballDataCompetition[]
 }
 
 export interface FootballDataCompetition {

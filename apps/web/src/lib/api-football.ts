@@ -11,6 +11,11 @@ const apiFootballLeagues = new Map([
   ['PPL', 94], ['ELC', 40], ['DED', 88], ['CL', 2], ['WC', 1],
 ])
 
+const leagueCountries = new Map([
+  [39, 'England'], [40, 'England'], [78, 'Germany'], [135, 'Italy'],
+  [140, 'Spain'], [61, 'France'], [94, 'Portugal'], [88, 'Netherlands'],
+])
+
 export function getApiFootballLeagueId(competition: string) {
   return competition === 'PL' ? env.API_FOOTBALL_LEAGUE_ID ?? 39 : apiFootballLeagues.get(competition)
 }
@@ -270,44 +275,51 @@ async function getApiFootballTeamId(
 export async function getApiFootballTeamSquad(
   teamName: string,
   signal?: AbortSignal,
+  leagueId = env.API_FOOTBALL_LEAGUE_ID,
 ): Promise<ApiFootballSquadPlayer[] | null> {
   if (!isApiFootballConfigured()) return null
 
-  const seasonYear = apiFootballSeasonYear()
-  const seasons = [seasonYear, seasonYear - 1]
-  for (const season of seasons) {
-    const apiTeamId = await getApiFootballTeamId(teamName, season, signal)
-    if (!apiTeamId) continue
+  // The squad endpoint has no season restriction. Resolve the club by name
+  // first so a subscription's limits on historical/active seasons do not
+  // prevent access to the roster.
+  const searchName = teamName.replace(/\b(?:football club|afc|fc|cf)\b/gi, '').trim()
+  const candidates = await request<{ team?: { id?: number; name?: string; country?: string } }>('teams', {
+    search: searchName,
+  }, 86400, signal)
+  const target = normalizeTeamName(teamName)
+  const exact = candidates.filter(({ team }) => team?.name && normalizeTeamName(team.name) === target)
+  const country = leagueId ? leagueCountries.get(leagueId) : undefined
+  const domestic = country ? exact.filter(({ team }) => team?.country === country) : []
+  const match = domestic.length === 1 ? domestic[0] : exact.length === 1 ? exact[0] : undefined
+  const season = apiFootballSeasonYear()
+  const apiTeamId = match?.team?.id
+    ?? await getApiFootballTeamId(teamName, season, signal, leagueId)
+    ?? await getApiFootballTeamId(teamName, season - 1, signal, leagueId)
+  if (!apiTeamId) return null
 
-    const squads = await request<{
-      team?: { id?: number }
-      players?: {
-        id?: number
-        name?: string
-        position?: string
-        number?: number | null
-        photo?: string | null
-      }[]
-    }>('players/squads', { team: apiTeamId }, 86400, signal)
-    const squad = squads.find(
-      (entry) => String(entry.team?.id) === String(apiTeamId),
-    ) ?? (squads.length === 1 ? squads[0] : undefined)
-    const players = squad?.players ?? []
-    const validPlayers = players.flatMap((player) =>
-      player.id && player.name
-        ? [{
-            id: player.id,
-            name: player.name,
-            position: player.position ?? '',
-            number: player.number ?? null,
-            photo: player.photo ?? null,
-          }]
-        : [],
-    )
-    if (validPlayers.length > 0) return validPlayers
-  }
-
-  return null
+  const squads = await request<{
+    team?: { id?: number }
+    players?: {
+      id?: number
+      name?: string
+      position?: string
+      number?: number | null
+      photo?: string | null
+    }[]
+  }>('players/squads', { team: apiTeamId }, 86400, signal)
+  const squad = squads.find((entry) => String(entry.team?.id) === String(apiTeamId))
+  const players = (squad?.players ?? []).flatMap((player) =>
+    player.id && player.name
+      ? [{
+          id: player.id,
+          name: player.name,
+          position: player.position ?? '',
+          number: player.number ?? null,
+          photo: player.photo ?? null,
+        }]
+      : [],
+  )
+  return players.length ? players : null
 }
 
 function toSeasonMetrics(

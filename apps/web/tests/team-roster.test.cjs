@@ -1,10 +1,13 @@
 const { NextRequest } = require('next/server')
 
 jest.mock('server-only', () => ({}), { virtual: true })
-jest.mock('@/lib/env', () => ({ env: { FOOTBALL_DATA_API_URL: 'https://provider.example', FOOTBALL_DATA_API_KEY: 'fixture' } }))
+jest.mock('@/lib/env', () => ({ env: {
+  FOOTBALL_DATA_API_URL: 'https://provider.example', FOOTBALL_DATA_API_KEY: 'fixture',
+  API_FOOTBALL_API_URL: 'https://squad.example', API_FOOTBALL_API_KEY: 'fixture',
+} }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
-  default: { team: { findUnique: jest.fn() }, player: { findMany: jest.fn() } },
+  default: { team: { findUnique: jest.fn() }, player: { findMany: jest.fn() }, match: { findMany: jest.fn() } },
 }))
 jest.mock('@/lib/api-football', () => ({
   ...jest.requireActual('@/lib/api-football'),
@@ -24,6 +27,7 @@ beforeEach(() => {
   global.fetch = jest.fn()
   prisma.team.findUnique.mockResolvedValue(team)
   prisma.player.findMany.mockResolvedValue([])
+  prisma.match.findMany.mockResolvedValue([])
   getApiFootballTeamSquad.mockResolvedValue([])
 })
 afterEach(() => { global.fetch = originalFetch })
@@ -71,4 +75,43 @@ test('a temporary provider failure with no real fallback retains a 503', async (
   global.fetch.mockResolvedValue(new Response(null, { status: 429 }))
   const response = await GET(request())
   expect(response.status).toBe(503)
+})
+
+test('restores a missing shirt number from the latest verified lineup for the same club', async () => {
+  const player = { id: 101, name: 'Bukayo Saka', position: 'Forward' }
+  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [player] }))
+  prisma.match.findMany.mockResolvedValue([{
+    rawData: { __verifiedMatchCoverage: { lineups: { source: 'highlightly', values: [
+      { teamId: 65, players: [{ id: 5, name: 'B. Saka', shirtNumber: 9 }] },
+      { teamId: 57, players: [{ id: 9, name: 'B. Saka', shirtNumber: 7 }] },
+    ] } } },
+  }])
+  const response = await GET(request())
+  expect((await response.json()).players[0]).toMatchObject({ id: 101, shirtNumber: 7 })
+})
+
+test('uses the domestic league for squad enrichment and the club-specific shirt number as fallback', async () => {
+  const player = { id: 101, name: 'A. Player', position: 'Forward' }
+  prisma.player.findMany.mockResolvedValue([{ ...player, shirtNumber: 99, teams: [{ shirtNumber: 17 }] }])
+  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [player], runningCompetitions: [{ code: 'CL' }, { code: 'PD' }] }))
+
+  const response = await GET(request('&competition=CL'))
+  expect(getApiFootballTeamSquad).toHaveBeenCalledWith(team.name, expect.anything(), 140)
+  expect((await response.json()).players[0]).toMatchObject({ id: 101, shirtNumber: 17 })
+})
+
+test('resolves the club by name for squad numbers without querying season-restricted endpoints', async () => {
+  const { getApiFootballTeamSquad: fetchSquad } = jest.requireActual('@/lib/api-football')
+  global.fetch
+    .mockResolvedValueOnce(Response.json({ response: [
+      { team: { id: 42, name: 'Arsenal', country: 'England' } },
+      { team: { id: 4403, name: 'Arsenal', country: 'Guadeloupe' } },
+    ] }))
+    .mockResolvedValueOnce(Response.json({ response: [
+      { team: { id: 42 }, players: [{ id: 1460, name: 'B. Saka', number: 7 }] },
+    ] }))
+
+  await expect(fetchSquad('Arsenal FC', undefined, 39)).resolves.toEqual([expect.objectContaining({ number: 7 })])
+  expect(String(global.fetch.mock.calls[0][0])).toBe('https://squad.example/teams?search=Arsenal')
+  expect(String(global.fetch.mock.calls[1][0])).toBe('https://squad.example/players/squads?team=42')
 })

@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { getPlayers, getPlayer } from '@/lib/api'
 
-export function usePlayers(teamId: string) {
+export function usePlayers(teamId: string, competition?: string) {
   return useQuery({
-    queryKey: ['players', 'team', teamId, 'photos'],
-    queryFn: () => getPlayers(teamId),
+    queryKey: ['players', 'team', teamId, competition ?? ''],
+    queryFn: () => getPlayers(teamId, competition),
     enabled: !!teamId,
     staleTime: 5 * 60 * 1000,
   })
