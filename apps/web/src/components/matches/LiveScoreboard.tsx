@@ -1,14 +1,18 @@
 'use client'
 
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { CardGridSkeleton } from '@/components/ui/Skeleton'
 import { useMatchLive } from '@/hooks/useMatchLive'
 import Link from 'next/link'
 import Image from 'next/image'
+import { Button } from '@/components/ui/button'
 
 export function LiveScoreboard() {
   const t = useTranslations('Live')
-  const { liveMatchesArray, isConnected, isInitializing } = useMatchLive()
+  const format = useFormatter()
+  const { liveMatchesArray, isConnected, isInitializing, hasSnapshot, refreshFailed, checkedAt, refresh } = useMatchLive()
+  const connection = refreshFailed ? 'delayed' : (isInitializing || !hasSnapshot)
+    ? 'connecting' : isConnected ? 'connected' : 'polling'
   const activeMatches = liveMatchesArray
     .filter((match) => ['IN_PLAY', 'PAUSED', 'LIVE'].includes(match.status))
     .sort((a, b) => a.homeTeamName.localeCompare(b.homeTeamName))
@@ -23,21 +27,37 @@ export function LiveScoreboard() {
           </p>
         </div>
 
-        <span className={`inline-flex items-center gap-2 text-sm font-semibold ${isConnected ? 'text-green-600' : 'text-muted-foreground'}`}>
-          <span className={`h-2.5 w-2.5 rounded-full ${isConnected ? 'animate-pulse bg-red-500' : 'bg-muted-foreground'}`} />
-          {isConnected ? t('connected') : t('connecting')}
-        </span>
+        <div className="space-y-1 sm:text-right">
+          <span role="status" className={`inline-flex items-center gap-2 text-sm font-semibold ${connection === 'connected' ? 'text-green-600' : 'text-muted-foreground'}`}>
+            <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${connection === 'connected' ? 'bg-green-500' : 'bg-muted-foreground'}`} />
+            {t(connection)}
+          </span>
+          {checkedAt !== null && (
+            <p className="text-xs tabular-nums text-muted-foreground">
+              <time dateTime={new Date(checkedAt).toISOString()}>
+                {t('checkedAt', { time: format.dateTime(new Date(checkedAt), {
+                  timeStyle: 'medium', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                }) })}
+              </time>
+            </p>
+          )}
+        </div>
       </div>
 
       {isInitializing ? (
         <CardGridSkeleton />
+      ) : refreshFailed && !hasSnapshot ? (
+        <div className="space-y-4 rounded-2xl border bg-card p-10 text-center">
+          <p className="text-sm text-muted-foreground">{t('loadFailed')}</p>
+          <Button variant="outline" size="sm" onClick={() => void refresh()}>{t('retry')}</Button>
+        </div>
       ) : activeMatches.length === 0 ? (
         <div className="rounded-2xl border bg-card p-10 text-center">
           <p className="text-lg font-semibold">{t('empty')}</p>
           <p className="mt-2 text-sm text-muted-foreground">
             {t('auto')}
           </p>
-          <Link href="/matches" className="mt-4 inline-block text-sm font-semibold text-primary hover:underline">
+          <Link href="/matches/upcoming" className="mt-4 inline-block text-sm font-semibold text-primary hover:underline">
             {t('schedule')}
           </Link>
         </div>

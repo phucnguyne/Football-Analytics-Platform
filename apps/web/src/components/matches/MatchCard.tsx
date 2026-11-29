@@ -2,7 +2,7 @@
 import { useFormatter, useTranslations } from 'next-intl'
 import { memo } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { TeamCrest } from '@/components/teams/TeamCrest'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import { StatusBadge } from "@/components/ui/Badge";
 import type { Match } from "@/types/TypesBarrel";
@@ -48,15 +48,7 @@ export const MatchCard = memo(function MatchCard({ match }: MatchCardProps) {
           className="flex-1 flex items-center gap-2 min-w-0 hover:text-primary transition-colors cursor-pointer"
           title={home.name}
         >
-          {home.crest && (
-            <Image
-              src={home.crest}
-              alt={home.name}
-              width={28}
-              height={28}
-              className="object-contain flex-shrink-0"
-            />
-          )}
+          <TeamCrest team={home} size={28} />
           <span className="font-bold text-sm truncate">
             {home.shortName || home.name}
           </span>
@@ -68,7 +60,7 @@ export const MatchCard = memo(function MatchCard({ match }: MatchCardProps) {
             href={`/matches/${match.id}`}
             className="flex flex-col items-center hover:text-primary transition-colors group/link"
           >
-            {score ? (
+            {score?.homeTeamGoals != null && score.awayTeamGoals != null ? (
               <span className="text-lg font-black tracking-tight mb-1">
                 {score.homeTeamGoals} - {score.awayTeamGoals}
               </span>
@@ -98,15 +90,7 @@ export const MatchCard = memo(function MatchCard({ match }: MatchCardProps) {
           <span className="font-bold text-sm truncate text-right">
             {away.shortName || away.name}
           </span>
-          {away.crest && (
-            <Image
-              src={away.crest}
-              alt={away.name}
-              width={28}
-              height={28}
-              className="object-contain flex-shrink-0"
-            />
-          )}
+          <TeamCrest team={away} size={28} />
         </Link>
       </div>
 

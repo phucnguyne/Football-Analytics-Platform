@@ -143,7 +143,7 @@ export async function getCompetitionStandings(
     const historicalMatches = await getHistoricalPremierLeagueMatches(
       requestedSeason,
       knownTeams,
-    )
+    ).catch(() => [])
     const table = standingsFromMatches(historicalMatches)
     if (table.length > 0) {
       return {
@@ -167,15 +167,21 @@ export async function getCompetitionStandings(
   const standings = season ? await prisma.standing.findMany({
     where: { seasonId: season.id, type: 'TOTAL' },
     include: { team: true },
-    orderBy: { position: 'asc' },
+    orderBy: [{ group: 'asc' }, { position: 'asc' }],
   }) : []
-
+  const groups = new Map<string | null, typeof standings>()
+  for (const standing of standings) {
+    const group = groups.get(standing.group)
+    if (group) group.push(standing)
+    else groups.set(standing.group, [standing])
+  }
   const stored = standings.length ? {
     data: {
       source: 'database',
-      standings: [{
+      standings: Array.from(groups, ([group, rows]) => ({
         type: 'TOTAL',
-        table: standings.map((standing) => ({
+        group,
+        table: rows.map((standing) => ({
           position: standing.position,
           team: toTeamResponse(standing.team),
           playedGames: standing.playedGames,
@@ -187,7 +193,7 @@ export async function getCompetitionStandings(
           goalsAgainst: standing.goalsAgainst,
           goalDifference: standing.goalDifference,
         })),
-      }],
+      })),
     },
     cache: 'standard' as const,
   } : null
@@ -209,6 +215,11 @@ export async function getCompetitionStandings(
   if (!res?.ok) {
     if (stored) return stored
     if (!res) return { data: { error: 'Standings provider unavailable' }, status: 502 }
+    // Fixtures from multiple groups or knockout rounds cannot form one league table.
+    if (['CL', 'WC'].includes(competition.toUpperCase())) {
+      return res.status === 404 ? { data: { standings: [] }, cache: 'standard' as const }
+        : { data: { error: 'Could not load tournament standings from the football data provider' }, status: res.status }
+    }
     if (competition.toUpperCase() === 'PL' && seasonYear) {
       try {
         const knownTeams = await prisma.team.findMany({

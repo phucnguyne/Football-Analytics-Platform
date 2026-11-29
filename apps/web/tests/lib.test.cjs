@@ -3,6 +3,7 @@ const { dataSourceFor } = require('@/lib/data-source')
 const { escapeSearchTerm, splitFixtureQuery } = require('@/lib/search')
 const { computeMatchProbabilities, poisson } = require('@/lib/poisson')
 const { parseSeasonIdentifier, getSeasonFilter } = require('@/lib/competition-seasons')
+const { getMatchdays, getUpcomingFixtures } = require('@/lib/match-schedule')
 const { endpointSchema, subscriptionSchema } = require('@/lib/push-subscription')
 
 test('quotes CSV text, preserves signed numbers, and neutralizes formulas', () => {
@@ -37,6 +38,25 @@ test('keeps database season IDs distinct from season years', () => {
   expect(parseSeasonIdentifier('invalid')).toBeUndefined()
   expect(getSeasonFilter(parseSeasonIdentifier('17'))).toEqual({ id: 17 })
   expect(getSeasonFilter(parseSeasonIdentifier('2025'))).toEqual({ year: 2025 })
+})
+
+test('orders the newest matchdays first and keeps future fixtures in kickoff order', () => {
+  const now = Date.parse('2026-11-28T12:00:00Z')
+  const fixtures = [
+    { id: '1', status: 'FINISHED', matchday: 1, utcDate: '2026-08-16T13:00:00Z' },
+    { id: '15', status: 'TIMED', matchday: 15, utcDate: '2026-12-05T15:00:00Z' },
+    { id: '13', status: 'FINISHED', matchday: 13, utcDate: '2026-11-21T15:00:00Z' },
+    { id: '14-live', status: 'IN_PLAY', matchday: 14, utcDate: '2026-11-28T11:00:00Z' },
+    { id: '14-later', status: 'SCHEDULED', matchday: 14, utcDate: '2026-11-28T16:00:00Z' },
+    { id: '12-delayed', status: 'TIMED', matchday: 12, utcDate: '2026-11-25T20:00:00Z' },
+    { id: 'old-unassigned', status: 'FINISHED', utcDate: '2026-10-02T19:00:00Z' },
+    { id: 'new-unassigned', status: 'FINISHED', utcDate: '2026-11-02T19:00:00Z' },
+  ]
+
+  expect(getMatchdays(fixtures, now).map(({ day, matches }) => [day, matches.map(({ id }) => id)])).toEqual([
+    [14, ['14-live']], [13, ['13']], [12, ['12-delayed']], [1, ['1']], [0, ['new-unassigned', 'old-unassigned']],
+  ])
+  expect(getUpcomingFixtures(fixtures, now).map(({ id }) => id)).toEqual(['14-later', '15'])
 })
 
 test('accepts supported browser push endpoints and rejects other destinations', () => {

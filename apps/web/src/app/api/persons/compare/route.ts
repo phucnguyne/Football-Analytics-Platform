@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { generateComparisonVerdict, getPlayerStyleTags } from '@/lib/player-analytics'
 import { env } from '@/lib/env'
-import { apiFootballSeasonYear, getPlayerSeasonMetricsForTeam, type PlayerSeasonMetrics } from '@/lib/api-football'
+import { apiFootballSeasonYear, getApiFootballLeagueId, getPlayerSeasonMetricsForTeam, type PlayerSeasonMetrics } from '@/lib/api-football'
+import { getCompetition } from '@/lib/competition-seasons'
 
 interface ProviderPerson {
   id: number
@@ -109,6 +110,8 @@ async function load(req: NextRequest) {
   const p2Id = Number(p2Str)
   const p1TeamId = Number(searchParams.get('p1TeamId'))
   const p2TeamId = Number(searchParams.get('p2TeamId'))
+  const competition1 = getCompetition(searchParams.get('p1Competition'))
+  const competition2 = getCompetition(searchParams.get('p2Competition'))
 
   if (!Number.isInteger(p1Id) || !Number.isInteger(p2Id) || p1Id <= 0 || p2Id <= 0) {
     return NextResponse.json({ error: 'both p1 and p2 are required and must be valid integers' }, { status: 400 })
@@ -147,11 +150,14 @@ async function load(req: NextRequest) {
     if (team1 && team2) {
       const snapshots = await prisma.playerSeasonSnapshot.findMany({
         where: { OR: [{ playerId: p1Id, teamId: team1.id }, { playerId: p2Id, teamId: team2.id }] },
-        select: { playerId: true, seasonId: true, season: { select: { year: true } }, metrics: true },
+        select: { playerId: true, seasonId: true, season: { select: { year: true, leagueId: true } }, metrics: true },
         orderBy: [{ season: { year: 'desc' } }, { seasonId: 'asc' }],
       })
       for (const first of snapshots.filter(({ playerId }) => playerId === p1Id)) {
-        const second = snapshots.find(({ playerId, seasonId }) => playerId === p2Id && seasonId === first.seasonId)
+        if (competition1 && first.season.leagueId !== competition1.id) continue
+        const second = snapshots.find(({ playerId, seasonId, season }) => playerId === p2Id &&
+          (competition2 ? season.leagueId === competition2.id && season.year === first.season.year
+            : seasonId === first.seasonId))
         if (!second) continue
         player1Stats = first.metrics as unknown as PlayerSeasonMetrics
         player2Stats = second.metrics as unknown as PlayerSeasonMetrics
@@ -161,10 +167,14 @@ async function load(req: NextRequest) {
       }
     }
     if (!statsSource && team1Name && team2Name) {
+      const metrics = (player: string, team: string, year: number, competition?: string) => (
+        competition ? getPlayerSeasonMetricsForTeam(player, team, year, getApiFootballLeagueId(competition))
+          : getPlayerSeasonMetricsForTeam(player, team, year)
+      ).catch(() => null)
       for (const season of availableSeasons) {
         const [apiFootballStats1, apiFootballStats2] = await Promise.all([
-          getPlayerSeasonMetricsForTeam(p1.name, team1Name, season).catch(() => null),
-          getPlayerSeasonMetricsForTeam(p2.name, team2Name, season).catch(() => null),
+          metrics(p1.name, team1Name, season, competition1?.code),
+          metrics(p2.name, team2Name, season, competition2?.code),
         ])
         if (apiFootballStats1 && apiFootballStats2) {
           player1Stats = apiFootballStats1

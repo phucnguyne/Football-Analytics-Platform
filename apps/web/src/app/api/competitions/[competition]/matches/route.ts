@@ -54,7 +54,9 @@ export async function GET(
     const leagueId = getCompetitionLeagueId(competition)
     const season = await prisma.season.findFirst({
       where: {
-        ...(leagueId ? { leagueId } : {}),
+        ...(competition.toUpperCase() === 'PL'
+          ? { league: { name: 'Premier League' } }
+          : leagueId ? { leagueId } : {}),
         ...getSeasonFilter(requestedSeason),
       },
       include: { league: true },

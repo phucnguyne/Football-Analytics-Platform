@@ -40,7 +40,8 @@ export function SeasonSelector({ competition, value, onChange }: Props) {
       <option value="">{t('currentSeason')}</option>
       {(data?.seasons ?? []).map((season) => (
         <option key={season.id} value={season.id}>
-          {season.year}/{String(season.year + 1).slice(-2)}{season.isCurrent ? ` (${t('current')})` : ''}
+          {competition === 'WC' ? season.year : `${season.year}/${String(season.year + 1).slice(-2)}`}
+          {season.isCurrent ? ` (${t('current')})` : ''}
         </option>
       ))}
     </select>

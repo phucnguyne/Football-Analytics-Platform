@@ -4,6 +4,7 @@ import { env } from '@/lib/env'
 import { getPlayerSeasonMetricsForTeam, apiFootballSeasonYear } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { eligibleSeasonPeers, getPositionalAverages, getRecordedPlayerSeason } from '@/lib/player-seasons'
+import { getLineupPlayerProfile } from '@/lib/lineup-profiles'
 
 export async function GET(
   _req: NextRequest,
@@ -12,9 +13,15 @@ export async function GET(
   const { playerId } = await params
   const id = Number(playerId)
 
-  if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: 'invalid id' }, { status: 400 })
-
   try {
+    if (playerId.startsWith('lineup-')) {
+      const profile = await getLineupPlayerProfile(playerId)
+      return profile ? NextResponse.json(profile, {
+        headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
+      }) : NextResponse.json({ error: 'not found' }, { status: 404 })
+    }
+    if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: 'invalid id' }, { status: 400 })
+
     const player = await prisma.player.findUnique({
       where: { id },
       include: {

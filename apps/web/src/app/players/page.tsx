@@ -10,12 +10,11 @@ import { CardGridSkeleton } from '@/components/ui/Skeleton'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
 import { cn } from '@/lib/utils'
 import { PlayerPhoto } from '@/components/players/PlayerPhoto'
+import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
+import { defaultCompetition, getCompetition } from '@/lib/competition-seasons'
 
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-
-// Premier League competition code on football-data.org
-const DEFAULT_LEAGUE = 'PL'
 
 function PositionBadge({ position }: { position: string }) {
   const pos = position.toUpperCase()
@@ -32,21 +31,19 @@ function PositionBadge({ position }: { position: string }) {
 }
 
 function PlayersContent() {
-  const t = useTranslations('Player')
   const searchParams = useSearchParams()
-  const urlTeamId = searchParams.get('teamId')
-  
-  const [selection, setSelection] = useState({ urlTeamId, teamId: urlTeamId ?? '' })
+  const urlTeamId = searchParams.get('teamId') ?? ''
+  const urlCompetition = getCompetition(searchParams.get('competition'))?.code ?? defaultCompetition.code
+  return <PlayersDirectory key={`${urlCompetition}:${urlTeamId}`} urlCompetition={urlCompetition} urlTeamId={urlTeamId} />
+}
+
+function PlayersDirectory({ urlCompetition, urlTeamId }: { urlCompetition: string; urlTeamId: string }) {
+  const t = useTranslations('Player')
+  const [competition, setCompetition] = useState(urlCompetition)
+  const [selectedTeamId, setSelectedTeamId] = useState(urlTeamId)
   const [search, setSearch] = useState('')
 
-  const selectedTeamId = selection.urlTeamId !== urlTeamId && urlTeamId
-    ? urlTeamId
-    : selection.teamId
-  if (selection.urlTeamId !== urlTeamId) {
-    setSelection({ urlTeamId, teamId: selectedTeamId })
-  }
-
-  const { data: teams } = useTeams(DEFAULT_LEAGUE)
+  const { data: teams, isLoading: loadingTeams, isError: teamsError, refetch: refetchTeams } = useTeams(competition)
   const activeTeam = selectedTeamId || teams?.[0]?.id || ''
   const { data: players, isLoading, isError, refetch } = usePlayers(activeTeam)
 
@@ -63,11 +60,19 @@ function PlayersContent() {
 
       {/* Controls */}
       <div className="flex flex-col sm:flex-row gap-4 mb-8">
+        <CompetitionSelector value={competition} className="sm:w-56" onChange={(code) => {
+          setCompetition(code)
+          setSelectedTeamId('')
+          setSearch('')
+        }} />
         <select
           className="flex h-10 w-full sm:w-64 rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={activeTeam}
-          onChange={(e) => setSelection({ urlTeamId, teamId: e.target.value })}
+          aria-label={t('club')}
+          disabled={!activeTeam}
+          onChange={(e) => setSelectedTeamId(e.target.value)}
         >
+          {activeTeam && !teams?.some((team) => team.id === activeTeam) && <option value={activeTeam}>{t('club')}</option>}
           {teams?.map((t) => (
             <option key={t.id} value={t.id}>{t.name}</option>
           ))}
@@ -80,10 +85,11 @@ function PlayersContent() {
         />
       </div>
 
-      {isLoading && <CardGridSkeleton />}
+      {(loadingTeams || isLoading) && <CardGridSkeleton />}
+      {teamsError && <ErrorMessage onRetry={refetchTeams} />}
       {isError && <ErrorMessage onRetry={refetch} />}
 
-      {filtered && filtered.length === 0 && !isLoading && (
+      {(!activeTeam || filtered?.length === 0) && !loadingTeams && !isLoading && !teamsError && (
         <p className="text-center text-muted-foreground py-12">{t('empty')}</p>
       )}
 

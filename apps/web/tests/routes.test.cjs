@@ -21,6 +21,7 @@ jest.mock('@/lib/auth', () => ({ getUserId: jest.fn() }))
 jest.mock('@/lib/env', () => ({ env: {} }))
 jest.mock('@/lib/api-football', () => ({
   apiFootballSeasonYear: jest.fn(() => 2026),
+  getApiFootballLeagueId: jest.fn((code) => ({ PD: 140, BL1: 78 })[code]),
   getPlayerSeasonMetricsForTeam: jest.fn(),
   getFixturePlayerPerformance: jest.fn(),
   resolveApiFootballFixtureId: jest.fn(),
@@ -200,6 +201,25 @@ test('comparison uses the latest shared recorded season without calling a provid
   })
 })
 
+test('comparison requests season metrics for each selected league', async () => {
+  prisma.player.findUnique
+    .mockResolvedValueOnce({ id: 1, name: 'First', teams: [{ team: { id: 81, name: 'Barcelona' } }], stats: null })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', teams: [{ team: { id: 5, name: 'Bayern München' } }], stats: null })
+  prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([])
+  apiFootball.getPlayerSeasonMetricsForTeam
+    .mockResolvedValueOnce({ matchesPlayed: 22 })
+    .mockResolvedValueOnce({ matchesPlayed: 26 })
+
+  const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1TeamId=81&p2TeamId=5&p1Competition=PD&p2Competition=BL1'))
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('First', 'Barcelona', 2026, 140)
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('Second', 'Bayern München', 2026, 78)
+  expect(await response.json()).toMatchObject({
+    statsSeason: 2026,
+    player1: { stats: { matchesPlayed: 22 } },
+    player2: { stats: { matchesPlayed: 26 } },
+  })
+})
+
 test('matches route rejects an invalid status and serves live results without caching', async () => {
   expect((await matches.GET(request('/api/matches?status=INVALID'))).status).toBe(400)
   expect(prisma.match.findMany).not.toHaveBeenCalled()
@@ -219,6 +239,22 @@ test('live feed can include only recent finished fixtures that have scores', asy
       { status: 'FINISHED', utcDate: { gte: expect.any(Date) }, score: { isNot: null } },
     ] },
   }))
+})
+
+test('concurrent live viewers share one database read and a newer snapshot expires promptly', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000)
+  prisma.match.findMany.mockResolvedValue([])
+  const path = '/api/matches?status=IN_PLAY,PAUSED&recentResults=true'
+  try {
+    const responses = await Promise.all([matches.GET(request(path)), matches.GET(request(path))])
+    expect(prisma.match.findMany).toHaveBeenCalledTimes(1)
+    expect(responses.map((response) => response.status)).toEqual([200, 200])
+    now.mockReturnValue(Date.now() + 1001)
+    await matches.GET(request(path))
+    expect(prisma.match.findMany).toHaveBeenCalledTimes(2)
+  } finally {
+    now.mockRestore()
+  }
 })
 
 test('player form uses the match score and real away-team appearance', async () => {

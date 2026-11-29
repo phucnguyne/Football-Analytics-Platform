@@ -1,8 +1,19 @@
 import 'server-only'
+import { unstable_cache } from 'next/cache'
 import { env } from '@/lib/env'
 import { fetchProvider } from '@/lib/provider-timing'
+import { teamKey } from '@app/database/src/match-coverage'
 
 type ApiFootballResponse<T> = { response?: T[] }
+
+const apiFootballLeagues = new Map([
+  ['PL', 39], ['BL1', 78], ['SA', 135], ['PD', 140], ['FL1', 61],
+  ['PPL', 94], ['ELC', 40], ['DED', 88], ['CL', 2], ['WC', 1],
+])
+
+export function getApiFootballLeagueId(competition: string) {
+  return competition === 'PL' ? env.API_FOOTBALL_LEAGUE_ID ?? 39 : apiFootballLeagues.get(competition)
+}
 
 function parseMap(value: string | undefined): Record<string, number> {
   if (!value) return {}
@@ -53,63 +64,35 @@ async function request<T>(
   return body.response ?? []
 }
 
-export interface ApiFootballEvent {
-  time?: { elapsed?: number; extra?: number | null }
-  team?: { id?: number; name?: string }
-  player?: { id?: number; name?: string }
-  assist?: { id?: number; name?: string }
-  type?: string
-  detail?: string
-  comments?: string | null
-  x?: number
-  y?: number
-  xG?: number
-}
-
 interface ApiFootballFixture {
-  fixture?: { id?: number }
+  fixture?: { id?: number; date?: string }
+  league?: { name?: string }
+  goals?: { home?: number | null; away?: number | null }
   teams?: {
     home?: { name?: string }
     away?: { name?: string }
   }
 }
 
-export function getFixtureEvents(fixtureId: number): Promise<ApiFootballEvent[]> {
-  return request<ApiFootballEvent>('fixtures/events', { fixture: fixtureId })
+export function normalizeTeamName(name: string): string {
+  return teamKey(name)
 }
 
-export async function getFixtureStatistics(fixtureId: number, homeName: string, awayName: string) {
-  const teams = await request<{
-    team?: { name?: string }
-    statistics?: { type?: string; value?: number | string | null }[]
-  }>('fixtures/statistics', { fixture: fixtureId })
-  function statsFor(name: string) {
-    const row = teams.find((entry) => normalizeTeamName(entry.team?.name ?? '') === normalizeTeamName(name))
-    if (!row?.statistics?.length) return null
-    const values = new Map(row.statistics.map(({ type, value }) => [type, value]))
-    const stat = (key: string) => {
-      const value = values.get(key)
-      return numericValue(typeof value === 'string' ? value.replace(/%$/, '') : value)
-    }
-    return {
-      possession: stat('Ball Possession'),
-      shots: stat('Total Shots'),
-      shotsOnTarget: stat('Shots on Goal'),
-      corners: stat('Corner Kicks'),
-      fouls: stat('Fouls'),
-    }
-  }
-  return { home: statsFor(homeName), away: statsFor(awayName) }
-}
-
-function normalizeTeamName(name: string): string {
-  return name
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\b(fc|cf|afc)\b/g, '')
-    .replace(/[^a-z0-9]/g, '')
-}
+const getFixtureIndex = unstable_cache(async (date: string) => {
+  const fixtures = await request<ApiFootballFixture>('fixtures', { date })
+  if (!fixtures.length) throw new Error('No fixture list from API-Football')
+  return fixtures.flatMap(({ fixture, teams, league, goals }) => {
+    if (!fixture?.id || !fixture.date || !teams?.home?.name || !teams.away?.name) return []
+    return [{
+      id: fixture.id,
+      date: fixture.date,
+      league: league?.name,
+      goals,
+      home: normalizeTeamName(teams.home.name),
+      away: normalizeTeamName(teams.away.name),
+    }]
+  })
+}, ['api-football-fixture-index-v2'], { revalidate: 900 })
 
 export async function resolveApiFootballFixtureId(input: {
   localMatchId: number
@@ -118,20 +101,22 @@ export async function resolveApiFootballFixtureId(input: {
   utcDate: Date
   homeTeamName: string
   awayTeamName: string
+  homeTeamShortName?: string
+  awayTeamShortName?: string
+  score?: { homeTeamGoals: number; awayTeamGoals: number } | null
 }): Promise<number | null> {
   const mapped = input.apiFootballId ?? getApiFootballFixtureId(input.localMatchId, input.rawData)
   if (mapped || !isApiFootballConfigured()) return mapped
 
-  const fixtures = await request<ApiFootballFixture>('fixtures', {
-    date: input.utcDate.toISOString().slice(0, 10),
-  }, 86400)
-  const home = normalizeTeamName(input.homeTeamName)
-  const away = normalizeTeamName(input.awayTeamName)
+  const fixtures = await getFixtureIndex(input.utcDate.toISOString().slice(0, 10)).catch(() => [])
+  const home = [input.homeTeamName, input.homeTeamShortName].filter(Boolean).map((name) => normalizeTeamName(name!))
+  const away = [input.awayTeamName, input.awayTeamShortName].filter(Boolean).map((name) => normalizeTeamName(name!))
   const matches = fixtures.filter((fixture) =>
-    normalizeTeamName(fixture.teams?.home?.name ?? '') === home &&
-    normalizeTeamName(fixture.teams?.away?.name ?? '') === away
+    home.includes(fixture.home) && away.includes(fixture.away) &&
+    Math.abs(Date.parse(fixture.date) - input.utcDate.getTime()) <= 3 * 60 * 60_000 &&
+    (!input.score || (fixture.goals?.home === input.score.homeTeamGoals && fixture.goals.away === input.score.awayTeamGoals)),
   )
-  return matches.length === 1 ? matches[0].fixture?.id ?? null : null
+  return matches.length === 1 ? matches[0].id : null
 }
 
 interface ApiFootballFixturePlayer {
@@ -269,10 +254,11 @@ async function getApiFootballTeamId(
   teamName: string,
   season: number,
   signal?: AbortSignal,
+  leagueId = env.API_FOOTBALL_LEAGUE_ID,
 ): Promise<number | null> {
-  if (!env.API_FOOTBALL_LEAGUE_ID) return null
+  if (!leagueId) return null
   const teams = await request<{ team?: { id?: number; name?: string } }>('teams', {
-    league: env.API_FOOTBALL_LEAGUE_ID,
+    league: leagueId,
     season,
   }, 86400, signal)
   const targetName = normalizeTeamName(teamName)
@@ -372,9 +358,10 @@ export async function getPlayerSeasonMetricsForTeam(
   playerName: string,
   teamName: string,
   season: number,
+  leagueId = env.API_FOOTBALL_LEAGUE_ID,
 ): Promise<PlayerSeasonMetrics | null> {
   if (!isApiFootballConfigured()) return null
-  const apiTeamId = await getApiFootballTeamId(teamName, season)
+  const apiTeamId = await getApiFootballTeamId(teamName, season, undefined, leagueId)
   if (!apiTeamId) return null
 
   const currentSquads = await request<{
@@ -391,7 +378,7 @@ export async function getPlayerSeasonMetricsForTeam(
     const seasonPlayers = await request<ApiFootballPlayerRecord>('players', {
       team: apiTeamId,
       season,
-      league: env.API_FOOTBALL_LEAGUE_ID,
+      league: leagueId,
     }, 86400)
     const matches = seasonPlayers.filter((player) =>
       player.player?.id &&
@@ -408,7 +395,7 @@ export async function getPlayerSeasonMetricsForTeam(
   }, 86400)
   const record = playerRecords.find((entry) => entry.player?.id === apiPlayerId)
   const selectedStats = record?.statistics?.find((entry) =>
-    entry.team?.id === apiTeamId && entry.league?.id === env.API_FOOTBALL_LEAGUE_ID,
+    entry.team?.id === apiTeamId && entry.league?.id === leagueId,
   )
 
   return selectedStats ? toSeasonMetrics(selectedStats, season) : null

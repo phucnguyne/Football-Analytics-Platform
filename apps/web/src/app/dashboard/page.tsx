@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
 import { Container } from '@/components/ui/grid'
 import { PageSkeleton } from '@/components/ui/Skeleton'
+import { PlatformOverview } from '@/components/dashboard/PlatformOverview'
 import { PushSettings } from '@/components/dashboard/PushSettings'
 import { SharePrediction } from '@/components/matches/SharePrediction'
 import { predictionLabels, type DashboardData } from '@/lib/dashboard'
@@ -44,7 +45,13 @@ export default function DashboardPage() {
   }
 
   if (dashboard.isError || !dashboard.data) {
-    return <Container className="space-y-4 py-10">{title}<ErrorMessage message={common('error')} onRetry={dashboard.refetch} /></Container>
+    return (
+      <Container className="space-y-4 py-10">
+        {title}
+        <ErrorMessage message={common('error')} onRetry={dashboard.refetch} />
+        <PlatformOverview />
+      </Container>
+    )
   }
 
   const { teams, fixtures, predictions, pushPublicKey } = dashboard.data
@@ -105,6 +112,7 @@ export default function DashboardPage() {
           ) : <p className="text-sm text-muted-foreground">{t('noPredictions')}</p>}
         </section>
       </div>
+      <PlatformOverview />
     </Container>
   )
 }

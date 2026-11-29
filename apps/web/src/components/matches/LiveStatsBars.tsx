@@ -2,25 +2,12 @@
 
 import { useTranslations } from 'next-intl'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
-import { useQuery } from '@tanstack/react-query'
+import type { MatchStatistics } from '@/types/football-data'
 
 type DisplayTeam = { name: string; shortName?: string }
 
-export function LiveStatsBars({ matchId, homeTeam, awayTeam, isLive }: { matchId: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam; isLive: boolean }) {
+export function LiveStatsBars({ stats, source, homeTeam, awayTeam }: { stats: MatchStatistics; source?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam }) {
   const t = useTranslations('Match')
-  const { data: stats } = useQuery({
-    queryKey: ['match-stats', matchId],
-    queryFn: async () => {
-      const res = await fetch(`/api/matches/${matchId}/stats`)
-      if (!res.ok) throw new Error('Failed to fetch stats')
-      return res.json()
-    },
-    refetchInterval: isLive ? 60000 : false,
-  })
-
-  if (!stats || !stats.available) {
-    return null;
-  }
 
   const statRows = [
     { label: t('possession'), home: stats.possession?.home, away: stats.possession?.away },
@@ -28,14 +15,19 @@ export function LiveStatsBars({ matchId, homeTeam, awayTeam, isLive }: { matchId
     { label: t('onTarget'), home: stats.shotsOnTarget?.home, away: stats.shotsOnTarget?.away },
     { label: t('corners'), home: stats.corners?.home, away: stats.corners?.away },
     { label: t('fouls'), home: stats.fouls?.home, away: stats.fouls?.away },
-  ]
+  ].filter((row) => row.home != null || row.away != null)
+  if (!statRows.length) return null
+  const attribution = source === 'api-football' ? 'API-Football'
+    : source === 'highlightly' ? 'Highlightly'
+    : source === 'statsbomb-open-data' ? 'StatsBomb Open Data'
+    : source === 'football-data.co.uk' ? 'Football-Data.co.uk' : undefined
 
   return (
-    <div className="bg-card p-6 rounded-2xl border mb-6">
-      <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
+    <section id="match-statistics" className="scroll-mt-32 bg-card p-5 sm:p-6 rounded-2xl border">
+      <h3 className="text-xl font-bold mb-6 flex flex-wrap items-center gap-2">
         <span className="w-2 h-6 bg-primary rounded-full" />
         {t('statistics')}
-        <DataSourceLabel kind="real" detail={stats.source === 'api-football' ? 'API-Football' : undefined} />
+        <DataSourceLabel kind="real" detail={attribution} />
       </h3>
 
       <div className="flex justify-between items-center mb-4 px-2">
@@ -44,13 +36,13 @@ export function LiveStatsBars({ matchId, homeTeam, awayTeam, isLive }: { matchId
       </div>
 
       <div className="space-y-5">
-        {statRows.map((row, i) => {
-          const total = (row.home || 0) + (row.away || 0);
-          const homePct = total === 0 ? 50 : Math.round(((row.home || 0) / total) * 100);
-          const awayPct = 100 - homePct;
+        {statRows.map((row) => {
+          const total = (row.home ?? 0) + (row.away ?? 0)
+          const homePct = total === 0 ? 50 : Math.round(((row.home ?? 0) / total) * 100)
+          const awayPct = 100 - homePct
 
           return (
-            <div key={i}>
+            <div key={row.label}>
               <div className="flex justify-between text-xs font-semibold mb-1">
                 <span>{row.home ?? '—'}</span>
                 <span className="text-muted-foreground uppercase">{row.label}</span>
@@ -64,6 +56,6 @@ export function LiveStatsBars({ matchId, homeTeam, awayTeam, isLive }: { matchId
           )
         })}
       </div>
-    </div>
+    </section>
   )
 }

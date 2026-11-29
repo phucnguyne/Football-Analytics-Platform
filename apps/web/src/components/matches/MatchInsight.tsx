@@ -20,7 +20,7 @@ export function MatchInsight({ matchId, status }: { matchId: string; status: str
   const locale = useLocale()
   const { status: authStatus } = useSession()
   const eligible = ['TIMED', 'SCHEDULED', 'FINISHED'].includes(status)
-  const { data, isLoading, isError } = useQuery<Insight>({
+  const { data, isLoading } = useQuery<Insight>({
     queryKey: ['match-insight', matchId, status, locale, authStatus],
     enabled: eligible && authStatus !== 'loading',
     staleTime: 5 * 60_000,
@@ -39,9 +39,9 @@ export function MatchInsight({ matchId, status }: { matchId: string; status: str
     },
   })
 
-  if (!eligible || data?.state === 'disabled') return null
+  if (!eligible || data?.state === 'disabled' || data?.state === 'unavailable') return null
   if (isLoading) return <ChartSkeleton className="h-32" />
-  if (!data && !isError) return null
+  if (!data) return null
 
   return (
     <section className="space-y-2 rounded-2xl border bg-card p-5">
@@ -53,7 +53,7 @@ export function MatchInsight({ matchId, status }: { matchId: string; status: str
         <Link href={loginLink(`/matches/${matchId}`)} className="text-sm text-primary hover:underline">{t('missing')}</Link>
       ) : (
         <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground" role="status">
-          {data?.state === 'ready' ? data.text : t(data?.state === 'pending' ? 'pending' : 'unavailable')}
+          {data.state === 'ready' ? data.text : t('pending')}
         </p>
       )}
     </section>

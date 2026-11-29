@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { buildStatsBombPassingNetwork, buildStatsBombTeamTacticalMetrics, readStatsBombEvents } from '@/lib/statsbomb'
+import { isHistoricalEventMatch } from '@app/database/src/match-coverage'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const matchId = Number((await params).id)
@@ -14,6 +15,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       where: { id: matchId },
       select: {
         status: true,
+        rawData: true,
         homeTeam: { select: { id: true, name: true, crest: true } },
         awayTeam: { select: { id: true, name: true, crest: true } },
         lineups: {
@@ -26,8 +28,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (!match) return NextResponse.json({ error: 'match not found' }, { status: 404 })
     const { homeTeam, awayTeam, lineups } = match
 
-    const events = match.status === 'FINISHED'
-      ? (await readStatsBombEvents(matchId)).filter((event) => (event.period ?? 1) <= 4)
+    const events = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
+      ? (await readStatsBombEvents(matchId, true)).filter((event) => (event.period ?? 1) <= 4)
       : []
     const identifiedEvents = events.filter((event) =>
       event.team?.id === match.homeTeam.id || event.team?.id === match.awayTeam.id,

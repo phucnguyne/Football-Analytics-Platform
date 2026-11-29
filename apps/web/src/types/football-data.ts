@@ -28,6 +28,7 @@ export interface FootballDataPerson {
 
 export interface FootballDataLineupPlayer {
   id: number
+  profileId?: string | number
   name: string
   position?: string | null
   shirtNumber?: number | null
@@ -92,6 +93,27 @@ export interface FootballDataReferee {
   nationality?: string
 }
 
+export interface MatchStatPair {
+  home: number | null
+  away: number | null
+}
+
+export interface MatchStatistics {
+  possession?: MatchStatPair
+  shots?: MatchStatPair
+  shotsOnTarget?: MatchStatPair
+  corners?: MatchStatPair
+  fouls?: MatchStatPair
+}
+
+export interface MatchFormResult {
+  id: number
+  utcDate: string
+  opponent: Pick<FootballDataTeam, "id" | "name" | "shortName" | "crest">
+  scored: number
+  conceded: number
+}
+
 export interface FootballDataMatchDetail extends FootballDataMatch {
   venue?: string | null
   goals?: FootballDataMatchEvent[]
@@ -99,6 +121,9 @@ export interface FootballDataMatchDetail extends FootballDataMatch {
   bookings?: FootballDataMatchEvent[]
   substitutions?: FootballDataMatchEvent[]
   referees?: FootballDataReferee[]
+  recentForm?: { home: MatchFormResult[]; away: MatchFormResult[] }
+  statistics?: MatchStatistics
+  source?: string
   prediction?: {
     homeWin: number
     draw: number
@@ -108,6 +133,8 @@ export interface FootballDataMatchDetail extends FootballDataMatch {
 
 export interface FootballDataStanding {
   type?: string
+  group?: string | null
+  stage?: string | null
   table?: FootballDataStanding[]
   position: number
   team: FootballDataTeam

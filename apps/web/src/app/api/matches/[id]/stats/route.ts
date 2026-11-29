@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import { getFixtureStatistics, resolveApiFootballFixtureId } from '@/lib/api-football'
+import { hasMatchStats, isHistoricalEventMatch, readMatchCoverage } from '@app/database/src/match-coverage'
+import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
+import type { MatchStatistics } from '@/types/football-data'
 
 /** Weight of each event type when building the momentum curve */
 const EVENT_WEIGHT: Record<string, number> = {
@@ -65,9 +67,11 @@ export async function GET(
     const match = await prisma.match.findUnique({
       where: { id: matchId },
       select: {
-        status: true, utcDate: true, minute: true, rawData: true, apiFootballId: true,
-        homeTeam: { select: { name: true } },
-        awayTeam: { select: { name: true } },
+        status: true, utcDate: true, minute: true, rawData: true,
+        id: true,
+        homeTeam: { select: { id: true, name: true, shortName: true } },
+        awayTeam: { select: { id: true, name: true, shortName: true } },
+        score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
         statistics: true,
         events: {
           select: { minute: true, type: true, team: true, analyticsSource: true },
@@ -80,21 +84,22 @@ export async function GET(
       return NextResponse.json({ error: 'Match not found' }, { status: 404 })
     }
 
-    const storedHome = match.statistics.find((stat) => stat.team === 'HOME')
-    const storedAway = match.statistics.find((stat) => stat.team === 'AWAY')
-    const playing = match.status === 'IN_PLAY' || match.status === 'PAUSED'
-    const hasStarted = playing || match.status === 'FINISHED'
-    const providerStats = hasStarted && (playing || !storedHome || !storedAway)
-      ? await resolveApiFootballFixtureId({
-        localMatchId: matchId, rawData: match.rawData, utcDate: match.utcDate, apiFootballId: match.apiFootballId,
-        homeTeamName: match.homeTeam.name, awayTeamName: match.awayTeam.name,
-      }).then((fixtureId) => fixtureId
-        ? getFixtureStatistics(fixtureId, match.homeTeam.name, match.awayTeam.name)
-        : null,
-      ).catch(() => null)
-      : null
-    const home = providerStats?.home ?? storedHome ?? null
-    const away = providerStats?.away ?? storedAway ?? null
+    const home = match.statistics.find((stat) => stat.team === 'HOME')
+    const away = match.statistics.find((stat) => stat.team === 'AWAY')
+    const storedStats: MatchStatistics = {
+      possession: { home: home?.possession ?? null, away: away?.possession ?? null },
+      shots: { home: home?.shots ?? null, away: away?.shots ?? null },
+      shotsOnTarget: { home: home?.shotsOnTarget ?? null, away: away?.shotsOnTarget ?? null },
+      corners: { home: home?.corners ?? null, away: away?.corners ?? null },
+      fouls: { home: home?.fouls ?? null, away: away?.fouls ?? null },
+    }
+
+    const saved = readMatchCoverage(match.rawData).statistics
+    const historical = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
+    const archive = historical && !saved && !hasMatchStats(storedStats)
+      ? (await loadStatsBombCoverage(match)).statistics : undefined
+    const stats = saved?.values ?? archive?.values ?? storedStats
+    const source = saved?.source ?? archive?.source ?? 'database'
 
     // Determine the last event minute to know how far the match ran
     const verifiedEvents = match.events.filter((event) => event.analyticsSource === 'REAL')
@@ -113,16 +118,9 @@ export async function GET(
         : []
 
     return NextResponse.json({
-      available: home !== null || away !== null,
-      source: providerStats?.home || providerStats?.away ? 'api-football' : home || away ? 'database' : 'unavailable',
-      possession: { home: home?.possession ?? null, away: away?.possession ?? null },
-      shots: { home: home?.shots ?? null, away: away?.shots ?? null },
-      shotsOnTarget: {
-        home: home?.shotsOnTarget ?? null,
-        away: away?.shotsOnTarget ?? null,
-      },
-      corners: { home: home?.corners ?? null, away: away?.corners ?? null },
-      fouls: { home: home?.fouls ?? null, away: away?.fouls ?? null },
+      ...stats,
+      available: hasMatchStats(stats),
+      source: hasMatchStats(stats) ? source : 'unavailable',
       momentum,
       momentumProvenance: momentumEvents.length ? 'real' : 'unavailable',
     })

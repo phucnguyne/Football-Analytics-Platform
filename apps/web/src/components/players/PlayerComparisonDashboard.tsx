@@ -17,6 +17,8 @@ import {
 import { ChartSkeleton } from '@/components/ui/Skeleton'
 import { useTeams } from '@/hooks/useTeams'
 import { PlayerPhoto } from '@/components/players/PlayerPhoto'
+import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
+import { defaultCompetition } from '@/lib/competition-seasons'
 
 interface PlayerComparisonDashboardProps {
   initialPlayer1Id?: number
@@ -49,15 +51,20 @@ export function PlayerComparisonDashboard({
   const t = useTranslations('Compare')
   const [player1Id, setPlayer1Id] = useState<number | null>(initialPlayer1Id ?? null)
   const [player2Id, setPlayer2Id] = useState<number | null>(initialPlayer2Id ?? null)
+  const [competition1, setCompetition1] = useState(defaultCompetition.code)
+  const [competition2, setCompetition2] = useState(defaultCompetition.code)
   const [selectedTeam1Id, setSelectedTeam1Id] = useState(initialPlayer1TeamId ? String(initialPlayer1TeamId) : '')
   const [selectedTeam2Id, setSelectedTeam2Id] = useState(initialPlayer2TeamId ? String(initialPlayer2TeamId) : '')
   const [searchPlayer1, setSearchPlayer1] = useState('')
   const [searchPlayer2, setSearchPlayer2] = useState('')
   const [debouncedPlayer1, setDebouncedPlayer1] = useState('')
   const [debouncedPlayer2, setDebouncedPlayer2] = useState('')
-  const { data: teams, isError: teamsError } = useTeams('PL')
-  const activeTeam1Id = selectedTeam1Id || teams?.[0]?.id || ''
-  const activeTeam2Id = selectedTeam2Id || teams?.[1]?.id || teams?.[0]?.id || ''
+  const { data: teams1, isError: teams1Error } = useTeams(competition1)
+  const { data: teams2, isError: teams2Error } = useTeams(competition2)
+  const activeTeam1Id = selectedTeam1Id || teams1?.[0]?.id || ''
+  const activeTeam2Id = selectedTeam2Id || teams2?.[1]?.id || teams2?.[0]?.id || ''
+  const activeCompetition1 = teams1?.some((team) => team.id === activeTeam1Id) ? competition1 : undefined
+  const activeCompetition2 = teams2?.some((team) => team.id === activeTeam2Id) ? competition2 : undefined
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedPlayer1(searchPlayer1.trim()), 250)
@@ -107,7 +114,7 @@ export function PlayerComparisonDashboard({
 
   // Query comparison data
   const { data: comparisonData, isLoading, isError, error: comparisonError } = useQuery({
-    queryKey: ['player-comparison', player1Id, player2Id, activeTeam1Id, activeTeam2Id],
+    queryKey: ['player-comparison', player1Id, player2Id, activeTeam1Id, activeTeam2Id, activeCompetition1, activeCompetition2],
     placeholderData: undefined,
     queryFn: async () => {
       if (!player1Id || !player2Id) return null
@@ -117,6 +124,8 @@ export function PlayerComparisonDashboard({
         p1TeamId: String(activeTeam1Id),
         p2TeamId: String(activeTeam2Id),
       })
+      if (activeCompetition1) params.set('p1Competition', activeCompetition1)
+      if (activeCompetition2) params.set('p2Competition', activeCompetition2)
       const res = await fetch(`/api/persons/compare?${params}`)
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
@@ -173,6 +182,13 @@ export function PlayerComparisonDashboard({
 
         <div className="grid gap-4 md:grid-cols-2">
           <section className="min-w-0 space-y-2 rounded-xl border border-sky-500/20 p-3">
+            <CompetitionSelector value={competition1} label={t('competitionA')} onChange={(code) => {
+              setCompetition1(code)
+              setSelectedTeam1Id('')
+              setPlayer1Id(null)
+              setSearchPlayer1('')
+              setDebouncedPlayer1('')
+            }} />
             <label className="flex flex-col gap-1 text-xs font-semibold text-sky-400">
               {t('clubA')}
               <select
@@ -184,7 +200,10 @@ export function PlayerComparisonDashboard({
                 className="h-9 w-full rounded-lg border bg-background px-3 text-xs text-foreground"
                 aria-label={t('clubA')}
               >
-                {teams?.map((team) => (
+                {activeTeam1Id && !teams1?.some((team) => team.id === activeTeam1Id) && (
+                  <option value={activeTeam1Id}>{player1List?.players[0]?.team?.name ?? t('clubA')}</option>
+                )}
+                {teams1?.map((team) => (
                   <option key={team.id} value={team.id}>{team.name}</option>
                 ))}
               </select>
@@ -229,6 +248,13 @@ export function PlayerComparisonDashboard({
           </section>
 
           <section className="min-w-0 space-y-2 rounded-xl border border-amber-500/20 p-3">
+            <CompetitionSelector value={competition2} label={t('competitionB')} onChange={(code) => {
+              setCompetition2(code)
+              setSelectedTeam2Id('')
+              setPlayer2Id(null)
+              setSearchPlayer2('')
+              setDebouncedPlayer2('')
+            }} />
             <label className="flex flex-col gap-1 text-xs font-semibold text-amber-400">
               {t('clubB')}
               <select
@@ -240,7 +266,10 @@ export function PlayerComparisonDashboard({
                 className="h-9 w-full rounded-lg border bg-background px-3 text-xs text-foreground"
                 aria-label={t('clubB')}
               >
-                {teams?.map((team) => (
+                {activeTeam2Id && !teams2?.some((team) => team.id === activeTeam2Id) && (
+                  <option value={activeTeam2Id}>{player2List?.players[0]?.team?.name ?? t('clubB')}</option>
+                )}
+                {teams2?.map((team) => (
                   <option key={team.id} value={team.id}>{team.name}</option>
                 ))}
               </select>
@@ -286,7 +315,7 @@ export function PlayerComparisonDashboard({
         </div>
       </div>
 
-      {(teamsError || player1SearchError || player2SearchError) && (
+      {(teams1Error || teams2Error || player1SearchError || player2SearchError) && (
         <p className="text-sm text-destructive">
           {t('unavailable')}
         </p>

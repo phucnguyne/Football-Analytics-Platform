@@ -1,21 +1,29 @@
 'use client'
 import { useTranslations } from 'next-intl'
-import { use, useMemo } from 'react'
-import Image from 'next/image'
+import { Suspense, use, useMemo } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Container } from '@/components/ui/grid'
 import { useQuery } from '@tanstack/react-query'
 import { getTeam, getTeamAllMatches } from '@/lib/api'
 import { TeamThemeButton } from '@/components/teams/TeamThemeButton'
+import { TeamCrest } from '@/components/teams/TeamCrest'
 import { FollowTeamButton } from '@/components/dashboard/FollowTeamButton'
 import { PageSkeleton } from '@/components/ui/Skeleton'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
 import { MatchCard } from '@/components/matches/MatchCard'
+import { getCompetition } from '@/lib/competition-seasons'
 import Link from 'next/link'
 import type { Match } from '@/types/TypesBarrel'
 
 export default function TeamDetailsPage({ params }: { params: Promise<{ teamId: string }> }) {
+  return <Suspense fallback={<PageSkeleton variant="detail" />}><TeamDetails params={params} /></Suspense>
+}
+
+function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
   const t = useTranslations('Team')
   const { teamId } = use(params)
+  const competition = getCompetition(useSearchParams().get('competition'))?.code
+  const playersHref = `/players?${new URLSearchParams({ teamId, ...(competition ? { competition } : {}) })}`
   
   const { data: team, isLoading, isError } = useQuery({
     queryKey: ['team', teamId],
@@ -53,9 +61,7 @@ export default function TeamDetailsPage({ params }: { params: Promise<{ teamId: 
 
       {/* Header */}
       <div className="mb-10 flex flex-wrap items-center gap-6">
-        {team.crest && (
-          <Image src={team.crest} alt={team.name} width={100} height={100} className="object-contain" />
-        )}
+        <TeamCrest team={team} size={100} />
         <div className="flex-1">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-4xl font-bold">{team.name}</h1>
@@ -66,7 +72,7 @@ export default function TeamDetailsPage({ params }: { params: Promise<{ teamId: 
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
           <Link
-            href={`/players?teamId=${teamId}`}
+            href={playersHref}
             className="px-6 py-3 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-colors shadow-lg text-center"
           >
             View All Players

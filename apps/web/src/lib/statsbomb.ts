@@ -53,12 +53,14 @@ export interface StatsBombEvent {
     technique?: { name?: string };
     body_part?: { name?: string };
     outcome?: { name?: string };
+    type?: { name?: string };
     goal_assist?: boolean;
     shot_assist?: boolean;
   };
   carry?: { end_location?: number[] };
   duel?: { type?: { name?: string }; outcome?: { name?: string } };
   foul_committed?: { card?: { name?: string } };
+  bad_behaviour?: { card?: { name?: string } };
   tactics?: { formation?: number; lineup?: { player?: { id?: number; name?: string }; position?: { name?: string }; jersey_number?: number }[] };
   substitution?: { replacement?: { id?: number; name?: string } };
   related_events?: string[];
@@ -265,13 +267,14 @@ async function hfListDir(
 
 export async function readStatsBombEvents(
   matchId: number,
+  allowHistoricalPublicData = false,
 ): Promise<StatsBombEvent[]> {
   const key = `events:${matchId}`;
   const cached = eventCache.get(key);
   if (cached) return cached;
 
   let data = await hfFetchJson<StatsBombEvent[]>(`events/${matchId}.json`);
-  if (!data && publicStatsBombMatches.has(matchId)) {
+  if (!data && (allowHistoricalPublicData || publicStatsBombMatches.has(matchId))) {
     try {
       const response = await fetch(
         `https://raw.githubusercontent.com/hudl/open-data/${xgModelInfo.revision}/data/events/${matchId}.json`,

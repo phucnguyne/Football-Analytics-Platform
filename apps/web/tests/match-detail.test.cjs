@@ -1,0 +1,243 @@
+jest.mock('next/cache', () => ({ unstable_cache: (handler) => handler }))
+jest.mock('server-only', () => ({}), { virtual: true })
+jest.mock('@/lib/env', () => ({ env: {
+  FOOTBALL_DATA_API_URL: 'https://football.example/v4', FOOTBALL_DATA_API_KEY: 'token',
+  API_FOOTBALL_API_URL: 'https://fixtures.example', API_FOOTBALL_API_KEY: 'token',
+} }))
+jest.mock('@/lib/provider-timing', () => ({ fetchProvider: jest.fn() }))
+jest.mock('@app/database/src/client', () => ({
+  __esModule: true,
+  default: { match: { findUnique: jest.fn(), findMany: jest.fn() }, playerTeam: { findMany: jest.fn() } },
+}))
+
+const prisma = require('@app/database/src/client').default
+const { fetchProvider } = require('@/lib/provider-timing')
+const { getMatchDetail } = require('@/services/match.service')
+const { getHistoricalPremierLeagueMatches } = require('@/lib/football-data-uk')
+const { applyLiveSubstitutions, matchEvents } = require('@/lib/match-detail')
+const providerEvents = require('@/app/api/matches/[id]/provider-events/route')
+const { getLineupPlayerProfile } = require('@/lib/lineup-profiles')
+const statsRoute = require('@/app/api/matches/[id]/stats/route')
+const { MATCH_COVERAGE_KEY, fixtureFingerprint, matchCoverageCounts, matchFixture } = require('@app/database/src/match-coverage')
+const { statsBombCoverage } = require('@/lib/statsbomb-match-coverage')
+const { highlightlyCoverage } = require('@app/database/src/highlightly-match-details')
+const { apiFootballCoverage } = require('@app/database/src/api-football-match-details')
+
+const homeTeam = { id: 1, name: 'Manchester United FC' }
+const awayTeam = { id: 2, name: 'Brentford FC' }
+const utcDate = new Date('2024-10-19T14:00:00Z')
+const match = {
+  id: 42, status: 'TIMED', utcDate, matchday: 8, homeTeamId: 1, awayTeamId: 2,
+  homeTeam, awayTeam, score: null, league: { id: 2021, name: 'Premier League' },
+  winProbHome: null, events: [], lineups: [],
+}
+
+test('match details use the score, lineup and goals written by the sync', async () => {
+  prisma.match.findUnique.mockResolvedValueOnce({
+    ...match, status: 'FINISHED',
+    score: { homeTeamGoals: 2, awayTeamGoals: 1, homeTeamGoalsHT: 0, awayTeamGoalsHT: 1 },
+    events: [{ team: 'AWAY', type: 'GOAL', minute: 27, player: { id: 12, name: 'Scorer' } }],
+    lineups: [{ teamId: 1, playerId: 16, isStarter: true, player: { id: 16, name: 'Starter' } }],
+  })
+  prisma.match.findMany.mockResolvedValueOnce([{
+    id: 41, utcDate: new Date('2024-10-06T13:00:00Z'),
+    homeTeam: { id: 3, name: 'Opponent' }, awayTeam: homeTeam, score: { homeTeamGoals: 2, awayTeamGoals: 0 },
+  }]).mockResolvedValueOnce([])
+  const score = { fullTime: { home: 2, away: 1 }, halfTime: { home: 0, away: 1 } }
+
+  const detail = await getMatchDetail(42)
+  expect(detail).toMatchObject({
+    cache: 'finished',
+    data: {
+      status: 'FINISHED', score, prediction: null,
+      homeTeam: { lineup: [{ id: 16, name: 'Starter' }] },
+      goals: [{ minute: 27, scorer: { name: 'Scorer' } }],
+      recentForm: { home: [{ id: 41, scored: 0, conceded: 2 }], away: [] },
+    },
+  })
+  expect(fetchProvider).not.toHaveBeenCalled()
+  expect(prisma.match.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+    where: expect.objectContaining({ id: { not: 42 }, utcDate: { lt: utcDate }, status: 'FINISHED' }),
+    take: 5,
+  }))
+})
+
+test('opening a past scheduled match with no synced result makes no provider requests', async () => {
+  prisma.match.findUnique.mockResolvedValueOnce(match)
+  prisma.match.findMany.mockResolvedValue([])
+
+  const detail = await getMatchDetail(42)
+  expect(detail.data).toMatchObject({
+    status: 'TIMED', score: { fullTime: { home: null, away: null } }, prediction: null,
+  })
+  expect(fetchProvider).not.toHaveBeenCalled()
+})
+
+test('historical match stats keep reported zero values and leave missing columns empty', async () => {
+  const csv = 'Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST,HC,AC\n19/10/2024,Man United,Brentford,2,1,12,5,8,0,7,\n'
+  fetchProvider.mockResolvedValueOnce(new Response(csv))
+  const [result] = await getHistoricalPremierLeagueMatches(2024, [
+    { ...homeTeam, shortName: 'Man United', crest: null },
+    { ...awayTeam, shortName: 'Brentford', crest: null },
+  ])
+  expect(result).toMatchObject({
+    homeTeam: { id: 1 }, awayTeam: { id: 2 },
+    statistics: { shots: { home: 12, away: 5 }, shotsOnTarget: { home: 8, away: 0 }, corners: { home: 7, away: null } },
+  })
+})
+
+test('historical fixtures use official club crests when imported teams share the same name', async () => {
+  fetchProvider.mockResolvedValueOnce(new Response('Date,HomeTeam,AwayTeam,FTHG,FTAG\n30/08/2025,Arsenal,Burnley,1,0\n'))
+    .mockResolvedValueOnce(Response.json({
+      teams: [{ id: 328, name: 'Burnley FC', shortName: 'Burnley', crest: 'https://crests.football-data.org/328.png' }],
+    }))
+  const [result] = await getHistoricalPremierLeagueMatches(2025, [
+    { id: 1, name: 'Arsenal', shortName: 'Arsenal', crest: null },
+    { id: 57, name: 'Arsenal FC', shortName: 'Arsenal', crest: 'https://crests.football-data.org/57.png' },
+  ])
+  expect(result).toMatchObject({
+    homeTeam: { id: 57, crest: 'https://crests.football-data.org/57.png' },
+    awayTeam: { id: 328, crest: 'https://crests.football-data.org/328.png' },
+  })
+})
+
+test('the event feed deduplicates reported goals and retains simultaneous substitutions', () => {
+  const scorer = { id: 12, name: 'Scorer' }
+  const goal = { minute: 12, team: awayTeam, scorer }
+  const substitutes = [
+    { minute: 68, team: homeTeam, playerOut: { id: 2, name: 'One' }, playerIn: { id: 3, name: 'Three' } },
+    { minute: 68, team: homeTeam, playerOut: { id: 4, name: 'Four' }, playerIn: { id: 5, name: 'Five' } },
+  ]
+  const events = matchEvents({ goals: [goal], substitutions: substitutes }, [
+    { ...goal, eventType: 'goal', scorer: { ...scorer, id: 92 } },
+    { ...goal, eventType: 'goal', minute: 55, analyticsSource: 'GENERATED' },
+  ])
+
+  expect(events.map(({ eventType }) => eventType)).toEqual(['goal', 'sub', 'sub'])
+  const teamWithoutLineup = { id: homeTeam.id }
+  expect(applyLiveSubstitutions(teamWithoutLineup, events)).toBe(teamWithoutLineup)
+  const team = { ...homeTeam, lineup: substitutes.map(({ playerOut }) => playerOut) }
+  expect(applyLiveSubstitutions(team, events).lineup.map(({ id }) => id)).toEqual([3, 5])
+})
+
+test('supplemental details are served from the API-Football data persisted by the importer', async () => {
+  const player = { id: 35, name: 'A Player' }
+  const team = { id: 44, name: 'Manchester Utd' }
+  const saved = apiFootballCoverage(match, {
+    teams: { home: team, away: { id: 45, name: 'Brentford' } },
+    events: [
+      { type: 'Goal', detail: 'Normal Goal', time: { elapsed: 44, extra: 2 }, player, team },
+      { type: 'Goal', detail: 'Missed Penalty', time: { elapsed: 55 }, player, team },
+    ],
+    lineups: [{ team, formation: '4-3-3', startXI: [
+      { player: { ...player, number: 8 } },
+      { player: { id: 9, name: 'Unlinked Player' } },
+    ] }],
+  })
+  prisma.match.findUnique.mockResolvedValueOnce({ ...match, rawData: { id: 42, [MATCH_COVERAGE_KEY]: saved } })
+  prisma.playerTeam.findMany.mockResolvedValueOnce([
+    { teamId: 1, player: { id: 125, name: 'Alex Player', apiFootballId: 35 } },
+    { teamId: 1, player: { id: 35, name: 'Adam Player', apiFootballId: 80 } },
+    { teamId: 2, player: { id: 99, name: 'Unlinked Player' } },
+  ])
+
+  const response = await providerEvents.GET(new Request('https://local.example'), { params: Promise.resolve({ id: '42' }) })
+  expect(await response.json()).toMatchObject({
+    available: true, source: 'api-football',
+    events: [{ eventType: 'goal', minute: 44, injuryTime: 2, team: homeTeam }],
+    lineups: [{ teamId: homeTeam.id, formation: '4-3-3', players: [
+      { ...player, shirtNumber: 8, profileId: 125 },
+      { id: 9, profileId: 'lineup-42-1-9' },
+    ] }],
+  })
+  const storedFixture = { ...match, rawData: { id: 42, [MATCH_COVERAGE_KEY]: saved } }
+  prisma.match.findUnique.mockResolvedValueOnce(storedFixture).mockResolvedValueOnce(storedFixture)
+  expect(await getLineupPlayerProfile('lineup-42-1-9')).toMatchObject({
+    name: 'Unlinked Player', lineupMatchId: 42, teams: [homeTeam],
+  })
+  expect(await getLineupPlayerProfile('lineup-42-2-9')).toBeNull()
+  expect(fetchProvider).not.toHaveBeenCalled()
+})
+
+test('missing saved details for a finished current-season fixture do not call a provider', async () => {
+  const fixture = { ...match, status: 'FINISHED', rawData: { id: 42 }, statistics: [] }
+  prisma.match.findUnique.mockResolvedValueOnce(fixture).mockResolvedValueOnce(fixture)
+  const request = new Request('https://local.example/matches/42')
+  const params = { params: Promise.resolve({ id: '42' }) }
+
+  expect(await (await providerEvents.GET(request, params)).json()).toMatchObject({
+    available: false, events: [], lineups: [],
+  })
+  expect(await (await statsRoute.GET(request, params)).json()).toMatchObject({
+    available: false, source: 'unavailable',
+  })
+  expect(fetchProvider).not.toHaveBeenCalled()
+})
+
+test('provider links expire when fixture identity changes and completeness requires distinct teams and players', () => {
+  const players = Array.from({ length: 11 }, (_, id) => ({ id: id + 1, name: 'Player' }))
+  const home = { teamId: homeTeam.id, players }
+  const away = { teamId: awayTeam.id, players }
+  expect(fixtureFingerprint(match)).not.toBe(fixtureFingerprint({ ...match, score: { homeTeamGoals: 1, awayTeamGoals: 0 } }))
+  expect(matchCoverageCounts({ lineups: { values: [home, away] } }).lineups).toBe(true)
+  expect(matchCoverageCounts({ lineups: { values: [home, home] } }).lineups).toBe(false)
+  expect(matchCoverageCounts({ lineups: { values: [home, { ...away, players: Array(11).fill(players[0]) }] } }).lineups).toBe(false)
+})
+
+test('saved statistics serve from the database even for a league with an internal ID', async () => {
+  prisma.match.findUnique.mockResolvedValueOnce({
+    ...match, status: 'FINISHED', league: { id: 2, name: 'Premier League' },
+    events: [], statistics: [],
+    rawData: { [MATCH_COVERAGE_KEY]: {
+      statistics: { source: 'football-data.co.uk', values: { shots: { home: 10, away: 0 } } },
+    } },
+  })
+  const response = await statsRoute.GET(new Request('https://local.example'), { params: Promise.resolve({ id: '42' }) })
+  expect(await response.json()).toMatchObject({
+    available: true, source: 'football-data.co.uk', shots: { home: 10, away: 0 },
+  })
+  expect(fetchProvider).not.toHaveBeenCalled()
+})
+
+test('archive matching uses portable club names but requires the same score and home-away sides', () => {
+  const fixture = { ...match, homeTeam: { id: 3, name: 'Coventry City FC' },
+    score: { homeTeamGoals: 2, awayTeamGoals: 1 } }
+  const found = { date: utcDate.toISOString(), home: 'Coventry', away: 'Brentford', score: { home: 2, away: 1 } }
+  expect(matchFixture(fixture, found, false)).toBe(true)
+  expect(matchFixture(fixture, { ...found, score: { home: 1, away: 2 } }, false)).toBe(false)
+  expect(matchFixture(fixture, { ...found, home: 'Brentford', away: 'Coventry' }, false)).toBe(false)
+})
+
+test('historical event summaries exclude shootouts and reject colliding provider team IDs', () => {
+  const shooter = { id: 19, name: 'Finisher' }
+  const recorded = [
+    { team: homeTeam, type: { name: 'Starting XI' }, tactics: { lineup: [{ player: shooter }] } },
+    { team: awayTeam, type: { name: 'Starting XI' } },
+    { team: homeTeam, type: { name: 'Shot' }, shot: { outcome: { name: 'Goal' } }, player: shooter, minute: 15, period: 1 },
+    { team: awayTeam, type: { name: 'Shot' }, shot: { outcome: { name: 'Goal' } }, minute: 120, period: 5 },
+    { team: awayTeam, type: { name: 'Half End' }, period: 2 },
+  ]
+  expect(statsBombCoverage(match, recorded)).toMatchObject({
+    statistics: { source: 'statsbomb-open-data', values: { shots: { home: 1, away: 0 } } },
+    events: { values: [{ eventType: 'goal', scorer: shooter, minute: 15 }] },
+  })
+  expect(statsBombCoverage({ ...match, homeTeam: { ...homeTeam, name: 'Unrelated FC' } }, recorded)).toEqual({})
+})
+
+test('sums the three reported shot categories when Highlightly omits total shots', () => {
+  const provider = {
+    homeTeam, awayTeam,
+    statistics: [
+      { team: homeTeam, statistics: [
+        { displayName: 'Shots on target', value: 7 },
+        { displayName: 'Shots off target', value: 1 },
+        { displayName: 'Blocked shots', value: 2 },
+      ] },
+      { team: awayTeam, statistics: [{ displayName: 'Shots on target', value: 0 }] },
+    ],
+  }
+  expect(highlightlyCoverage(match, provider).statistics.values).toMatchObject({
+    shots: { home: 10, away: null },
+    shotsOnTarget: { home: 7, away: 0 },
+  })
+})

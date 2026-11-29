@@ -155,11 +155,8 @@ export async function getLeagueMatches(competitionCode: string, seasonId?: strin
 }
 
 /** Fetch single match details */
-export async function getMatch(matchId: string): Promise<FootballDataMatchDetail> {
-  return cached(`match:${matchId}`, async () => {
-    const data = await fdFetch<FootballDataMatchDetail>(`/matches/${matchId}`)
-    return data
-  })
+export function getMatch(matchId: string): Promise<FootballDataMatchDetail> {
+  return fdFetch<FootballDataMatchDetail>(`/matches/${matchId}`)
 }
 
 /** All matches for a team in the current/recent season */
@@ -180,11 +177,20 @@ export async function getLiveMatches(): Promise<Match[]> {
 
 /** Standings table for a competition */
 export async function getStandings(competition = 'PL', seasonId?: string): Promise<Standing[]> {
+  const tables = await getStandingTables(competition, seasonId)
+  return tables[0]?.rows ?? []
+}
+
+export async function getStandingTables(competition: string, seasonId?: string) {
   return cached(`standings:${competition}:${seasonId ?? 'current'}`, async () => {
     const query = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : ''
     const data = await fdFetch<{ standings: FootballDataStanding[] }>(`/competitions/${competition}/standings${query}`)
-    const table = data.standings?.find((s) => s.type === 'TOTAL')?.table ?? data.standings?.[0]?.table
-    return (table ?? []).map(normalizeStanding)
+    const tables = (data.standings ?? []).filter((standing) => standing.table?.length)
+    const totals = tables.filter((standing) => standing.type === 'TOTAL')
+    return (totals.length ? totals : tables.slice(0, 1)).map((standing) => ({
+      group: standing.group?.startsWith('GROUP_') ? standing.group.slice(6) : null,
+      rows: (standing.table ?? []).map(normalizeStanding),
+    }))
   })
 }
 

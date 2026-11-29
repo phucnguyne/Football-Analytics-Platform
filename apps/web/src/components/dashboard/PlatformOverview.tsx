@@ -22,7 +22,7 @@ function StatValue({ value }: { value: number | undefined }) {
 }
 
 export function PlatformOverview() {
-  const t = useTranslations('Home')
+  const t = useTranslations('PlatformOverview')
   const common = useTranslations('Common')
   const { data: session } = useSession()
   const isAdmin = session?.user.role === 'ADMIN'

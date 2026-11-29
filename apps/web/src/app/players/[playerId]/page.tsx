@@ -16,6 +16,7 @@ import { PlayerHeatmapCard } from "@/components/players/PlayerHeatmapCard";
 import { SimilarPlayersCard } from "@/components/players/SimilarPlayersCard";
 import { PlayerCareerTimeline } from "@/components/players/PlayerCareerTimeline";
 import { PlayerPhoto } from "@/components/players/PlayerPhoto";
+import { TeamCrest } from "@/components/teams/TeamCrest";
 
 const PlayerRadarChart = dynamic(
   () =>
@@ -74,7 +75,32 @@ export default function PlayerDetailsPage({
   const stats = player.stats;
   const statsProvider = player.statsSource === 'highlightly' ? 'Highlightly'
     : player.statsSource === 'api-football' ? 'API-Football' : undefined;
-  const currentTeam = player.teams?.[0];
+  const currentTeam = player.teams?.[0] ?? player.currentTeam;
+
+  if (player.lineupMatchId) {
+    return (
+      <Container className="space-y-5 py-10">
+        <Link href={`/matches/${player.lineupMatchId}#match-lineups`}
+          className="inline-flex rounded-sm text-sm font-semibold text-primary underline-offset-4 hover:underline">
+          ← {t('backToLineup')}
+        </Link>
+        <section className="max-w-xl space-y-4 rounded-2xl border bg-card p-6">
+          <div className="flex items-center gap-3">
+            <h1 className="text-3xl font-bold tracking-tight">{player.name}</h1>
+            {player.shirtNumber != null && <span className="rounded-md bg-muted px-2 py-1 text-sm">#{player.shirtNumber}</span>}
+          </div>
+          {player.position && <p className="text-sm text-muted-foreground">{player.position}</p>}
+          {currentTeam && (
+            <Link href={`/teams/${currentTeam.id}`} className="flex w-fit items-center gap-2 font-medium hover:text-primary">
+              <TeamCrest team={currentTeam} size={24} />
+              {currentTeam.name}
+            </Link>
+          )}
+          <p className="text-sm text-muted-foreground">{t('lineupProfile')}</p>
+        </section>
+      </Container>
+    );
+  }
 
   return (
     <Container className="py-10">

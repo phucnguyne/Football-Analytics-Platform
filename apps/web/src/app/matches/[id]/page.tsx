@@ -1,672 +1,285 @@
 "use client";
-import { useNow, useTranslations } from 'next-intl'
+
 import { Suspense, use, useEffect } from "react";
 import dynamic from "next/dynamic";
-import Image from "next/image";
 import Link from "next/link";
-import { Container } from "@/components/ui/grid";
+import { useFormatter, useNow, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Container } from "@/components/ui/grid";
 import { getMatch } from "@/lib/api";
-import { ChartSkeleton, PageSkeleton } from "@/components/ui/Skeleton";
+import { PageSkeleton } from "@/components/ui/Skeleton";
 import { ErrorMessage } from "@/components/ui/ErrorMessage";
 import { StatusBadge } from "@/components/ui/Badge";
-import { formatDate, formatTime } from "@/lib/utils";
 import { useMatchLive } from "@/hooks/useMatchLive";
 import { LiveStatsBars } from "@/components/matches/LiveStatsBars";
+import { MatchEvents, MatchForm, MatchLineups } from "@/components/matches/MatchDetailsPanels";
+import { TeamCrest } from "@/components/teams/TeamCrest";
 import { MatchComments } from "@/components/matches/MatchComments";
 import { MatchInsight } from "@/components/matches/MatchInsight";
 import { SharedPrediction } from "@/components/matches/SharePrediction";
 import { MatchPredictionForm } from "@/components/dashboard/MatchPredictionForm";
 import { AlgorithmicPrediction } from "@/components/matches/AlgorithmicPrediction";
-import { TacticalInsights } from "@/components/tactics/TacticalInsights";
-import type { FootballDataMatchEvent } from "@/types/TypesBarrel";
+import { TacticalInsights, type TacticalData } from "@/components/tactics/TacticalInsights";
+import { applyLiveSubstitutions, matchEvents } from "@/lib/match-detail";
+import { isPlaceholderPlayerName } from "@/lib/data-source";
+import type { FootballDataLineupPlayer, FootballDataMatchDetail, FootballDataMatchEvent, MatchStatistics } from "@/types/football-data";
 
-const MomentumGraph = dynamic(
-  () =>
-    import("@/components/matches/MomentumGraph").then((module) => ({
-      default: module.MomentumGraph,
-    })),
-  {
-    loading: () => <ChartSkeleton className="mb-6 h-[280px]" />,
-    ssr: false,
-  },
-);
+const MomentumGraph = dynamic(() => import("@/components/matches/MomentumGraph").then((module) => module.MomentumGraph), { ssr: false });
+const ShotMap = dynamic(() => import("@/components/matches/ShotMap").then((module) => module.ShotMap), { ssr: false });
 
-const ShotMap = dynamic(
-  () =>
-    import("@/components/matches/ShotMap").then((module) => ({
-      default: module.ShotMap,
-    })),
-  { loading: () => <ChartSkeleton className="h-96" />, ssr: false },
-);
+type MatchStats = MatchStatistics & {
+  available: boolean;
+  source?: string;
+  momentum?: { minute: number; value: number }[];
+};
+type SupplementalDetails = {
+  events: FootballDataMatchEvent[];
+  lineups?: { teamId: number; formation?: string; players: FootballDataLineupPlayer[] }[];
+};
 
-function ScheduledMatchPrediction({ matchId, kickoff }: { matchId: number; kickoff: string }) {
-  const now = useNow({ updateInterval: 30_000 });
-  return new Date(kickoff).getTime() > now.getTime()
-    ? <MatchPredictionForm matchId={matchId} />
-    : null;
+function isLive(status: string | undefined) {
+  return status === "IN_PLAY" || status === "PAUSED";
 }
 
-export default function MatchDetailsPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const t = useTranslations('Match')
-  const { id } = use(params);
+function isScheduled(status: string | undefined) {
+  return status === "SCHEDULED" || status === "TIMED";
+}
+
+async function matchSection<T>(id: string, section: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/matches/${id}/${section}`, { signal });
+  if (!response.ok) throw new Error(`Match ${section} request failed`);
+  return response.json();
+}
+
+export default function MatchDetailsPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id: routeId } = use(params);
+  const t = useTranslations("Match");
+  const format = useFormatter();
+  const now = useNow({ updateInterval: 30_000 }).getTime();
   const queryClient = useQueryClient();
-
-  const {
-    data: match,
-    isLoading,
-    isError,
-  } = useQuery({
-    queryKey: ["match", id],
-    queryFn: () => getMatch(id),
-    enabled: !!id,
-  });
-
-  const { data: providerEvents } = useQuery<{
-    events?: FootballDataMatchEvent[];
-  }>({
-    queryKey: ["provider-events", id],
-    queryFn: async () => {
-      const response = await fetch(`/api/matches/${id}/provider-events`);
-      if (!response.ok) throw new Error("Failed to fetch provider events");
-      return response.json() as Promise<{ events?: FootballDataMatchEvent[] }>;
+  const { data: match, isLoading, isError } = useQuery({
+    queryKey: ["match", routeId],
+    queryFn: () => getMatch(routeId),
+    staleTime: 30_000,
+    refetchInterval: ({ state }) => {
+      if (isLive(state.data?.status)) return 60_000;
+      if (!state.data || !isScheduled(state.data.status)) return false;
+      const elapsed = Date.now() - new Date(state.data.utcDate).getTime();
+      return elapsed >= 0 && elapsed < 4 * 60 * 60_000 ? 60_000 : false;
     },
-    enabled: !!id,
-    staleTime: 60 * 1000,
   });
 
-  const { liveMatches } = useMatchLive();
-  const liveUpdate = liveMatches[Number(id)];
-  const liveStatus = liveUpdate?.status;
+  const id = match?.id && match.id > 0 ? String(match.id) : routeId;
+  const positiveId = Number(id) > 0;
+  const kickoff = match ? new Date(match.utcDate).getTime() : Infinity;
+  const monitorLive = positiveId && (isLive(match?.status) || (isScheduled(match?.status) && now >= kickoff - 15 * 60_000 && now < kickoff + 4 * 60 * 60_000));
+  const { liveMatch } = useMatchLive(monitorLive, Number(id));
+  const liveUpdate = monitorLive ? liveMatch : undefined;
+  const { status: liveStatus, homeGoals: liveHomeGoals, awayGoals: liveAwayGoals } = liveUpdate ?? {};
+  const status = liveStatus ?? match?.status;
+  const playing = isLive(status);
+  const finished = status === "FINISHED";
+  const hasStarted = playing || finished || status === "SUSPENDED" || status === "AWARDED";
+  const beforeKickoff = isScheduled(status) && now < kickoff;
+  const loadSupplements = positiveId && (hasStarted || (beforeKickoff && now >= kickoff - 45 * 60_000));
+  const { data: supplements, isFetching: loadingSupplements } = useQuery({
+    queryKey: ["provider-events", id],
+    queryFn: ({ signal }) => matchSection<SupplementalDetails>(id, "provider-events", signal),
+    enabled: loadSupplements,
+    staleTime: 60_000,
+    retry: false,
+    refetchInterval: playing ? 60_000 : loadSupplements && beforeKickoff ? 5 * 60_000 : false,
+  });
+  const { data: stats } = useQuery({
+    queryKey: ["match-stats", id],
+    queryFn: ({ signal }) => matchSection<MatchStats>(id, "stats", signal),
+    enabled: positiveId && hasStarted,
+    staleTime: 60_000,
+    retry: false,
+    refetchInterval: playing ? 60_000 : false,
+  });
+  const { data: tactics, isFetching: loadingTactics } = useQuery({
+    queryKey: ["tactics", id],
+    queryFn: ({ signal }) => matchSection<TacticalData>(id, "tactics", signal),
+    enabled: positiveId && finished,
+    staleTime: 60_000,
+    retry: false,
+  });
 
-  // Re-fetch match details if score or status changes to get new events
   useEffect(() => {
-    if (liveStatus) {
-      queryClient.invalidateQueries({ queryKey: ["match", id] });
-      queryClient.invalidateQueries({ queryKey: ["provider-events", id] });
-      queryClient.invalidateQueries({ queryKey: ["match-stats", id] });
-      if (liveStatus === "FINISHED") {
-        queryClient.invalidateQueries({ queryKey: ["tactics", id] });
-        queryClient.invalidateQueries({ queryKey: ["match-shots", id] });
-      }
+    if (!liveStatus) return;
+    void queryClient.invalidateQueries({ queryKey: ["match", routeId] });
+    void queryClient.invalidateQueries({ queryKey: ["provider-events", id] });
+    void queryClient.invalidateQueries({ queryKey: ["match-stats", id] });
+    if (liveStatus === "FINISHED") {
+      void queryClient.invalidateQueries({ queryKey: ["tactics", id] });
+      void queryClient.invalidateQueries({ queryKey: ["match-shots", id] });
     }
-  }, [
-    liveUpdate?.homeGoals,
-    liveUpdate?.awayGoals,
-    liveStatus,
-    queryClient,
-    id,
-  ]);
+  }, [id, routeId, liveStatus, liveHomeGoals, liveAwayGoals, queryClient]);
 
   if (isLoading) return <PageSkeleton variant="detail" />;
-  if (isError || !match) return <ErrorMessage />;
+  if (!match) return <ErrorMessage />;
 
-  const currentStatus = liveUpdate?.status ?? match.status;
+  const teams = [match.homeTeam, match.awayTeam];
+  const homeGoals = liveHomeGoals ?? match.score?.fullTime?.home ?? null;
+  const awayGoals = liveAwayGoals ?? match.score?.fullTime?.away ?? null;
+  const hasScore = homeGoals !== null && awayGoals !== null;
+  const halfTime = match.score?.halfTime;
   const currentMinute = liveUpdate?.minute ?? match.minute;
-  const homeGoals =
-    liveUpdate?.homeGoals ?? match.score?.fullTime?.home ?? null;
-  const awayGoals =
-    liveUpdate?.awayGoals ?? match.score?.fullTime?.away ?? null;
-  const homeGoalsHT = match.score?.halfTime?.home;
-  const awayGoalsHT = match.score?.halfTime?.away;
-
-  const homeLineup = match.homeTeam?.lineup ?? [];
-  const awayLineup = match.awayTeam?.lineup ?? [];
-  const goals = (match.goals ?? []).map((g) => ({
-    ...g,
-    eventType: "goal",
-  }));
-  const shots = (match.shots ?? []).map((s) => ({
-    ...s,
-    eventType: "shot",
-  }));
-  const bookings = (match.bookings ?? []).map((b) => ({
-    ...b,
-    eventType: "booking",
-  }));
-  const substitutions = (match.substitutions ?? []).map((s) => ({
-    ...s,
-    eventType: "sub",
-  }));
-
-  // Live Lineups: Apply substitutions to starting XI
-  let currentHomeLineup = [...homeLineup];
-  let currentAwayLineup = [...awayLineup];
-
-  substitutions.forEach((sub) => {
-    if (sub.team?.id === match.homeTeam.id) {
-      currentHomeLineup = currentHomeLineup.filter(
-        (p) => p.id !== sub.playerOut?.id,
-      );
-      if (sub.playerIn)
-        currentHomeLineup.push({ ...sub.playerIn, position: "SUB_IN" });
-    } else if (sub.team?.id === match.awayTeam.id) {
-      currentAwayLineup = currentAwayLineup.filter(
-        (p) => p.id !== sub.playerOut?.id,
-      );
-      if (sub.playerIn)
-        currentAwayLineup.push({ ...sub.playerIn, position: "SUB_IN" });
-    }
-  });
-
-  const localEvents = [...goals, ...shots, ...bookings, ...substitutions];
-  const externalEvents = providerEvents?.events ?? [];
-  const allEvents = [...localEvents, ...externalEvents]
-    .filter((event, index, events) => {
-      const key = `${event.eventType}:${event.minute}:${event.player?.id ?? event.scorer?.id ?? ""}:${event.team?.id ?? event.team ?? ""}`;
-      return (
-        index ===
-        events.findIndex(
-          (candidate) =>
-            `${candidate.eventType}:${candidate.minute}:${candidate.player?.id ?? candidate.scorer?.id ?? ""}:${candidate.team?.id ?? candidate.team ?? ""}` ===
-            key,
-        )
-      );
-    })
-    .sort((a, b) => (a.minute ?? 0) - (b.minute ?? 0));
-
-  const referee = match.referees?.find((referee) => referee.type === "REFEREE");
+  const events = matchEvents(match, supplements?.events ?? []);
+  const timeline = events.filter((event) => ['goal', 'booking', 'sub'].includes(event.eventType ?? ''));
+  const scorers = timeline.filter((event) => event.eventType === "goal" && event.scorer?.name);
+  const lineups = teams.map((team) => {
+    const official = team.lineup?.filter((player) => player.name && !isPlaceholderPlayerName(player.name));
+    const saved = tactics?.teams.find((entry) => entry.id === team.id);
+    const provider = supplements?.lineups?.find((entry) => entry.teamId === team.id);
+    const lineup = official?.length ? official : provider?.players ?? saved?.lineup.filter((player) => player.isStarter);
+    const formation = team.formation ?? provider?.formation ?? (saved?.formation ? String(saved.formation).split("").join("-") : undefined);
+    const squad = { ...team, lineup, formation };
+    return playing ? applyLiveSubstitutions(squad, events) : squad;
+  }).filter((team) => team.lineup?.length);
+  const form = [
+    { team: match.homeTeam, results: match.recentForm?.home ?? [] },
+    { team: match.awayTeam, results: match.recentForm?.away ?? [] },
+  ];
+  const hasForm = form.some(({ results }) => results.length > 0);
+  const matchStatistics = stats?.available ? stats : match.statistics;
+  const sections = [
+    { id: "match-statistics", label: t("statistics"), available: matchStatistics && Object.values(matchStatistics).some((pair) => pair?.home != null || pair?.away != null) },
+    { id: "match-events", label: t("events"), available: timeline.length > 0 },
+    { id: "match-lineups", label: t("lineup"), available: lineups.length > 0 },
+    { id: "match-form", label: t("formGuide"), available: hasForm },
+  ].filter(({ available }) => available);
+  const referee = match.referees?.find((person) => person.type === "REFEREE");
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
-    <Container className="py-10">
-      <Link
-        href="/matches"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors mb-6"
-      >
-        ← {t('back')}
+    <Container className="py-6 sm:py-10">
+      <Link href="/matches" className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-primary sm:mb-6">
+        <span aria-hidden="true">←</span> {t("back")}
       </Link>
 
-      <div className="bg-card p-8 rounded-2xl border mb-8 flex flex-col items-center shadow-lg relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-b from-primary/5 to-transparent pointer-events-none" />
-
-        <div className="flex flex-col items-center mb-6 z-10">
-          {match.competition && (
-            <span className="text-sm font-semibold text-primary uppercase tracking-widest mb-2">
-              {match.competition.name}
-            </span>
-          )}
-          <div className="flex items-center gap-3 text-muted-foreground text-sm font-medium">
-            <StatusBadge status={currentStatus} />
-            {(currentStatus === "IN_PLAY" || currentStatus === "PAUSED") &&
-              currentMinute && (
-                <span className="text-green-500 font-bold animate-pulse">
-                  {currentMinute}&apos;
-                </span>
-              )}
-            {match.matchday && <span>Matchday {match.matchday}</span>}
-            <span>{formatDate(match.utcDate)}</span>
-            <span>{formatTime(match.utcDate)}</span>
+      <section className="mb-6 rounded-2xl border bg-card bg-gradient-to-b from-primary/[.07] to-transparent px-3 py-5 sm:px-8 sm:py-8">
+        <h1 className="sr-only">{match.homeTeam.name} {t("versus")} {match.awayTeam.name}</h1>
+        <div className="text-center">
+          {match.competition?.name && <p className="text-sm font-bold text-primary">{match.competition.name}</p>}
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:text-sm">
+            {status && <StatusBadge status={status} />}
+            {playing && currentMinute != null && <span className="font-bold text-primary">{currentMinute}&apos;</span>}
+            {match.matchday != null && <span>{t("matchday", { day: match.matchday })}</span>}
+            <time dateTime={match.utcDate}>
+              {format.dateTime(new Date(match.utcDate), { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "numeric", timeZone })}
+            </time>
           </div>
-          {match.venue && (
-            <p className="text-xs text-muted-foreground mt-2">
-              📍 {match.venue}
-            </p>
-          )}
-          {referee && (
-            <p className="text-xs text-muted-foreground mt-1">
-              🏁 Referee: {referee.name} ({referee.nationality})
-            </p>
-          )}
         </div>
-
-        <div className="flex items-center justify-between w-full max-w-3xl z-10">
-          <Link
-            href={`/teams/${match.homeTeam.id}`}
-            className="flex-1 flex flex-col items-center gap-4 hover:scale-105 transition-transform"
-          >
-            {match.homeTeam.crest && (
-              <Image
-                src={match.homeTeam.crest}
-                alt={match.homeTeam.name}
-                width={80}
-                height={80}
-                className="object-contain"
-              />
-            )}
-            <span className="text-xl font-bold text-center">
-              {match.homeTeam.name}
-            </span>
-          </Link>
-
-          <div className="flex-shrink-0 px-8 flex flex-col items-center">
-            {homeGoals !== null && homeGoals !== undefined ? (
-              <div className="text-5xl font-black tracking-tighter tabular-nums">
-                {homeGoals} – {awayGoals}
-              </div>
-            ) : (
-              <div className="text-3xl font-bold text-muted-foreground">VS</div>
-            )}
-            {homeGoalsHT !== null && homeGoalsHT !== undefined && (
-              <div className="text-sm text-muted-foreground mt-2">
-                HT: {homeGoalsHT} – {awayGoalsHT}
-              </div>
+        <div className="mx-auto mt-6 grid max-w-3xl grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 text-center sm:mt-8 sm:gap-6">
+          {teams.map((team, index) => (
+            <Link key={team.id} href={`/teams/${team.id}`}
+              className={`row-start-1 flex min-w-0 flex-col items-center gap-2 text-sm font-semibold transition-colors hover:text-primary sm:gap-3 sm:text-lg ${index === 0 ? "col-start-1" : "col-start-3"}`}>
+              <TeamCrest team={team} size={72} className="max-h-12 max-w-12 sm:max-h-none sm:max-w-none" />
+              <span>{team.name}</span>
+            </Link>
+          ))}
+          <div className="col-start-2 row-start-1 self-start pt-1 sm:pt-2">
+            <p className="whitespace-nowrap text-3xl font-black tabular-nums tracking-tight sm:text-5xl">
+              {hasScore ? `${homeGoals} – ${awayGoals}` : t("versus")}
+            </p>
+            {halfTime?.home != null && halfTime.away != null && (
+              <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
+                {t("halfTimeScore", { home: halfTime.home, away: halfTime.away })}
+              </p>
             )}
           </div>
-
-          <Link
-            href={`/teams/${match.awayTeam.id}`}
-            className="flex-1 flex flex-col items-center gap-4 hover:scale-105 transition-transform"
-          >
-            {match.awayTeam.crest && (
-              <Image
-                src={match.awayTeam.crest}
-                alt={match.awayTeam.name}
-                width={80}
-                height={80}
-                className="object-contain"
-              />
-            )}
-            <span className="text-xl font-bold text-center">
-              {match.awayTeam.name}
-            </span>
-          </Link>
         </div>
-      </div>
+        {scorers.length > 0 && (
+          <div className="mx-auto mt-3 grid max-w-3xl grid-cols-2 gap-4 text-center">
+            {teams.map((team) => (
+              <ul key={team.id} className="space-y-1 text-xs text-muted-foreground" aria-label={`${t("scorers")} · ${team.name}`}>
+                {scorers.filter((event) => event.team?.id === team.id).map((goal, index) => (
+                  <li key={index}>
+                    {goal.scorer?.name} {goal.minute != null && <span className="tabular-nums">{goal.minute}&apos;{goal.injuryTime ? `+${goal.injuryTime}` : ""}</span>}
+                  </li>
+                ))}
+              </ul>
+            ))}
+          </div>
+        )}
+        {(match.venue || referee?.name) && (
+          <p className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-center text-xs text-muted-foreground">
+            {match.venue && <span>{match.venue}</span>}
+            {referee?.name && <span>{t("referee", { name: referee.name })}</span>}
+          </p>
+        )}
+      </section>
 
       <Suspense><SharedPrediction /></Suspense>
-      {(currentStatus === "SCHEDULED" || currentStatus === "TIMED") && (
-        <ScheduledMatchPrediction matchId={Number(id)} kickoff={match.utcDate} />
-      )}
-      {match.prediction && (
-        <AlgorithmicPrediction
-          prediction={match.prediction}
-          homeTeamName={match.homeTeam.shortName || match.homeTeam.name}
-          awayTeamName={match.awayTeam.shortName || match.awayTeam.name}
-        />
+      {beforeKickoff && positiveId && <MatchPredictionForm matchId={Number(id)} />}
+      {beforeKickoff && match.prediction && (
+        <AlgorithmicPrediction prediction={match.prediction} homeTeamName={match.homeTeam.shortName || match.homeTeam.name} awayTeamName={match.awayTeam.shortName || match.awayTeam.name} />
       )}
 
-      {/* Goal Scorers Summary */}
-      {goals.length > 0 && (
-        <div className="bg-card p-6 rounded-2xl border mb-8">
-          <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-            <span className="text-xl">⚽</span> Goal Scorers
-          </h3>
-          <div className="grid md:grid-cols-2 gap-4">
-            {/* Home goals */}
-            <div>
-              <p className="text-xs text-muted-foreground uppercase tracking-wider mb-2 font-semibold">
-                {match.homeTeam.shortName || match.homeTeam.name}
-              </p>
-              <ul className="space-y-1">
-                {goals
-                  .filter((g) => g.team?.id === match.homeTeam.id)
-                  .map((g, i) => (
-                    <li key={i} className="text-sm flex items-center gap-2">
-                      <span className="font-bold">{g.scorer?.name}</span>
-                      <span className="text-muted-foreground">
-                        {g.minute}&apos;{g.injuryTime ? `+${g.injuryTime}` : ""}
-                      </span>
-                      {g.type === "PENALTY" && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-600 font-bold uppercase">
-                          Pen
-                        </span>
-                      )}
-                      {["OWN", "OWN_GOAL"].includes(g.type ?? "") && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-600 font-bold uppercase">
-                          OG
-                        </span>
-                      )}
-                      {g.assist?.name && (
-                        <span className="text-xs text-muted-foreground">
-                          (assist: {g.assist.name})
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                {goals.filter((g) => g.team?.id === match.homeTeam.id)
-                  .length === 0 && (
-                  <li className="text-sm text-muted-foreground">—</li>
-                )}
-              </ul>
-            </div>
-            {/* Away goals */}
-            <div>
-              <p className="text-xs text-muted-foreground uppercase tracking-wider mb-2 font-semibold">
-                {match.awayTeam.shortName || match.awayTeam.name}
-              </p>
-              <ul className="space-y-1">
-                {goals
-                  .filter((g) => g.team?.id === match.awayTeam.id)
-                  .map((g, i) => (
-                    <li key={i} className="text-sm flex items-center gap-2">
-                      <span className="font-bold">{g.scorer?.name}</span>
-                      <span className="text-muted-foreground">
-                        {g.minute}&apos;{g.injuryTime ? `+${g.injuryTime}` : ""}
-                      </span>
-                      {g.type === "PENALTY" && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-600 font-bold uppercase">
-                          Pen
-                        </span>
-                      )}
-                      {["OWN", "OWN_GOAL"].includes(g.type ?? "") && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-600 font-bold uppercase">
-                          OG
-                        </span>
-                      )}
-                      {g.assist?.name && (
-                        <span className="text-xs text-muted-foreground">
-                          (assist: {g.assist.name})
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                {goals.filter((g) => g.team?.id === match.awayTeam.id)
-                  .length === 0 && (
-                  <li className="text-sm text-muted-foreground">—</li>
-                )}
-              </ul>
-            </div>
-          </div>
-        </div>
+      {sections.length > 1 && (
+        <nav aria-label={t("detailNavigation")} className="mb-5 flex flex-wrap gap-2">
+          {sections.map((section) => (
+            <a key={section.id} href={`#${section.id}`} className="rounded-lg border bg-card px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary sm:text-sm">
+              {section.label}
+            </a>
+          ))}
+        </nav>
       )}
-
-      <div className="grid md:grid-cols-3 gap-8">
-        {/* Events Timeline & Stats */}
-        <div className="md:col-span-2 space-y-6">
-          <MomentumGraph
-            matchId={id}
-            isLive={currentStatus === "IN_PLAY" || currentStatus === "PAUSED"}
-            homeTeam={match.homeTeam}
-            awayTeam={match.awayTeam}
-          />
-          <LiveStatsBars
-            matchId={id}
-            isLive={currentStatus === "IN_PLAY" || currentStatus === "PAUSED"}
-            homeTeam={match.homeTeam}
-            awayTeam={match.awayTeam}
-          />
-
-          <ShotMap
-            matchId={id}
-            homeTeam={match.homeTeam}
-            awayTeam={match.awayTeam}
-            events={allEvents}
-          />
-
-          <MatchInsight matchId={id} status={currentStatus} />
-          <TacticalInsights matchId={id} />
-
-          <div className="bg-card p-6 rounded-2xl border">
-            <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
-              <span className="w-2 h-6 bg-primary rounded-full" />
-              {t('events')}
-            </h3>
-
-            {allEvents.filter((e) => e.eventType !== "shot").length > 0 ? (
-              <div className="space-y-3">
-                {allEvents
-                  .filter((e) => e.eventType !== "shot")
-                  .map((ev, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center gap-4 px-4 py-3 rounded-xl bg-muted/30 hover:bg-muted/50 transition-colors border border-transparent hover:border-border/50"
-                    >
-                      <div className="w-12 h-8 flex items-center justify-center rounded-lg bg-muted font-bold text-xs tabular-nums flex-shrink-0">
-                        {ev.minute}&apos;{ev.injuryTime ? `+${ev.injuryTime}` : ""}
-                      </div>
-
-                      <div className="flex-1 text-sm">
-                        {ev.eventType === "goal" && (
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-lg">⚽</span>
-                            <span className="font-bold">{ev.scorer?.name}</span>
-                            {ev.assist?.name && (
-                              <span className="text-muted-foreground text-xs">
-                                (assist: {ev.assist.name})
-                              </span>
-                            )}
-                            {ev.type === "PENALTY" && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-600 font-bold uppercase">
-                                Pen
-                              </span>
-                            )}
-                            {["OWN", "OWN_GOAL"].includes(ev.type ?? "") && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-600 font-bold uppercase">
-                                OG
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {ev.eventType === "booking" && (
-                          <div className="flex items-center gap-2">
-                            <span className="text-lg">
-                              {ev.card === "YELLOW_CARD" ? "🟨" : "🟥"}
-                            </span>
-                            <span className="font-medium">
-                              {ev.player?.name}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              {ev.card === "YELLOW_CARD"
-                                ? "Yellow Card"
-                                : "Red Card"}
-                            </span>
-                          </div>
-                        )}
-                        {ev.eventType === "sub" && (
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-lg">🔄</span>
-                            <span className="text-green-500 font-medium">
-                              ▲ {ev.playerIn?.name}
-                            </span>
-                            <span className="text-red-400 font-medium">
-                              ▼ {ev.playerOut?.name}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {ev.team && (
-                        <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold flex-shrink-0">
-                          {ev.team.name}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-center py-8">
-                {match.status === "FINISHED"
-                  ? "The match feed does not include detailed events for this match."
-                  : "No match events are available in the current feed."}
-              </p>
-            )}
-          </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
+        <div className="min-w-0 space-y-5">
+          {matchStatistics && (
+            <LiveStatsBars stats={matchStatistics} source={stats?.source ?? match.source} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+          )}
+          {timeline.length > 0 && <MatchEvents events={timeline} />}
+          {hasForm && <MatchForm teams={form} />}
+          {stats?.momentum && stats.momentum.length > 0 && (
+            <MomentumGraph momentum={stats.momentum} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+          )}
+          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} />}
+          {tactics?.available && <TacticalInsights data={tactics} />}
+          {positiveId && status && <MatchInsight matchId={id} status={status} />}
+          {isError && <p role="status" className="text-sm text-muted-foreground">{t("refreshDelayed")}</p>}
+          {finished && hasScore && !timeline.length && !lineups.length && !loadingSupplements && !loadingTactics && (
+            <p className="text-sm text-muted-foreground">{t("scoreCoverage")}</p>
+          )}
+          {isScheduled(status) && !beforeKickoff && (
+            <p role="status" className="text-sm text-muted-foreground">{t("kickoffStatusPending")}</p>
+          )}
         </div>
 
-        {/* Lineups and Standings Impact */}
-        <div className="space-y-6">
-          <MatchComments matchId={id} />
-
-          {/* Standings Impact (Live) */}
-          {(currentStatus === "IN_PLAY" || currentStatus === "PAUSED") &&
-            homeGoals !== null &&
-            awayGoals !== null && (
-              <div className="bg-card p-6 rounded-2xl border bg-gradient-to-br from-primary/10 to-transparent">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-                  <span className="w-2 h-6 bg-green-500 rounded-full" />
-                  Live Standings Impact
-                </h3>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center bg-background/50 p-3 rounded-lg border">
-                    <div className="flex items-center gap-2">
-                      {match.homeTeam.crest && (
-                        <Image
-                          src={match.homeTeam.crest}
-                          alt="Home"
-                          width={20}
-                          height={20}
-                        />
-                      )}
-                      <span className="font-semibold">
-                        {match.homeTeam.shortName || match.homeTeam.name}
-                      </span>
-                    </div>
-                    <div className="font-mono font-bold text-green-500">
-                      +
-                      {homeGoals > awayGoals
-                        ? 3
-                        : homeGoals === awayGoals
-                          ? 1
-                          : 0}{" "}
-                      pts
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-center bg-background/50 p-3 rounded-lg border">
-                    <div className="flex items-center gap-2">
-                      {match.awayTeam.crest && (
-                        <Image
-                          src={match.awayTeam.crest}
-                          alt="Away"
-                          width={20}
-                          height={20}
-                        />
-                      )}
-                      <span className="font-semibold">
-                        {match.awayTeam.shortName || match.awayTeam.name}
-                      </span>
-                    </div>
-                    <div className="font-mono font-bold text-green-500">
-                      +
-                      {awayGoals > homeGoals
-                        ? 3
-                        : homeGoals === awayGoals
-                          ? 1
-                          : 0}{" "}
-                      pts
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted-foreground text-center pt-2">
-                    Points gained if current score holds.
-                  </p>
-                </div>
-              </div>
-            )}
-
-          <div className="bg-card p-6 rounded-2xl border">
-            <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
-              <span className="w-2 h-6 bg-primary rounded-full" />
-              Line-ups
-            </h3>
-
-            {currentHomeLineup.length > 0 || currentAwayLineup.length > 0 ? (
-              <>
-                <div className="mb-6">
-                  <div className="flex items-center gap-2 mb-3 border-b pb-2">
-                    {match.homeTeam.crest && (
-                      <Image
-                        src={match.homeTeam.crest}
-                        alt="Home"
-                        width={24}
-                        height={24}
-                      />
-                    )}
-                    <span className="font-bold">
-                      {match.homeTeam.shortName || match.homeTeam.name}
-                    </span>
-                    {match.homeTeam.formation && (
-                      <span className="ml-auto text-xs text-muted-foreground">
-                        ({match.homeTeam.formation})
-                      </span>
-                    )}
-                  </div>
-                  <ul className="space-y-1.5">
-                    {currentHomeLineup.map((p) => (
-                      <li
-                        key={p.id}
-                        className="text-sm flex justify-between items-center py-1 px-2 rounded hover:bg-muted/30 transition-colors"
-                      >
-                        <div className="flex items-center gap-2">
-                          {p.shirtNumber && (
-                            <span className="w-6 text-center text-xs text-muted-foreground font-bold">
-                              {p.shirtNumber}
-                            </span>
-                          )}
-                          <span
-                            className={
-                              p.position === "SUB_IN"
-                                ? "text-green-500 font-medium"
-                                : ""
-                            }
-                          >
-                            {p.position === "SUB_IN" && (
-                              <span className="mr-1">🔄</span>
-                            )}
-                            {p.name}
-                          </span>
-                        </div>
-                        <span className="text-muted-foreground text-[10px] uppercase tracking-wider font-semibold">
-                          {p.position?.replace("_", " ")}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div>
-                  <div className="flex items-center gap-2 mb-3 border-b pb-2">
-                    {match.awayTeam.crest && (
-                      <Image
-                        src={match.awayTeam.crest}
-                        alt="Away"
-                        width={24}
-                        height={24}
-                      />
-                    )}
-                    <span className="font-bold">
-                      {match.awayTeam.shortName || match.awayTeam.name}
-                    </span>
-                    {match.awayTeam.formation && (
-                      <span className="ml-auto text-xs text-muted-foreground">
-                        ({match.awayTeam.formation})
-                      </span>
-                    )}
-                  </div>
-                  <ul className="space-y-1.5">
-                    {currentAwayLineup.map((p) => (
-                      <li
-                        key={p.id}
-                        className="text-sm flex justify-between items-center py-1 px-2 rounded hover:bg-muted/30 transition-colors"
-                      >
-                        <div className="flex items-center gap-2">
-                          {p.shirtNumber && (
-                            <span className="w-6 text-center text-xs text-muted-foreground font-bold">
-                              {p.shirtNumber}
-                            </span>
-                          )}
-                          <span
-                            className={
-                              p.position === "SUB_IN"
-                                ? "text-green-500 font-medium"
-                                : ""
-                            }
-                          >
-                            {p.position === "SUB_IN" && (
-                              <span className="mr-1">🔄</span>
-                            )}
-                            {p.name}
-                          </span>
-                        </div>
-                        <span className="text-muted-foreground text-[10px] uppercase tracking-wider font-semibold">
-                          {p.position?.replace("_", " ")}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </>
-            ) : (
-              <p className="text-muted-foreground text-center py-8">
-                The current match feed does not include confirmed line-ups for
-                this match.
-              </p>
-            )}
-          </div>
-        </div>
+        <aside className="min-w-0 space-y-5">
+          {lineups.length > 0 && <MatchLineups teams={lineups} />}
+          {playing && hasScore && <LiveStandingsImpact match={match} homeGoals={homeGoals} awayGoals={awayGoals} />}
+          {positiveId && <MatchComments matchId={id} />}
+        </aside>
       </div>
     </Container>
+  );
+}
+
+function LiveStandingsImpact({ match, homeGoals, awayGoals }: {
+  match: FootballDataMatchDetail;
+  homeGoals: number;
+  awayGoals: number;
+}) {
+  const t = useTranslations("Match");
+  const homePoints = homeGoals > awayGoals ? 3 : homeGoals === awayGoals ? 1 : 0;
+  const awayPoints = awayGoals > homeGoals ? 3 : homeGoals === awayGoals ? 1 : 0;
+
+  return (
+    <section className="rounded-2xl border bg-card p-5">
+      <h2 className="text-lg font-bold">{t("liveStandings")}</h2>
+      <ul className="mt-3 space-y-2">
+        {[{ team: match.homeTeam, points: homePoints }, { team: match.awayTeam, points: awayPoints }].map(({ team, points }) => (
+          <li key={team.id} className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2 text-sm">
+            <span>{team.shortName || team.name}</span>
+            <span className="shrink-0 font-bold tabular-nums text-primary">{t("livePoints", { points })}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-muted-foreground">{t("liveStandingsDescription")}</p>
+    </section>
   );
 }

@@ -123,6 +123,18 @@
   }
 }
 
+.home-hero-shade {
+  background-image: linear-gradient(0deg, #08121f 3%, #08121fe8 43%, #08121f5c 80%, #08121f20 100%);
+}
+
+@media (width >= 48rem) {
+  .home-hero-shade {
+    background-image:
+      linear-gradient(90deg, #07101cfa 7%, #07101ce8 29%, #07101ca3 51%, #07101c26 79%, #07101c14 100%),
+      linear-gradient(0deg, #0b1220, #0b122000 32%);
+  }
+}
+
 /* Custom utility for decorative lines */
 @utility line-t {
   @apply relative before:absolute before:top-0 before:-left-[100vw] before:h-px before:w-[200vw] before:bg-gray-950/5 dark:before:bg-white/10;

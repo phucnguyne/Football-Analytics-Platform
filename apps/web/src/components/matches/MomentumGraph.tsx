@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import { memo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   AreaChart,
   Area,
@@ -17,48 +16,23 @@ import {
 type DisplayTeam = { name: string; shortName?: string };
 
 export const MomentumGraph = memo(function MomentumGraph({
-  matchId,
-  isLive,
+  momentum,
   homeTeam,
   awayTeam,
 }: {
-  matchId: string;
-  isLive: boolean;
+  momentum: { minute: number; value: number }[];
   homeTeam: DisplayTeam;
   awayTeam: DisplayTeam;
 }) {
   const t = useTranslations('Match')
-  const { data: stats } = useQuery({
-    queryKey: ["match-stats", matchId],
-    queryFn: async () => {
-      const res = await fetch(`/api/matches/${matchId}/stats`);
-      if (!res.ok) throw new Error("Failed to fetch stats");
-      return res.json();
-    },
-    refetchInterval: isLive ? 60000 : false,
-  });
-
-  if (!stats) return null;
-
-  if (!stats.momentum || stats.momentum.length === 0) {
-    return (
-      <div className="bg-card p-6 rounded-2xl border mb-6">
-        <h3 className="text-xl font-bold mb-2">{t('momentum')}</h3>
-        <p className="text-sm text-muted-foreground">
-          Momentum is unavailable because the match feed does not provide
-          time-based pressure or attacking-event data.
-        </p>
-      </div>
-    );
-  }
 
   return (
-    <div className="bg-card p-6 rounded-2xl border mb-6">
-      <h3 className="text-xl font-bold mb-2 flex items-center gap-2">
+    <div className="bg-card p-6 rounded-2xl border">
+      <h3 className="text-xl font-bold mb-2 flex flex-wrap items-center gap-2">
         <span className="w-2 h-6 bg-primary rounded-full" />
         {t('momentum')}
         <DataSourceLabel kind="model" />
-        <DataSourceLabel kind={stats.momentumProvenance ?? 'unavailable'} />
+        <DataSourceLabel kind="real" />
       </h3>
       <p className="text-xs text-muted-foreground mb-6">
         {t('weighted')}
@@ -67,7 +41,7 @@ export const MomentumGraph = memo(function MomentumGraph({
       <div className="h-[200px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
-            data={stats.momentum}
+            data={momentum}
             margin={{ top: 10, right: 0, left: -20, bottom: 0 }}
           >
             <defs>

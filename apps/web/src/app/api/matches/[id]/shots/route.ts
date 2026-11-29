@@ -2,6 +2,7 @@ import { matchFormHistory, xgModelInfo } from '@/lib/xg-model'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { buildStatsBombShotMap, readStatsBombEvents } from '@/lib/statsbomb'
+import { isHistoricalEventMatch } from '@app/database/src/match-coverage'
 
 export async function GET(
   _req: Request,
@@ -14,7 +15,12 @@ export async function GET(
     return NextResponse.json({ error: 'invalid match id' }, { status: 400 })
   }
 
-  const events = await readStatsBombEvents(matchId)
+  const match = await prisma.match.findUnique({
+    where: { id: matchId }, select: { status: true, rawData: true },
+  })
+  if (!match) return NextResponse.json({ error: 'match not found' }, { status: 404 })
+  const events = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
+    ? await readStatsBombEvents(matchId, true) : []
   const shots = buildStatsBombShotMap(events, matchId)
   if (!shots.length) {
     const verifiedEvents = await prisma.matchEvent.findMany({

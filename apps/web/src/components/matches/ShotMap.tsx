@@ -5,7 +5,6 @@ import { useTranslations } from 'next-intl'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import React, { memo, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChartSkeleton } from "@/components/ui/Skeleton";
 import type { FootballDataMatchEvent } from "@/types/TypesBarrel";
 
 interface ShotPoint {
@@ -48,14 +47,15 @@ export const ShotMap = memo(function ShotMap({
 }: ShotMapProps) {
   const t = useTranslations('Match')
   // Fetch StatsBomb shot data from the new /api/matches/[id]/shots route
-  const { data: sbData, isLoading } = useQuery<ShotMapApiResponse>({
+  const { data: sbData } = useQuery<ShotMapApiResponse>({
     queryKey: ["match-shots", matchId],
-    queryFn: async () => {
-      const res = await fetch(`/api/matches/${matchId}/shots`);
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/matches/${matchId}/shots`, { signal });
       if (!res.ok) throw new Error("Failed to fetch shot data");
       return res.json();
     },
     staleTime: 30 * 60 * 1000, // 30 min
+    retry: false,
   });
 
   // Fallback: map legacy events prop to ShotPoint shape
@@ -69,40 +69,28 @@ export const ShotMap = memo(function ShotMap({
               e.type === "GOAL" ||
               e.type === "PENALTY_GOAL" ||
               e.eventType === "goal") &&
-            e.x != null &&
-            e.y != null,
+            Number.isFinite(e.x) &&
+            Number.isFinite(e.y),
         )
-        .map((e, i) => ({
-          x: typeof e.x === "number" && e.x > 1 ? e.x : (e.x ?? 0.5) * 100,
-          y: typeof e.y === "number" && e.y > 1 ? e.y : (e.y ?? 0.5) * 100,
-          xG: null,
-          teamId: e.team?.id ?? null,
-          outcome:
-            e.type === "GOAL" || e.eventType === "goal" ? "Goal" : "Saved",
-          player: e.scorer?.name ?? e.player?.name ?? "Unknown",
-          playerId: e.scorer?.id ?? e.player?.id ?? i,
-          minute: e.minute ?? 0,
-          isGoal:
-            e.type === "GOAL" ||
-            e.type === "PENALTY_GOAL" ||
-            e.eventType === "goal",
-        })),
+        .map((event) => {
+          const x = event.x ?? 0
+          const y = event.y ?? 0
+          const scale = x <= 1 && y <= 1 ? 100 : 1
+          const isGoal = event.type === "GOAL" || event.type === "PENALTY_GOAL" || event.eventType === "goal"
+          return {
+            x: x * scale, y: y * scale, xG: null, isGoal,
+            teamId: event.team?.id ?? null,
+            outcome: isGoal ? "Goal" : null,
+            player: event.scorer?.name ?? event.player?.name ?? null,
+            playerId: event.scorer?.id ?? event.player?.id ?? null,
+            minute: event.minute ?? 0,
+          }
+        }),
     [events],
   );
 
-  if (isLoading) return <ChartSkeleton className="h-96" />
-
   const shots: ShotPoint[] = sbData?.available ? sbData.shots : fallbackShots;
-
-  if (shots.length === 0) {
-    return (
-      <div className="bg-card p-6 rounded-2xl border text-center text-muted-foreground">
-        <p className="text-sm">
-          {t('unavailableShots')}
-        </p>
-      </div>
-    );
-  }
+  if (!shots.length) return null;
 
   const homeShots = shots.filter(({ teamId }) => teamId === homeTeam.id);
   const awayShots = shots.filter(({ teamId }) => teamId === awayTeam.id);

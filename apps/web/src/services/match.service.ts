@@ -1,15 +1,13 @@
-import { fetchProvider } from '@/lib/provider-timing'
 import "server-only";
 import { unstable_cache } from "next/cache";
 import prisma from "@app/database/src/client";
 import { toMatchDetailResponse } from "@/lib/db-helpers";
-import { env } from "@/lib/env";
 import { computeTeamStrengths, computeMatchProbabilities } from "@/lib/poisson";
 import { fitPremierLeaguePoisson, PREMIER_LEAGUE_ID } from "@/lib/epl-poisson";
 import { getHistoricalPremierLeagueMatchById } from "@/lib/football-data-uk";
+import { MATCH_COVERAGE_KEY, matchFixture } from "@app/database/src/match-coverage";
+import type { MatchFormResult } from "@/types/football-data";
 
-const API_URL = env.FOOTBALL_DATA_API_URL;
-const API_KEY = env.FOOTBALL_DATA_API_KEY;
 const DETAILS_FETCHED_AT = "__matchDetailsFetchedAt";
 
 const getRecentFinishedMatches = unstable_cache(
@@ -40,37 +38,33 @@ const getPremierLeagueResults = unstable_cache(
   { revalidate: 300 },
 );
 
-/** Fetch and cache the provider's unmodified match details in the match record. */
-async function fetchAndCacheMatchDetails(matchId: number) {
-  const res = await fetchProvider(`${API_URL}/matches/${matchId}`, {
-    redirect: "error",    headers: { "X-Auth-Token": API_KEY },
-  });
-  if (!res.ok) {
-    console.warn("Football provider match detail request failed:", {
-      matchId,
-      status: res.status,
-    });
-    return null;
-  }
-
-  const data: unknown = await res.json();
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    throw new Error(
-      "Football data provider returned an invalid match detail response",
-    );
-  }
-
-  await prisma.match.update({
-    where: { id: matchId },
-    data: {
-      rawData: {
-        ...data,
-        [DETAILS_FETCHED_AT]: new Date().toISOString(),
-      },
+async function getRecentForm(teamId: number, matchId: number, before: Date): Promise<MatchFormResult[]> {
+  const teamSelect = { id: true, name: true, shortName: true, crest: true } as const;
+  const matches = await prisma.match.findMany({
+    where: {
+      id: { not: matchId },
+      status: "FINISHED",
+      utcDate: { lt: before },
+      score: { isNot: null },
+      OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }],
     },
+    select: {
+      id: true, utcDate: true,
+      homeTeam: { select: teamSelect }, awayTeam: { select: teamSelect },
+      score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
+    },
+    orderBy: [{ utcDate: "desc" }, { id: "desc" }],
+    take: 5,
   });
-
-  return data;
+  return matches.flatMap(({ id, utcDate, homeTeam, awayTeam, score }) => {
+    if (!score) return [];
+    const atHome = homeTeam.id === teamId;
+    return [{
+      id, utcDate: utcDate.toISOString(), opponent: atHome ? awayTeam : homeTeam,
+      scored: atHome ? score.homeTeamGoals : score.awayTeamGoals,
+      conceded: atHome ? score.awayTeamGoals : score.homeTeamGoals,
+    }];
+  });
 }
 
 /**
@@ -117,21 +111,46 @@ async function computeAndCachePrediction(
 }
 
 export async function getMatchDetail(matchId: number) {
-  if (matchId < 0) {
-    const knownTeams = await prisma.team.findMany({
-      select: { id: true, name: true, shortName: true, crest: true },
-    });
-    const historicalMatch = await getHistoricalPremierLeagueMatchById(
-      matchId,
-      knownTeams,
-    );
-    if (!historicalMatch) {
-      return { data: { error: "historical match not found" }, status: 404 };
+  if (matchId > 0) return getStoredMatchDetail(matchId);
+  const knownTeams = await prisma.team.findMany({
+    select: { id: true, name: true, shortName: true, crest: true },
+  });
+  const historicalMatch = await getHistoricalPremierLeagueMatchById(matchId, knownTeams);
+  if (!historicalMatch) return { data: { error: "historical match not found" }, status: 404 };
+
+  if (historicalMatch.status === "FINISHED") {
+    const date = historicalMatch.utcDate.slice(0, 10);
+    const start = new Date(`${date}T00:00:00Z`);
+    const candidates = await prisma.match.findMany({
+      where: {
+        league: { name: "Premier League" }, status: "FINISHED", score: { isNot: null },
+        season: { year: historicalMatch.season.id },
+        utcDate: { gte: start, lt: new Date(start.getTime() + 86_400_000) },
+      },
+      select: {
+        id: true, utcDate: true,
+        homeTeam: { select: { id: true, name: true, shortName: true } },
+        awayTeam: { select: { id: true, name: true, shortName: true } },
+        score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
+      },
+    }).catch(() => []);
+    const matches = candidates.filter((candidate) => matchFixture(candidate, {
+      date: historicalMatch.utcDate, home: historicalMatch.homeTeam.name, away: historicalMatch.awayTeam.name,
+      score: historicalMatch.score.fullTime,
+    }, false));
+    if (matches.length === 1) {
+      const result = await getStoredMatchDetail(matches[0].id);
+      if (!result.status) return {
+        data: { ...result.data, statistics: historicalMatch.statistics, source: historicalMatch.source },
+        cache: "historical" as const,
+        status: undefined,
+      };
     }
-
-    return { data: historicalMatch, cache: "historical" as const };
   }
+  return { data: historicalMatch, cache: "historical" as const, status: undefined };
+}
 
+async function getStoredMatchDetail(matchId: number) {
   const match = await prisma.match.findUnique({
     where: { id: matchId },
     select: {
@@ -210,25 +229,34 @@ export async function getMatchDetail(matchId: number) {
     },
   });
 
-  if (!match) {
-    const res = await fetchProvider(`${API_URL}/matches/${matchId}`, {
-      redirect: "error",      headers: { "X-Auth-Token": API_KEY },
-    });
-    if (!res.ok) return { data: { error: "not found" }, status: res.status };
-    return { data: await res.json() };
-  }
+  if (!match) return { data: { error: "match not found" }, status: 404 };
 
-  const rawData =
-    match.rawData &&
-    typeof match.rawData === "object" &&
-    !Array.isArray(match.rawData)
-      ? match.rawData
-      : null;
+  const rawData = match.rawData && typeof match.rawData === "object" && !Array.isArray(match.rawData)
+    ? match.rawData : null;
   const detailsAlreadyFetched = Boolean(rawData?.[DETAILS_FETCHED_AT]);
-  const upcoming = match.status === "SCHEDULED" || match.status === "TIMED";
+  const now = Date.now();
+  const { status } = match;
+  const before = new Date(Math.min(match.utcDate.getTime(), now));
+  const [home, away] = await Promise.all([
+    getRecentForm(match.homeTeamId, matchId, before).catch(() => []),
+    getRecentForm(match.awayTeamId, matchId, before).catch(() => []),
+  ]);
+
+  const cachedDetail = detailsAlreadyFetched ? { ...rawData } : {};
+  delete cachedDetail[DETAILS_FETCHED_AT];
+  delete cachedDetail[MATCH_COVERAGE_KEY];
+  const detail = toMatchDetailResponse(match);
+  const result = {
+    ...cachedDetail, ...detail,
+    score: match.score ? detail.score : cachedDetail.score ?? detail.score,
+    competition: cachedDetail.competition ?? detail.competition,
+    recentForm: { home, away },
+  };
+
+  const upcoming = (status === "SCHEDULED" || status === "TIMED") && match.utcDate.getTime() > now;
   const usePremierLeagueModel = match.league.id === PREMIER_LEAGUE_ID && upcoming;
   let premierLeaguePrediction = null;
-  if (usePremierLeagueModel && match.utcDate.getTime() > Date.now()) {
+  if (usePremierLeagueModel) {
     const results = await getPremierLeagueResults().catch(() => []);
     const model = fitPremierLeaguePoisson(results.flatMap(({ utcDate, homeTeam, awayTeam, score }) => score ? [{
       date: utcDate, home: homeTeam.name, away: awayTeam.name,
@@ -238,76 +266,15 @@ export async function getMatchDetail(matchId: number) {
     premierLeaguePrediction = goals ? computeMatchProbabilities(goals.home, goals.away, 15) : null;
   }
 
-  if (detailsAlreadyFetched && rawData) {
-    const providerData = { ...rawData };
-    delete providerData[DETAILS_FETCHED_AT];
-    // For SCHEDULED/TIMED only: attach Poisson prediction if stored
-    const predictionField = usePremierLeagueModel ? { prediction: premierLeaguePrediction } :
-      upcoming &&
-      match.winProbHome != null
-        ? {
-            prediction: {
-              homeWin: match.winProbHome,
-              draw: match.winProbDraw,
-              awayWin: match.winProbAway,
-            },
-          }
-        : {};
-    return {
-      data: { ...providerData, ...predictionField },
-      cache: match.status === "FINISHED" ? "finished" as const : undefined,
-    };
-  }
-
-  if (match.status === "FINISHED" && !detailsAlreadyFetched) {
-    const providerData = await fetchAndCacheMatchDetails(matchId).catch(() => null);
-    if (providerData) return { data: providerData, cache: "finished" as const };
-  }
-
-  // For IN_PLAY/PAUSED: fetch live data from provider (don't cache — score changes every minute)
-  if (match.status === "IN_PLAY" || match.status === "PAUSED") {
-    try {
-      const requestInit: RequestInit & { next: { revalidate: number } } = {
-        redirect: "error",        headers: { "X-Auth-Token": API_KEY },
-        // Short cache so CDN/Next cache doesn't serve stale score
-        next: { revalidate: 30 },
-      };
-      const res = await fetchProvider(`${API_URL}/matches/${matchId}`, requestInit);
-      if (res.ok) {
-        const liveData = await res.json();
-        return { data: liveData, cache: "live" as const };
-      }
-    } catch (e) {
-      console.warn("[Match] Live fetch failed, falling back to DB data:", e);
-    }
-  }
-
-  // For upcoming matches: compute Poisson prediction if not yet stored
-  if (
-    !usePremierLeagueModel && upcoming &&
-    match.winProbHome === null
-  ) {
-    const prediction = await computeAndCachePrediction(
+  const prediction = !upcoming ? null : usePremierLeagueModel ? premierLeaguePrediction : result.prediction ??
+    await computeAndCachePrediction(
       matchId,
       match.homeTeamId,
       match.awayTeamId,
     );
-
-    if (prediction) {
-      // Attach inline so the response reflects the freshly computed value
-      return {
-        data: {
-          ...toMatchDetailResponse(match),
-          prediction,
-        },
-      };
-    }
-  }
-
   return {
-    data: usePremierLeagueModel
-      ? { ...toMatchDetailResponse(match), prediction: premierLeaguePrediction }
-      : toMatchDetailResponse(match),
-    cache: match.status === "FINISHED" ? "finished" as const : undefined,
+    data: { ...result, prediction },
+    cache: status === "FINISHED" ? "finished" as const
+      : status === "IN_PLAY" || status === "PAUSED" ? "live" as const : undefined,
   };
 }

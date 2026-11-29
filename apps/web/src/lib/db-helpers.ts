@@ -161,7 +161,7 @@ export function toMatchDetailResponse(m: MatchWithDetails) {
   const providerHomeTeam = isRecord(rawData.homeTeam) ? rawData.homeTeam : {};
   const providerAwayTeam = isRecord(rawData.awayTeam) ? rawData.awayTeam : {};
   const providerArray = (value: unknown) =>
-    Array.isArray(value) ? value : null;
+    Array.isArray(value) && value.length > 0 ? value : null;
 
   // Build goals from MatchEvents of type GOAL/OWN_GOAL/PENALTY_GOAL
   const storedGoals = m.events
@@ -263,7 +263,9 @@ export function toMatchDetailResponse(m: MatchWithDetails) {
     shots,
     bookings,
     substitutions,
+    venue: typeof rawData.venue === "string" ? rawData.venue : null,
     homeTeam: {
+      ...providerHomeTeam,
       ...base.homeTeam,
       lineup:
         providerArray(providerHomeTeam.lineup) ??
@@ -277,6 +279,7 @@ export function toMatchDetailResponse(m: MatchWithDetails) {
         ),
     },
     awayTeam: {
+      ...providerAwayTeam,
       ...base.awayTeam,
       lineup:
         providerArray(providerAwayTeam.lineup) ??
