@@ -4,7 +4,8 @@ const audit = process.argv[2] === '--audit'
 const apiFootball = process.argv[2] === '--api-football'
 const playerMatches = process.argv[2] === '--player-matches'
 const playerPitch = process.argv[2] === '--player-pitch'
-const environment = process.argv[audit || apiFootball || playerMatches || playerPitch ? 3 : 2]
+const matchDetails = process.argv[2] === '--match-details'
+const environment = process.argv[audit || apiFootball || playerMatches || playerPitch || matchDetails ? 3 : 2]
 const envFiles: Record<string, string> = {
   development: '.env.development',
   production: '.env.production',
@@ -19,14 +20,15 @@ const result = dotenv.config({ path: envFile, override: true, quiet: true })
 if (result.error || !result.parsed?.DATABASE_URL) {
   throw new Error(`Could not load ${envFile}. Copy and configure its matching example file first.`)
 }
-if (!audit && !apiFootball && !playerMatches && !playerPitch && !result.parsed.FOOTBALL_DATA_API_KEY?.trim()) {
+if (!audit && !apiFootball && !playerMatches && !playerPitch && !matchDetails && !result.parsed.FOOTBALL_DATA_API_KEY?.trim()) {
   throw new Error(`FOOTBALL_DATA_API_KEY is required in ${envFile} for fixture imports.`)
 }
 
 const operation = audit ? import('./audit-analytics')
   : apiFootball ? import('./import-api-football')
   : playerMatches ? import('./import-player-matches')
-  : playerPitch ? import('./import-player-pitch') : import('./sync-current')
+  : playerPitch ? import('./import-player-pitch')
+  : matchDetails ? import('./sync-match-details') : import('./sync-current')
 void operation.catch((error) => {
   console.error(error)
   process.exitCode = 1

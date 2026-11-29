@@ -651,6 +651,31 @@ The API-Football importer reads the provider configuration from the shell or
 `apps/web/.env` and uses the named database environment. Resume a partial
 import with `--from-team=ID --page=N` after the provider quota resets.
 
+### Verified match details
+
+Use the match details import to preload results from the public statistics archive or
+to enrich fixtures with events, statistics and confirmed lineups from an API.
+Fixtures are paired using the competition, teams, date and recorded score. The
+import previews coverage by default. Add `--write` to save it to the selected database.
+
+```bash
+pnpm db:sync-match-details development --source=archive --write
+pnpm db:sync-match-details development --source=highlightly --league="Premier League" --requests=80 --write --watch
+pnpm db:sync-match-details development --source=api-football --league="Premier League" --season=2026 --requests=40 --write
+```
+
+Set `HIGHLIGHTLY_API_KEY` in the selected database environment. Keep the fixture
+and live score sync running so results enter the database. The detail importer
+walks finished fixtures from the start of the selected season, saves verified
+provider IDs, and skips complete matches. `--watch` follows the current season
+unless `--season` is supplied. It resumes on a timer and honors the provider's
+quota pause. API-Football supports groups of up to 20
+fixtures on plans that include multi-fixture requests.
+
+The web match detail, statistics and events for current fixtures read from the
+database. Historical matches can also use verified StatsBomb event data when
+their starting teams match the local fixture.
+
 ### Recorded Premier League player analytics
 
 Apply migrations before running the importers. The player profile and Similar
