@@ -292,19 +292,87 @@
   transform: translateY(var(--parallax-y, 0px)) scale(1.08);
 }
 
+.home-hero-highlight {
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
+  max-width: 100%;
+  padding-inline: .26em;
+}
+
+.home-hero-highlight::before {
+  content: '';
+  position: absolute;
+  inset: 0 -.04em;
+  z-index: -1;
+  background: var(--accent);
+  transform: skewX(-12deg);
+}
+
 .brand-watermark {
+  --brand-line: rgb(57 97 68 / .16);
+  --brand-glow: rgb(136 197 87 / .36);
+  background: linear-gradient(180deg, #f5f9ed, #eaf3e8 72%, var(--bg));
   perspective: 900px;
 }
 
+.dark .brand-watermark {
+  --brand-line: var(--line);
+  --brand-glow: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--bg);
+}
+
+.brand-watermark-lines {
+  background-image: repeating-linear-gradient(-45deg, var(--brand-line) 0 1px, transparent 1px 18px);
+  mask-image: linear-gradient(90deg, transparent, black 25%, black 75%, transparent);
+}
+
 .brand-watermark-light {
-  background: radial-gradient(420px circle at var(--brand-x, 50%) var(--brand-y, 50%),
-    color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%);
+  background: radial-gradient(420px circle at var(--brand-x, 50%) var(--brand-y, 50%), var(--brand-glow), transparent 70%);
 }
 
 .brand-watermark-stage {
   transform-style: preserve-3d;
   transform: rotateX(var(--brand-rx, 0deg)) rotateY(var(--brand-ry, 0deg));
   transition: transform .3s ease-out;
+}
+
+.brand-watermark-face {
+  fill: url(#fa-brand-light-face);
+  stroke: #30553d;
+  stroke-width: 2.2px;
+  paint-order: stroke fill;
+}
+
+.brand-watermark-edge {
+  fill: color-mix(in srgb, #8caf71, #294b3b calc(var(--brand-layer) * 15%));
+}
+
+.brand-watermark-back {
+  fill: #294b3b;
+}
+
+.dark .brand-watermark-stage text {
+  fill: var(--accent-text);
+  stroke: none;
+}
+
+.dark .brand-watermark-face, .dark .brand-watermark-edge {
+  filter: url(#fa-brand-outline);
+}
+
+.dark .brand-watermark-face { opacity: .9; }
+.dark .brand-watermark-edge { opacity: var(--brand-outline-opacity); }
+.dark .brand-watermark-back { opacity: .06; }
+
+.login-stadium-shade {
+  background:
+    linear-gradient(90deg, transparent 53%, color-mix(in srgb, var(--color-background) 24%, transparent) 82%, var(--color-background)),
+    linear-gradient(0deg, rgb(7 19 33 / .9), rgb(7 19 33 / .35) 24%, transparent 57%);
+}
+
+.dark .login-stadium-shade {
+  background: linear-gradient(0deg, #060a13, rgb(6 10 19 / .35), transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
