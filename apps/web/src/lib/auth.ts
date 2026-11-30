@@ -2,13 +2,13 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { getServerSession, type NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
-import { prisma } from "@app/database";
-import bcrypt from "bcryptjs";
+import prisma from "@app/database/src/client";
+import { normalizeEmail } from '@/lib/account/identity';
+import { argonWritesEnabled, emailVerificationRequired } from '@/lib/account/config';
+import { hashPassword, isBcrypt, verifyPassword } from '@/lib/account/password';
+import { safeCallbackPath } from '@/lib/login-link';
 import { env } from "@/lib/env";
 import { reserveLoginAttempt, resetLoginAttempts } from "@/lib/login-rate-limit";
-
-// Run bcrypt even when there is no password hash for the submitted email.
-const DUMMY_PASSWORD_HASH = "$2a$12$laHubqfXPTnNjGEGecyZseOwMS5lVMJi.s4CdZeF.Zsr29nAoQ2jW";
 
 const IDLE_SECONDS = 8 * 60 * 60;
 const ABSOLUTE_SECONDS = 7 * 24 * 60 * 60;
@@ -27,9 +27,10 @@ export const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" }
       },
       async authorize(credentials, request) {
-        const email = typeof credentials?.email === "string" ? credentials.email.trim() : "";
+        const originalEmail = typeof credentials?.email === "string" ? credentials.email : "";
+        const email = normalizeEmail(originalEmail);
         const password = credentials?.password;
-        if (!email || email.length > 254 || typeof password !== "string" || !password || Buffer.byteLength(password) > 72) {
+        if (!email || email.length > 254 || typeof password !== "string" || !password || password.length > 256) {
           return null;
         }
 
@@ -37,16 +38,23 @@ export const authOptions: NextAuthOptions = {
           const attempt = await reserveLoginAttempt(email, request.headers);
           if (!attempt) return null;
 
-          const user = await prisma.user.findUnique({
-            where: { email },
-            select: { id: true, email: true, username: true, password: true },
-          });
+          const select = { id: true, email: true, username: true, password: true, emailVerified: true,
+            normalizedEmail: true, credentialVersion: true } as const;
+          const user = await prisma.user.findUnique({ where: { normalizedEmail: email }, select })
+            ?? await prisma.user.findUnique({ where: { email: originalEmail.trim() }, select });
 
-          const isMatch = await bcrypt.compare(password, user?.password || DUMMY_PASSWORD_HASH);
-          if (!user?.password || !isMatch) return null;
+          if (!await verifyPassword(password, user?.password) || !user?.password ||
+              (emailVerificationRequired() && (!user.emailVerified || !user.normalizedEmail))) return null;
 
+          if (argonWritesEnabled() && isBcrypt(user.password) && user.normalizedEmail) {
+            const upgraded = await hashPassword(password);
+            await prisma.user.updateMany({
+              where: { id: user.id, credentialVersion: user.credentialVersion, password: user.password },
+              data: { password: upgraded },
+            });
+          }
           await resetLoginAttempts(attempt);
-          return { id: user.id, email: user.email, name: user.username };
+          return { id: user.id, email: user.email, name: user.username, credentialVersion: user.credentialVersion };
         } catch (error) {
           console.error("Credentials sign-in failed", error instanceof Error ? error.name : "UnknownError");
           return null;
@@ -60,15 +68,28 @@ export const authOptions: NextAuthOptions = {
     maxAge: IDLE_SECONDS,
   },
   callbacks: {
+    async redirect({ url, baseUrl }) {
+      const origin = new URL(baseUrl).origin;
+      const relative = url.startsWith(origin + '/') ? url.slice(origin.length) : url;
+      return origin + safeCallbackPath(relative);
+    },
     async jwt({ token, user }) {
       if (user) {
         const sid = randomUUID();
         const now = new Date();
         const expires = new Date(now.getTime() + ABSOLUTE_SECONDS * 1000);
-        await prisma.$transaction([
-          prisma.session.deleteMany({ where: { userId: user.id, expires: { lte: now } } }),
-          prisma.session.create({ data: { sessionToken: sessionKey(sid), userId: user.id, expires } }),
-        ]);
+        await prisma.$transaction(async (tx) => {
+          const [identity] = await tx.$queryRaw<{ credentialVersion: number; emailVerified: Date | null; normalizedEmail: string | null }[]>`
+            SELECT "credentialVersion", "emailVerified", "normalizedEmail" FROM public.users
+            WHERE id = ${user.id} FOR UPDATE
+          `;
+          if (identity?.credentialVersion !== user.credentialVersion || !identity ||
+              (emailVerificationRequired() && (!identity.emailVerified || !identity.normalizedEmail))) {
+            throw new Error("Credentials changed");
+          }
+          await tx.session.deleteMany({ where: { userId: user.id, expires: { lte: now } } });
+          await tx.session.create({ data: { sessionToken: sessionKey(sid), userId: user.id, expires } });
+        });
         return { sub: user.id, sid };
       }
 
@@ -76,11 +97,13 @@ export const authOptions: NextAuthOptions = {
       const active = await prisma.session.findUnique({
         where: { sessionToken: sessionKey(token.sid) },
         select: {
-          expires: true,
-          user: { select: { id: true, email: true, username: true, avatar: true, role: true } },
+          id: true, expires: true,
+          user: { select: { id: true, email: true, username: true, avatar: true, role: true,
+            emailVerified: true, normalizedEmail: true } },
         },
       });
-      if (!active || active.user.id !== token.sub || active.expires.getTime() <= Date.now()) {
+      if (!active || active.user.id !== token.sub || active.expires.getTime() <= Date.now() ||
+          (emailVerificationRequired() && (!active.user.emailVerified || !active.user.normalizedEmail))) {
         throw new Error("Invalid session");
       }
 
@@ -92,11 +115,13 @@ export const authOptions: NextAuthOptions = {
         picture: active.user.avatar,
         role: active.user.role,
         absoluteExpires: active.expires.getTime(),
+        sessionId: active.id,
       };
     },
     async session({ session, token }) {
       return {
         expires: new Date(Math.min(Date.parse(session.expires), token.absoluteExpires!)).toISOString(),
+        sessionId: token.sessionId!,
         user: { id: token.sub!, email: token.email, name: token.name, image: token.picture, role: token.role! },
       };
     },
@@ -116,8 +141,12 @@ export const authOptions: NextAuthOptions = {
   }
 };
 
+export function getCurrentSession() {
+  return getServerSession(authOptions);
+}
+
 export async function getCurrentUser() {
-  const session = await getServerSession(authOptions);
+  const session = await getCurrentSession();
   return session?.user ?? null;
 }
 

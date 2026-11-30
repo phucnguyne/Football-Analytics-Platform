@@ -3,7 +3,11 @@ import type { DefaultSession } from 'next-auth'
 type AccountRole = 'USER' | 'ADMIN'
 
 declare module 'next-auth' {
+  interface User {
+    credentialVersion: number
+  }
   interface Session {
+    sessionId: string
     user: {
       id: string
       role: AccountRole
@@ -14,6 +18,7 @@ declare module 'next-auth' {
 declare module 'next-auth/jwt' {
   interface JWT {
     sid?: string
+    sessionId?: string
     role?: AccountRole
     absoluteExpires?: number
   }

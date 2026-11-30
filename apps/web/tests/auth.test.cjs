@@ -12,20 +12,24 @@ jest.mock('@/lib/login-rate-limit', () => ({
   resetLoginAttempts: jest.fn(),
 }))
 jest.mock('bcryptjs', () => ({ compare: jest.fn() }))
-jest.mock('@app/database', () => ({
-  prisma: {
-    user: { findUnique: jest.fn() },
+jest.mock('@app/database/src/client', () => ({
+  __esModule: true,
+  default: {
+    user: { findUnique: jest.fn(), updateMany: jest.fn() },
+    $queryRaw: jest.fn(),
     session: { findUnique: jest.fn(), deleteMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn(),
   },
-}), { virtual: true })
+}))
 
 const bcrypt = require('bcryptjs')
-const { prisma } = require('@app/database')
+const prisma = require('@app/database/src/client').default
 const { authOptions } = require('@/lib/auth')
 const { reserveLoginAttempt, resetLoginAttempts } = require('@/lib/login-rate-limit')
 
 const authorize = authOptions.providers[0].authorize
+beforeEach(() => prisma.$transaction.mockImplementation((handler) => handler(prisma)))
+
 const credentials = { email: 'player@example.com', password: 'test password' }
 
 test('unknown email and incorrect password both fail without skipping bcrypt', async () => {
@@ -49,7 +53,8 @@ test('locked credentials fail before account lookup or bcrypt', async () => {
 test('HTTPS sign-in persists a hashed session ID and revokes it on sign-out', async () => {
   expect(authOptions.useSecureCookies).toBe(true)
   expect(authOptions.session.maxAge).toBe(8 * 60 * 60)
-  const token = await authOptions.callbacks.jwt({ token: {}, user: { id: 'id-1' } })
+  prisma.$queryRaw.mockResolvedValue([{ credentialVersion: 0 }])
+  const token = await authOptions.callbacks.jwt({ token: {}, user: { id: 'id-1', credentialVersion: 0 } })
   const record = prisma.session.create.mock.calls[0][0].data
   expect(record.sessionToken).toMatch(/^[a-f0-9]{64}$/)
   expect(record.sessionToken).not.toBe(token.sid)
@@ -69,4 +74,17 @@ test('revoked, expired and legacy tokens cannot produce a valid session', async 
   for (let i = 0; i < 2; i++) {
     await expect(authOptions.callbacks.jwt({ token: { sub: 'id-1', sid: 'session-id' } })).rejects.toThrow()
   }
+})
+
+
+test('a reset between password check and session issuance prevents session creation', async () => {
+  prisma.$queryRaw.mockResolvedValue([{ credentialVersion: 1 }])
+  await expect(authOptions.callbacks.jwt({ token: {}, user: { id: 'id-1', credentialVersion: 0 } }))
+    .rejects.toThrow('Credentials changed')
+  expect(prisma.session.create).not.toHaveBeenCalled()
+})
+
+test.each(['//other.example/matches/1', '/%5cother.example', 'https://other.example', '/api/auth/session',
+  '/matches/42?token=leaked'])('blocks unsafe redirect %s', async (url) => {
+  expect(await authOptions.callbacks.redirect({ url, baseUrl: 'https://app.example' })).toBe('https://app.example/')
 })

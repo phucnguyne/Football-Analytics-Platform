@@ -1,4 +1,4 @@
-const cacheName = 'fa-pro-offline-v5'
+const cacheName = 'fa-pro-offline-v6'
 const offlinePage = '/offline.html'
 const offlineAssets = new Set([offlinePage, '/standalone.css', '/scroll-motion.js'])
 const publicPage = /^\/(?:matches(?:\/(?:\d+|upcoming))?|teams(?:\/\d+(?:\/scouting)?)?|players(?:\/(?:\d+|compare))?|standings)?\/?$/
@@ -19,7 +19,12 @@ self.addEventListener('activate', (event) => {
 
 function canCache(response, navigation) {
   const cacheControl = response.headers.get('Cache-Control') ?? ''
-  return response.ok && !response.redirected && (navigation || !/private|no-store/i.test(cacheControl))
+  const vary = response.headers.get('Vary') ?? ''
+  const directive = (name) => new RegExp(`(?:^|,)\\s*${name}(?:\\s*[=,]|$)`, 'i').test(cacheControl)
+  return response.ok && !response.redirected
+    && !directive('private') && !directive('no-store')
+    && !/(?:^|,)\s*(?:cookie|authorization|\*)(?:\s*,|\s*$)/i.test(vary)
+    && (!navigation || directive('public'))
 }
 
 async function networkFirst(request, navigation) {
@@ -34,6 +39,8 @@ async function networkFirst(request, navigation) {
       } catch {
         // A full cache must not prevent online navigation.
       }
+    } else {
+      try { await cache.delete(request) } catch { /* Continue serving the network response. */ }
     }
     return response
   } catch {
@@ -47,11 +54,19 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== self.location.origin) return
 
+  const hasSecret = [...url.searchParams.keys()].some((key) => /^(?:token|code|callbackUrl)$/i.test(key))
+  if (hasSecret) {
+    if (request.mode === 'navigate') {
+      event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => caches.match(offlinePage)))
+    }
+    return
+  }
+
   if (request.mode === 'navigate') {
     // Only public HTML goes into shared browser storage.
     event.respondWith(publicPage.test(url.pathname)
       ? networkFirst(request, true)
-      : fetch(request).catch(() => caches.match(offlinePage)))
+      : fetch(request, { cache: 'no-store' }).catch(() => caches.match(offlinePage)))
   } else if (offlineAssets.has(url.pathname)) {
     event.respondWith(networkFirst(request, false))
   } else if (url.pathname.startsWith('/_next/static/')) {
@@ -77,10 +92,14 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   if (!event.data) return
   event.waitUntil((async () => {
-    const { title, body, matchId, tag } = event.data.json()
-    if (!Number.isInteger(matchId) || matchId <= 0) return
+    const { title, body, matchId, tag, subscriptionId } = event.data.json()
+    if (!Number.isInteger(matchId) || matchId <= 0 || typeof subscriptionId !== 'string') return
+    const current = await fetch('/api/push/subscription', {
+      headers: { 'x-push-subscription': subscriptionId }, credentials: 'same-origin', cache: 'no-store',
+    }).catch(() => null)
+    if (current?.status !== 204) return
     await self.registration.showNotification(title, {
-      body, tag, icon: '/pwa-192.png', data: { path: `/matches/${matchId}` },
+      body, tag, icon: '/pwa-192.png', data: { path: `/matches/${matchId}`, subscriptionId },
     })
   })())
 })
@@ -91,9 +110,24 @@ self.addEventListener('notificationclick', (event) => {
   if (!/^\/matches\/\d+$/.test(path)) return
   const url = new URL(path, self.location.origin).href
   event.waitUntil((async () => {
+    const current = await fetch('/api/push/subscription', {
+      headers: { 'x-push-subscription': event.notification.data?.subscriptionId ?? '' },
+      credentials: 'same-origin', cache: 'no-store',
+    }).catch(() => null)
+    if (current?.status !== 204) return
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const existing = windows.find((window) => window.url === url)
     if (existing) return existing.focus()
     return self.clients.openWindow(url)
   })())
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'close-match-notifications') {
+    event.waitUntil(self.registration.getNotifications().then((notifications) => {
+      for (const notification of notifications) {
+        if (/^\/matches\/\d+$/.test(notification.data?.path ?? '')) notification.close()
+      }
+    }))
+  }
 })

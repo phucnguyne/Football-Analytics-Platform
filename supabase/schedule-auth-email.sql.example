@@ -1,0 +1,15 @@
+-- Configure Vault secrets on each environment before applying.
+-- auth_mail_worker_url is the fixed /api/internal/auth-email endpoint.
+select cron.schedule(
+  'dispatch-auth-email-every-minute',
+  '* * * * *',
+  $$
+    select net.http_post(
+      url := (select decrypted_secret from vault.decrypted_secrets where name = 'auth_mail_worker_url'),
+      headers := jsonb_build_object(
+        'x-auth-mail-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'auth_mail_worker_secret')
+      ),
+      timeout_milliseconds := 55000
+    );
+  $$
+);

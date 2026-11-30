@@ -2,10 +2,14 @@ import { randomBytes } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 
 const safeMethods = new Set(['GET', 'HEAD'])
+const privatePage = /^\/(?:dashboard|login|register|forgot-password|verify-email|reset-password|account)(?:\/|$)/
+const tokenPage = /^\/(?:verify-email|reset-password)(?:\/|$)/
+const privateMatchApi = /^\/api\/matches\/[^/]+\/(?:comments|insights)(?:\/|$)/
 const privateApi = /^\/api\/(?:auth|dashboard|favorites|push|internal|platform-stats|predictions)(?:\/|$)/
 
 export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname
+  const hasToken = [...request.nextUrl.searchParams.keys()].some((key) => key.toLowerCase() === 'token')
   if (path === '/api' || path.startsWith('/api/')) {
     const origin = request.headers.get('origin')
     const canonical = new URL(process.env.NEXTAUTH_URL ?? 'http://localhost:3000').origin
@@ -19,7 +23,7 @@ export function proxy(request: NextRequest) {
     }
 
     const response = NextResponse.next()
-    if (privateApi.test(path)) response.headers.set('Cache-Control', 'private, no-store')
+    if (privateApi.test(path) || privateMatchApi.test(path) || hasToken) response.headers.set('Cache-Control', 'private, no-store')
     return response
   }
 
@@ -46,6 +50,12 @@ export function proxy(request: NextRequest) {
   headers.set('Content-Security-Policy', csp)
   const response = NextResponse.next({ request: { headers } })
   response.headers.set('Content-Security-Policy', csp)
+  if (privatePage.test(path) || hasToken) {
+    response.headers.set('Cache-Control', 'private, no-store')
+  }
+  if (tokenPage.test(path) || hasToken) {
+    response.headers.set('Referrer-Policy', 'no-referrer')
+  }
   return response
 }
 

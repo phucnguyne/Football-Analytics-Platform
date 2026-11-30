@@ -10,9 +10,11 @@ export async function deliverMatchPush(prisma: PrismaClient) {
   const now = new Date()
   const fresh = new Date(now.getTime() - 10 * 60_000)
   const expired = new Date(now.getTime() - 7 * 24 * 60 * 60_000)
+  await prisma.pushSubscription.deleteMany({ where: { session: { expires: { lte: now } } } })
   await prisma.pushDelivery.deleteMany({ where: { createdAt: { lt: expired } } })
   const rows = await prisma.pushDelivery.findMany({
-    where: { sentAt: null, availableAt: { lte: now }, createdAt: { gte: fresh } },
+    where: { sentAt: null, availableAt: { lte: now }, createdAt: { gte: fresh },
+      subscription: { session: { expires: { gt: now } } } },
     include: { subscription: true },
     orderBy: { createdAt: 'asc' },
     take: 100,
@@ -43,6 +45,7 @@ export async function deliverMatchPush(prisma: PrismaClient) {
           title,
           body: `${row.homeTeam} ${row.homeScore}–${row.awayScore} ${row.awayTeam}`,
           matchId,
+          subscriptionId,
           tag: eventKey,
         }), { TTL: 300, timeout: 5_000, vapidDetails: { subject, publicKey, privateKey } })
       } catch (error) {
