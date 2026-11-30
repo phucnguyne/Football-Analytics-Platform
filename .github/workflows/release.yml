@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      production:
+        type: boolean
+        description: Promote to production after staging passes
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+  staging:
+    needs: checks
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      target: staging
+    secrets: inherit
+  production-rules:
+    needs: staging
+    if: inputs.production
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify main requires pull requests and the CI check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPOSITORY/rules/branches/main" --jq '
+            any(.[]; .type == "pull_request") and
+            any(.[]; .type == "required_status_checks" and
+              any(.parameters.required_status_checks[]; .context == "Lint, type-check, test, and build"))
+          ' | grep -qx true
+  production:
+    needs: production-rules
+    if: inputs.production
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      target: production
+    secrets: inherit

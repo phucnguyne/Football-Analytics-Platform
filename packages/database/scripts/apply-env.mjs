@@ -47,9 +47,6 @@ function databaseEnv(environment) {
   if (environment === 'development' && !local) {
     throw new Error('Use a local PostgreSQL URL in packages/database/.env.development.')
   }
-  if (environment === 'production' && local) {
-    throw new Error('Use the production PostgreSQL URL in packages/database/.env.production.')
-  }
   return { ...process.env, DATABASE_URL: databaseUrl }
 }
 
@@ -100,29 +97,11 @@ function applyDevelopment(option) {
   if (start) run('pnpm', ['-r', 'dev'], { env })
 }
 
-function applyProduction() {
-  const git = (...args) => run('git', args, { capture: true })
-  if (git('branch', '--show-current') !== 'main') {
-    throw new Error('Switch to main before releasing to production.')
-  }
-  if (git('status', '--porcelain')) {
-    throw new Error('Commit the code and any Prisma migrations before releasing to production.')
-  }
-
-  const env = databaseEnv('production')
-  const commit = git('rev-parse', 'HEAD')
-  const ref = `${commit}:refs/heads/main`
-  run('git', ['push', '--dry-run', 'origin', ref])
-  prisma(env, ['migrate', 'deploy'])
-  console.log('Production migrations applied. Pushing the release commit to trigger Vercel.')
-  run('git', ['push', 'origin', ref])
-}
-
 try {
   const [environment, option, ...extra] = process.argv.slice(2)
   if (!extra.length && environment === 'development') applyDevelopment(option)
-  else if (!option && environment === 'production') applyProduction()
-  else throw new Error('Use pnpm apply:dev [migration_name] or pnpm apply:prod.')
+  else if (environment === 'production') throw new Error('Release through the GitHub Actions Release workflow after merging a checked pull request.')
+  else throw new Error('Use pnpm apply:dev [migration_name].')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1
