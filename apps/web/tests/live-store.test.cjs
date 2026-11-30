@@ -20,6 +20,7 @@ function snapshot(homeGoals) {
   return {
     ok: true,
     json: async () => ({
+      providerCheckedAt: new Date().toISOString(),
       matches: [{
         id: 1,
         status: 'IN_PLAY',

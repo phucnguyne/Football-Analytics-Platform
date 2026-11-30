@@ -17,7 +17,7 @@ export function LiveScoreboard() {
   const connection = refreshFailed ? 'delayed' : (isInitializing || !hasSnapshot)
     ? 'connecting' : isConnected ? 'connected' : 'polling'
   const matches = liveMatchesArray.map(designMatchFromLive)
-    .filter(isDesignMatchLive).sort((left, right) => left.home.name.localeCompare(right.home.name))
+    .filter((match) => isDesignMatchLive(match) || match.status === 'FINISHED').sort((left, right) => left.home.name.localeCompare(right.home.name))
   const Icon = refreshFailed ? WifiOff : Wifi
 
   return (

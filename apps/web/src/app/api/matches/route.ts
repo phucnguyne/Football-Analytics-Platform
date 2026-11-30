@@ -18,7 +18,7 @@ const matchStatusSchema = z.enum(matchStatuses)
 const LIVE_SNAPSHOT_MS = 1000
 const teamFields = { id: true, name: true, shortName: true, crest: true, founded: true, venue: true } as const
 
-async function loadMatches(statuses: (typeof matchStatuses)[number][], includeRecentResults: boolean) {
+async function loadMatches(statuses: (typeof matchStatuses)[number][], includeRecentResults: boolean, liveFeed = false) {
   const matches = await prisma.match.findMany({
     where: includeRecentResults ? {
       OR: [
@@ -36,7 +36,11 @@ async function loadMatches(statuses: (typeof matchStatuses)[number][], includeRe
     },
     orderBy: { utcDate: 'asc' },
   })
-  return { matches: matches.map(toMatchResponse) }
+  const feed = liveFeed ? await prisma.liveFeedState.findUnique({ where: { id: 1 } }) : undefined
+  return {
+    matches: matches.map(toMatchResponse),
+    ...(liveFeed ? { providerCheckedAt: feed?.providerCheckedAt.toISOString() ?? null } : {}),
+  }
 }
 
 let liveSnapshot: { createdAt: number; data: ReturnType<typeof loadMatches>; pending: boolean } | undefined
@@ -45,7 +49,7 @@ function sharedLiveSnapshot() {
   if (liveSnapshot && (liveSnapshot.pending || Date.now() - liveSnapshot.createdAt < LIVE_SNAPSHOT_MS)) {
     return liveSnapshot.data
   }
-  const snapshot = { createdAt: Date.now(), data: loadMatches(['IN_PLAY', 'PAUSED'], true), pending: true }
+  const snapshot = { createdAt: Date.now(), data: loadMatches(['IN_PLAY', 'PAUSED'], true, true), pending: true }
   liveSnapshot = snapshot
   void snapshot.data.then(
     () => { snapshot.pending = false },

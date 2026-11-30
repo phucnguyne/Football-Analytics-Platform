@@ -12,6 +12,7 @@ jest.mock('@app/database/src/client', () => ({
     playerPitchPoint: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     team: { findMany: jest.fn(), findUnique: jest.fn() },
     match: { findMany: jest.fn() },
+    liveFeedState: { findUnique: jest.fn().mockResolvedValue(null) },
     favorite: { findMany: jest.fn() },
   },
 }))
