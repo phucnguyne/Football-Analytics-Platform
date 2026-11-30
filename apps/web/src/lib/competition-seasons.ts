@@ -22,14 +22,9 @@ export function getCompetitionLeagueId(code: string): number | undefined {
 }
 
 export function parseSeasonIdentifier(value: string | null): number | undefined {
-  if (!value) return undefined
+  if (!value || !/^[0-9]+$/.test(value)) return undefined
   const season = Number(value)
-  return Number.isInteger(season) && season > 0 ? season : undefined
-}
-
-export function getSeasonFilter(season: number | undefined) {
-  if (season === undefined) return { isCurrent: true }
-  return season >= 1800 ? { year: season } : { id: season }
+  return Number.isSafeInteger(season) && season > 0 && season <= 2147483647 ? season : undefined
 }
 
 export function getExternalSeasonQuery(seasonYear: number | undefined): string {

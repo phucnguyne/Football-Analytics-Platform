@@ -59,6 +59,9 @@ const STATUS_MAP: Record<string, MatchStatus> = {
 };
 
 type ProviderFixture = {
+  lastUpdated?: string;
+  utcDate?: string;
+  fetchedAt?: string;
   id: number;
   status: string;
   minute?: number | null;
@@ -274,14 +277,17 @@ async function syncLiveMatches() {
       if (!res.ok) throw new Error(`API returned ${res.status}: ${res.statusText}`);
       const data: { matches?: ProviderFixture[] } = await res.json();
       const requested = new Set(batch);
-      apiMatches.push(...(data.matches ?? []).filter((match) => requested.has(match.id)));
+      const fetchedAt = new Date().toISOString();
+      apiMatches.push(...(data.matches ?? []).filter((match) => requested.has(match.id))
+        .map((match) => ({ ...match, fetchedAt })));
     }
     console.log(`Received ${apiMatches.length} of ${ids.length} requested fixtures`);
 
     let processed = 0;
     let detailsFetched = 0;
 
-    for (const m of apiMatches) {
+    const accepted = apiMatches.filter((match) => Number.isFinite(Date.parse(match.lastUpdated ?? "")));
+    for (const m of accepted) {
       // Check if this match exists in our DB
       const existing = await prisma.match.findUnique({
         where: { id: m.id },
@@ -310,12 +316,17 @@ async function syncLiveMatches() {
         existing.status !== status || existing.minute !== (m.minute ?? null);
 
       const update = {
-        match_id: m.id, status, minute: m.minute ?? null, score_id: randomUUID(),
+        match_id: m.id, provider_updated_at: m.lastUpdated, fetched_at: m.fetchedAt,
+        kickoff_at: Number.isFinite(Date.parse(m.utcDate ?? "")) ? m.utcDate : null,
+        status, minute: m.minute ?? null, score_id: randomUUID(),
         home_goals: m.score?.fullTime?.home ?? null, away_goals: m.score?.fullTime?.away ?? null,
         home_half: m.score?.halfTime?.home ?? null, away_half: m.score?.halfTime?.away ?? null,
         winner: mapWinner(m.score?.winner ?? null), duration: m.score?.duration ? mapDuration(m.score.duration) : null,
       };
-      await prisma.$queryRaw`SELECT public.apply_live_match_updates(${JSON.stringify([update])}::jsonb)`;
+      const [applied] = await prisma.$queryRaw<{ result: { changed: number; accepted: number } }[]>`
+        SELECT public.apply_live_match_updates(${JSON.stringify([update])}::jsonb) AS result
+      `;
+      if (!applied.result.accepted) continue;
 
       // Keep Redis and Socket.IO in sync after the DB transaction has committed.
       // Republish active matches so a restarted realtime service can fill its cache.
@@ -355,6 +366,9 @@ async function syncLiveMatches() {
       processed++;
     }
 
+    if (new Set(accepted.map(({ id }) => id)).size === ids.length) {
+      await prisma.$queryRaw`SELECT public.apply_live_match_updates('[]'::jsonb, ${new Date(startTime)}::timestamptz)`;
+    }
     const durationMs = Date.now() - startTime;
 
     // Update sync log

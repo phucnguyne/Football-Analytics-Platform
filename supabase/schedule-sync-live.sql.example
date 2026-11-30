@@ -27,3 +27,20 @@ select cron.schedule(
     );
   $$
 );
+
+-- Recheck postponed fixtures and late results on a wider window.
+select cron.schedule(
+  'reconcile-live-matches',
+  '7,22,37,52 * * * *',
+  $$
+    select net.http_post(
+      url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url')
+        || '/functions/v1/sync-live?reconcile=1',
+      headers := jsonb_build_object(
+        'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'publishable_key'),
+        'x-sync-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'sync_secret')
+      ),
+      timeout_milliseconds := 55000
+    );
+  $$
+);

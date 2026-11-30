@@ -439,20 +439,14 @@ Redis deployment.
 
 The current production domain is
 [football-analytics-platform-iota.vercel.app](https://football-analytics-platform-iota.vercel.app/).
-Vercel is connected to the GitHub `main` branch and deploys a new production
-version when changes are pushed to that branch.
+Merge a pull request after **Lint, type-check, test, and build** passes. Run the
+[Release workflow](.github/workflows/release.yml) from `main`. It checks the commit,
+migrates staging, deploys the Edge Function and web app, and runs the mailbox smoke
+test. Select production when the same workflow should also promote that commit
+after staging passes. Git-triggered Vercel deployments are disabled.
 
-After validating locally, commit the code and any new migration on `main`,
-then run this from the repository root.
-
-```bash
-pnpm apply:prod
-```
-
-The command checks that Git can push the release, applies committed migrations
-using `packages/database/.env.production`, and then pushes the release commit
-to `origin/main`. Vercel builds and publishes the pushed commit. A failed
-migration stops the release before the push.
+See [Release and account rollout](deploy/release.md) for environment variables,
+verification, and rollback.
 
 ### Architecture and required setup
 
@@ -491,11 +485,9 @@ receives them.
 
 ### 2. Supabase schema and live updates
 
-1. Set `DATABASE_URL` in `packages/database/.env.production` to the intended
-   Supabase project's direct or session pooler URL, then run
-   `pnpm apply:prod` to release code and apply its committed migrations. This creates the
-   schema, row policies and public Realtime signal, and removes raw match tables
-   from the publication. Deploy the web app alongside this database change so its
+1. Set the deployment environment's `MIGRATION_DATABASE_URL` to the Supabase
+   direct or session pooler URL and use the Release workflow. The migrations add
+   the schema, row policies and public Realtime signal. Deploy the web app alongside this database change so its
    subscription uses `live_match_updates`. For a new database, import fixtures with
    `pnpm db:sync-current:production` after migration. If the database was created
    using `db:push`, reconcile and baseline its existing schema against the
@@ -614,7 +606,6 @@ The named Docker volume preserves database data when containers stop. Avoid
 ```bash
 pnpm dev                   # apply local schema changes and start all dev apps
 pnpm apply:dev [name]      # apply local schema changes without starting apps
-pnpm apply:prod            # migrate Supabase and release the committed main branch
 pnpm build                 # build all apps
 pnpm lint                  # lint the web workspace
 pnpm check                 # lint, type-check, and run tests
@@ -734,7 +725,7 @@ without a server-side session ID require a fresh sign-in.
 Invalid email and password attempts share the same credentials error. Login
 limits are enforced atomically in PostgreSQL for 15-minute windows (five per
 email, 30 per trusted IP, or a shared fallback if there is no trusted IP).
-Passwords use bcrypt and have a 72-byte UTF-8 limit. Vercel provides the trusted
+New passwords use Argon2id after rollout. Existing bcrypt credentials accept up to 72 UTF-8 bytes and upgrade after a successful sign-in. Vercel provides the trusted
 IP. For self-hosting, enable `AUTH_TRUST_PROXY_IP=true` after configuring ingress
 to overwrite `X-Real-IP` with the actual client IP and blocking direct access to
 the Next.js listener.
@@ -774,8 +765,8 @@ scores are fetched from the network.
 
 To enable goal and final-score push notifications:
 
-1. Apply the Prisma migrations with `pnpm apply:dev` locally or `pnpm apply:prod`
-   for a production release. The score
+1. Apply Prisma migrations with `pnpm apply:dev` locally or the Release workflow
+   for production. The score
    trigger creates queued notifications for browsers subscribed by users who follow
    either club.
 2. Run `pnpm --filter @app/database exec web-push generate-vapid-keys`. Set
@@ -791,7 +782,9 @@ To enable goal and final-score push notifications:
    device that should receive alerts. On iOS, open the app after adding it to the
    Home Screen.
 
-Keep the same VAPID key pair across releases to preserve browser subscriptions.
+Keep the same VAPID key pair across releases. Push is bound to the browser's signed-in
+session. Enable it again after signing in or when moving an existing subscription to a
+new session. Sign-out and password reset revoke subscriptions for the affected sessions.
 Legacy analytics without recorded provenance display an unverified source label.
 New imports may use `PlayerStats.dataSource` and `MatchEvent.analyticsSource` to
 record `REAL` or `GENERATED` when the source is known.
@@ -800,8 +793,8 @@ record `REAL` or `GENERATED` when the source is known.
 
 ## Match comments, AI insights, xG, and club colors
 
-Apply the database migration with `pnpm apply:dev` locally or `pnpm apply:prod`
-for a production release. Match
+Apply the database migration with `pnpm apply:dev` locally or the Release workflow
+for production. Match
 comments are public to read. Signed-in users can post and delete their own
 comments. Administrators can also remove comments. Use **Copy prediction link**
 on the match page or dashboard to share a pick without including your account
@@ -859,17 +852,11 @@ pnpm check
 pnpm build
 ```
 
-`pnpm test` runs Jest unit tests, App Router handler tests with mocked data
-dependencies, and React component tests. The tests do not require a database or
-provider credentials. Use `pnpm test:coverage` to generate a coverage report.
-
-The [GitHub CI workflow](.github/workflows/ci.yml) runs lint, type checks, tests
-and builds on pull requests and pushes to `main` with build-only placeholders.
-Vercel runs `pnpm check` before building the web app. The current
-`pnpm apply:prod` command applies migrations and pushes directly to `main`.
-If you switch to PR-only releases, require the CI check named
-**Lint, type-check, test, and build** in the GitHub ruleset and update the release
-workflow to preserve the migration-before-deploy order.
+`pnpm test` runs Jest unit, route and component tests. The
+[GitHub CI workflow](.github/workflows/ci.yml) also runs the PostgreSQL smoke suite,
+checks the migrated schema and Edge Function, and publishes TypeScript coverage.
+Use `pnpm test:coverage` to generate a report locally. The coverage scope includes
+TypeScript and TSX under the apps' and packages' `src` directories.
 
 Use `GET /api/health` to check that the web process responds, and
 `GET /api/health/ready` to check database connectivity. Readiness returns 503
@@ -880,8 +867,8 @@ failed readiness probes emit JSON events in the deployment logs.
 
 ## ⚠️ Known Limitations
 
-- Live-score refreshes update fixtures already stored in PostgreSQL. They do not
-  discover or import new fixtures automatically.
+- The Live worker updates known matches. The separate fixture and standings job
+  imports new matches for configured competitions.
 - Live-score freshness depends on the scheduled job and the availability and
   rate limits of football-data.org, Supabase Edge Functions, and Realtime.
 - Readiness checks PostgreSQL. Scheduled sync and upstream provider health

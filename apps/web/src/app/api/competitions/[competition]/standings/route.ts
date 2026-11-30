@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCompetitionStandings } from '@/services/standings.service'
-import { parseSeasonIdentifier } from '@/lib/competition-seasons'
 
 const cacheControl = {
   standard: 'public, s-maxage=300, stale-while-revalidate=600',
@@ -12,12 +11,8 @@ export async function GET(
   { params }: { params: Promise<{ competition: string }> }
 ) {
   const { competition } = await params
-  const requestedSeason = parseSeasonIdentifier(
-    req.nextUrl.searchParams.get('seasonId'),
-  )
-
   try {
-    const result = await getCompetitionStandings(competition, requestedSeason)
+    const result = await getCompetitionStandings(competition, req.nextUrl.searchParams)
     return NextResponse.json(result.data, {
       status: result.status,
       headers: result.cache ? { 'Cache-Control': cacheControl[result.cache] } : undefined,

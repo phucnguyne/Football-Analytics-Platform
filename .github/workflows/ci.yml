@@ -4,12 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,9 +18,23 @@ jobs:
     name: Lint, type-check, test, and build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       NEXT_TELEMETRY_DISABLED: '1'
-      # Build placeholders. CI neither connects to production nor needs secrets.
+      # Local service and test values. This workflow runs without production credentials.
       DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/ci?connect_timeout=2'
       NEXTAUTH_SECRET: 'ci-placeholder-not-for-production-000000'
       NEXTAUTH_URL: 'http://localhost:3000'
@@ -36,8 +51,36 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Create Supabase client roles and apply migrations
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;"
+          pnpm db:migrate:deploy
+          pnpm --filter @app/database exec prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
       - run: pnpm db:generate
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --config supabase/functions/deno.json supabase/functions/sync-live/index.ts
       - run: pnpm lint
       - run: pnpm type-check
-      - run: pnpm test --ci --runInBand
+      - name: Unit tests, PostgreSQL smoke tests, and coverage
+        run: pnpm test --ci --runInBand --coverage
+        env:
+          RUN_POSTGRES_SMOKE: '1'
+      - name: Report line coverage
+        if: always()
+        run: |
+          if [ -f coverage/coverage-summary.json ]; then
+            node -e 'const { pct, covered, total } = require("./coverage/coverage-summary.json").total.lines; console.log(`## TypeScript line coverage\n\n${pct}% (${covered}/${total} lines). Milestones: 30%, then above 60%.`)' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
       - run: pnpm build
+      - name: Verify the Argon2id binding in the standalone output
+        run: |
+          cd apps/web/.next/standalone
+          node -e 'const binding = require("./node_modules/.pnpm/node_modules/@node-rs/argon2"); if (typeof binding.hash !== "function") process.exit(1)'

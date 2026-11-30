@@ -154,9 +154,11 @@ async function syncCurrentSeason() {
   const year = startDate.getUTCFullYear()
   if (!Number.isFinite(year) || !(endDate >= startDate)) throw new Error('Invalid provider season dates')
 
+  const standingsFetchStartedAt = new Date()
   const [teams, matches, standings] = await Promise.all([
     fetchApi<{ teams: ProviderTeam[] }>(`${path}/teams?season=${year}`),
-    fetchApi<{ matches: ProviderMatch[] }>(`${path}/matches?season=${year}`),
+    fetchApi<{ matches: ProviderMatch[] }>(`${path}/matches?season=${year}`)
+      .then((result) => ({ ...result, fetchedAt: new Date() })),
     fetchApi<{ standings: { type: string; group?: string | null; table: ProviderStanding[] }[] }>(`${path}/standings?season=${year}`)
       .catch((error: Error) => {
         console.warn(`Standings import skipped (${error.message})`)
@@ -195,12 +197,15 @@ async function syncCurrentSeason() {
     const away = item.awayTeam?.id
     const kickoff = new Date(item.utcDate)
     const status = statusMap[item.status]
-    if (!teamIds.has(home) || !teamIds.has(away) || !Number.isFinite(kickoff.getTime()) || !status) return []
+    if (!Number.isSafeInteger(item.id) || item.id <= 0 || !teamIds.has(home) || !teamIds.has(away) ||
+        !Number.isFinite(kickoff.getTime()) || !status) return []
     const dateUpdated = item.lastUpdated ? new Date(item.lastUpdated) : null
+    if (!dateUpdated || !Number.isFinite(dateUpdated.getTime())) return []
+    if (status === 'FINISHED' && (item.score?.fullTime?.home == null || item.score?.fullTime?.away == null)) return []
     return [{
       id: item.id, home, away, status, kickoff: kickoff.toISOString(),
       matchday: item.matchday ?? null, stage: item.stage ?? null, minute: item.minute ?? null,
-      updated: dateUpdated && Number.isFinite(dateUpdated.getTime()) ? dateUpdated.toISOString() : null,
+      updated: dateUpdated.toISOString(),
       payload: item,
       score_id: randomUUID(), home_goals: item.score?.fullTime?.home ?? null, away_goals: item.score?.fullTime?.away ?? null,
       home_half: item.score?.halfTime?.home ?? null, away_half: item.score?.halfTime?.away ?? null,
@@ -213,10 +218,10 @@ async function syncCurrentSeason() {
     const batch = fixtures.slice(index, index + 75)
     matchCount += await prisma.$transaction(async (tx) => {
       const updated = await tx.$queryRaw<{ id: number }[]>`
-        INSERT INTO "matches" (id, "utcDate", status, matchday, stage, minute, "lastUpdated", "homeTeamId",
+        INSERT INTO "matches" (id, "utcDate", status, matchday, stage, minute, "lastUpdated", "providerUpdatedAt", "providerFetchedAt", "homeTeamId",
           "awayTeamId", "leagueId", "seasonId", "rawData", "updatedAt")
         SELECT item.id, item.kickoff AT TIME ZONE 'UTC', item.status, item.matchday, item.stage, item.minute,
-          item.updated AT TIME ZONE 'UTC', item.home, item.away, ${league.id}, ${season.id}, item.payload, now()
+          now() AT TIME ZONE 'UTC', item.updated, ${matches.fetchedAt}, item.home, item.away, ${league.id}, ${season.id}, item.payload, now()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS item(
           id integer, kickoff timestamptz, status "MatchStatus", matchday integer, stage text, minute integer,
           updated timestamptz, home integer, away integer, payload jsonb
@@ -224,14 +229,30 @@ async function syncCurrentSeason() {
         ORDER BY item.id
         ON CONFLICT (id) DO UPDATE SET
           "utcDate" = EXCLUDED."utcDate", status = EXCLUDED.status, matchday = EXCLUDED.matchday,
-          stage = EXCLUDED.stage, minute = EXCLUDED.minute, "lastUpdated" = EXCLUDED."lastUpdated",
+          stage = EXCLUDED.stage, minute = EXCLUDED.minute,
+          "lastUpdated" = CASE WHEN ROW("matches"."utcDate", "matches".status, "matches".minute)
+            IS DISTINCT FROM ROW(EXCLUDED."utcDate", EXCLUDED.status, EXCLUDED.minute)
+            THEN EXCLUDED."lastUpdated" ELSE "matches"."lastUpdated" END,
+          "providerUpdatedAt" = EXCLUDED."providerUpdatedAt",
+          "providerFetchedAt" = GREATEST("matches"."providerFetchedAt", EXCLUDED."providerFetchedAt"),
           "homeTeamId" = EXCLUDED."homeTeamId", "awayTeamId" = EXCLUDED."awayTeamId",
           "leagueId" = EXCLUDED."leagueId", "seasonId" = EXCLUDED."seasonId", "updatedAt" = EXCLUDED."updatedAt",
           "rawData" = (CASE WHEN jsonb_typeof("matches"."rawData") = 'object' THEN "matches"."rawData" ELSE '{}'::jsonb END) || EXCLUDED."rawData"
-        WHERE "matches"."lastUpdated" IS NULL OR EXCLUDED."lastUpdated" >= "matches"."lastUpdated"
+        WHERE ("matches"."providerUpdatedAt" IS NULL OR EXCLUDED."providerUpdatedAt" > "matches"."providerUpdatedAt")
+          AND ("matches".status <> 'FINISHED' OR EXCLUDED.status NOT IN ('SCHEDULED', 'TIMED', 'IN_PLAY', 'PAUSED')
+            OR EXCLUDED."utcDate" > "matches"."utcDate")
         RETURNING id
       `
       const updatedIds = new Set(updated.map(({ id }) => id))
+      const scoreless = batch.filter((item) => updatedIds.has(item.id) &&
+        ['SCHEDULED', 'TIMED', 'POSTPONED'].includes(item.status) && item.home_goals === null && item.away_goals === null)
+      if (scoreless.length) await tx.matchScore.deleteMany({ where: { matchId: { in: scoreless.map(({ id }) => id) } } })
+      await tx.match.updateMany({
+        where: { id: { in: batch.map(({ id }) => id) }, OR: [
+          { providerFetchedAt: null }, { providerFetchedAt: { lt: matches.fetchedAt } },
+        ] },
+        data: { providerFetchedAt: matches.fetchedAt },
+      })
       const scores = batch.filter((fixture) => updatedIds.has(fixture.id) && fixture.home_goals !== null && fixture.away_goals !== null)
       if (scores.length) await tx.$executeRaw`
         INSERT INTO "match_scores" (id, "matchId", "homeTeamGoals", "awayTeamGoals", "homeTeamGoalsHT", "awayTeamGoalsHT", winner, duration)
@@ -260,13 +281,22 @@ async function syncCurrentSeason() {
     })),
   ) ?? []
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1725306, ${league.id}::integer)`
     if (importingCurrentSeason) {
       await tx.season.updateMany({ where: { leagueId: league.id, id: { not: season.id }, isCurrent: true }, data: { isCurrent: false } })
       await tx.season.update({ where: { id: season.id }, data: { isCurrent: true } })
     }
     if (table.length) {
-      await tx.standing.deleteMany({ where: { seasonId: season.id, type: 'TOTAL' } })
-      await tx.standing.createMany({ data: table })
+      const accepted = await tx.season.updateMany({
+        where: { id: season.id, OR: [{ standingsFetchedAt: null }, { standingsFetchedAt: { lt: standingsFetchStartedAt } }] },
+        data: { standingsFetchedAt: standingsFetchStartedAt },
+      })
+      if (accepted.count) {
+        await tx.standing.deleteMany({ where: { seasonId: season.id, type: 'TOTAL' } })
+        await tx.standing.createMany({ data: table })
+      }
+    } else if (process.argv.includes('--require-standings')) {
+      throw new Error(`No standings received for ${competitionCode} ${year}`)
     }
   }, { maxWait: 10000, timeout: 30000 })
   console.log(`Synced ${competitionCode} season ${year}: ${matchCount} fixtures processed, ${skippedMatches} skipped, ${table.length} standings rows imported, ${squadLinks} new squad memberships.`)

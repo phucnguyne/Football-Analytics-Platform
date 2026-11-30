@@ -1,11 +1,10 @@
+import { resolveCompetitionSeason } from '@/lib/resolve-competition-season'
 import 'server-only'
 import prisma from '@app/database/src/client'
 import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
 import {
-  getCompetitionLeagueId,
   getExternalSeasonQuery,
-  getSeasonFilter,
 } from '@/lib/competition-seasons'
 import { getHistoricalPremierLeagueMatches } from '@/lib/football-data-uk'
 
@@ -114,14 +113,17 @@ function standingsFromMatches(matches: ProviderMatch[]) {
 }
 
 export async function getCompetitionStandings(
-  competition: string,
-  requestedSeason: number | undefined,
+  code: string,
+  params: URLSearchParams,
 ) {
+  const selection = await resolveCompetitionSeason(code, params)
+  if ('error' in selection) return { data: { error: selection.error }, status: selection.status }
+  const { season, year: seasonYear } = selection
+  const competition = selection.competition.code
   if (
-    competition.toUpperCase() === 'PL' &&
-    requestedSeason !== undefined &&
-    requestedSeason >= 1800 &&
-    requestedSeason < new Date().getUTCFullYear()
+    competition === 'PL' && selection.requested &&
+    seasonYear !== undefined &&
+    seasonYear < new Date().getUTCFullYear()
   ) {
     let knownTeams: {
       id: number
@@ -141,7 +143,7 @@ export async function getCompetitionStandings(
     }
 
     const historicalMatches = await getHistoricalPremierLeagueMatches(
-      requestedSeason,
+      seasonYear,
       knownTeams,
     ).catch(() => [])
     const table = standingsFromMatches(historicalMatches)
@@ -155,14 +157,6 @@ export async function getCompetitionStandings(
       }
     }
   }
-
-  const leagueId = getCompetitionLeagueId(competition)
-  const season = await prisma.season.findFirst({
-    where: {
-      ...(leagueId ? { leagueId } : {}),
-      ...getSeasonFilter(requestedSeason),
-    },
-  })
 
   const standings = season ? await prisma.standing.findMany({
     where: { seasonId: season.id, type: 'TOTAL' },
@@ -201,9 +195,6 @@ export async function getCompetitionStandings(
     return stored
   }
 
-  const seasonYear =
-    season?.year ??
-    (requestedSeason && requestedSeason >= 1800 ? requestedSeason : undefined)
   const res = await fetch(
     `${env.FOOTBALL_DATA_API_URL}/competitions/${competition}/standings${getExternalSeasonQuery(seasonYear)}`,
     {

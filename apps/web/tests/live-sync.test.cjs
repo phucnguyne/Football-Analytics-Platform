@@ -44,10 +44,13 @@ function candidates(rows) {
 test('idle live writer does not spend a provider request', async () => {
   candidates([])
   global.fetch = jest.fn()
+  mockRpc.mockResolvedValue({ data: { processed: 0, changed: 0 }, error: null })
   const response = await handler(syncRequest())
   expect(await response.json()).toMatchObject({ ok: true, providerRequests: 0, processed: 0 })
   expect(global.fetch).not.toHaveBeenCalled()
-  expect(mockRpc).not.toHaveBeenCalled()
+  expect(mockRpc).toHaveBeenCalledWith('apply_live_match_updates', {
+    updates: [], provider_poll_at: expect.any(String),
+  })
 })
 
 test('live writer groups relevant IDs across midnight and persists the verified provider result once', async () => {
@@ -59,7 +62,7 @@ test('live writer groups relevant IDs across midnight and persists the verified 
     { id: 4, status: 'FINISHED', utcDate: '2026-11-28T22:00:00Z', lastUpdated: '2026-11-29T00:07:00Z' },
   ])
   global.fetch = jest.fn().mockResolvedValue(Response.json({ matches: [
-    { id: 1, status: 'IN_PLAY', minute: 40, score: { fullTime: { home: 2, away: 1 } } },
+    { id: 1, status: 'IN_PLAY', minute: 40, lastUpdated: '2026-11-29T00:09:59Z', score: { fullTime: { home: 2, away: 1 } } },
     { id: 3, status: 'FINISHED', score: { fullTime: { home: 1, away: 0 } } },
   ] }))
   mockRpc.mockResolvedValue({ data: { processed: 1, changed: 1 }, error: null })
@@ -69,6 +72,8 @@ test('live writer groups relevant IDs across midnight and persists the verified 
   expect(global.fetch).toHaveBeenCalledTimes(1)
   expect(global.fetch.mock.calls[0][0].searchParams.get('ids')).toBe('1,2,4')
   expect(mockRpc).toHaveBeenCalledWith('apply_live_match_updates', {
-    updates: [expect.objectContaining({ match_id: 1, home_goals: 2, away_goals: 1 })],
+    updates: [expect.objectContaining({ match_id: 1, home_goals: 2, away_goals: 1,
+      provider_updated_at: '2026-11-29T00:09:59.000Z', fetched_at: '2026-11-29T00:10:00.000Z' })],
+    provider_poll_at: null,
   })
 })

@@ -1,0 +1,49 @@
+name: Import fixtures and standings
+
+on:
+  schedule:
+    - cron: '12,42 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [staging, production]
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.target }}-sync
+    timeout-minutes: 20
+    concurrency:
+      group: fixtures-${{ matrix.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install and import configured competitions
+        if: vars.FIXTURE_SYNC_COMPETITIONS != ''
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+          FIXTURE_COMPETITIONS: ${{ vars.FIXTURE_SYNC_COMPETITIONS }}
+        run: |
+          test -n "$DATABASE_URL"
+          test -n "$FOOTBALL_DATA_API_KEY"
+          pnpm install --frozen-lockfile
+          pnpm db:generate
+          pnpm --filter @app/config build
+          read -ra competitions <<< "$FIXTURE_COMPETITIONS"
+          result=0
+          for competition in "${competitions[@]}"; do
+            pnpm --filter @app/database run sync-current "--competition=$competition" --require-standings || result=1
+          done
+          exit "$result"

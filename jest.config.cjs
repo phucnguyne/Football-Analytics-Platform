@@ -2,7 +2,8 @@
 process.env.NODE_ENV = 'test'
 
 module.exports = {
-  roots: ['<rootDir>/apps/web/tests'],
+  roots: ['<rootDir>/apps', '<rootDir>/packages'],
+  modulePathIgnorePatterns: ['<rootDir>/(apps|packages)/[^/]+/(?:[.]next|dist|build)/'],
   testEnvironment: 'node',
   testMatch: ['<rootDir>/apps/web/tests/**/*.test.cjs'],
   moduleNameMapper: {
@@ -16,9 +17,17 @@ module.exports = {
         module: 'CommonJS',
         jsx: 'react-jsx',
         esModuleInterop: true,
+        isolatedModules: true,
       },
       diagnostics: false,
     }],
   },
+  collectCoverageFrom: [
+    'apps/*/src/**/*.{ts,tsx}',
+    'packages/*/src/**/*.{ts,tsx}',
+    '!**/*.d.ts',
+    '!**/{.next,build,dist,generated}/**',
+  ],
+  coverageReporters: ['text-summary', 'json-summary', 'lcov'],
   clearMocks: true,
 }

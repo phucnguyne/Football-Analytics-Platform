@@ -2,12 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { toMatchResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
-import {
-  getCompetitionLeagueId,
-  getExternalSeasonQuery,
-  getSeasonFilter,
-  parseSeasonIdentifier,
-} from '@/lib/competition-seasons'
+import { getExternalSeasonQuery } from '@/lib/competition-seasons'
+import { resolveCompetitionSeason } from '@/lib/resolve-competition-season'
 import { getHistoricalPremierLeagueMatches } from '@/lib/football-data-uk'
 
 export async function GET(
@@ -17,14 +13,14 @@ export async function GET(
   const { competition } = await params
 
   try {
-    const requestedSeason = parseSeasonIdentifier(
-      req.nextUrl.searchParams.get('seasonId'),
-    )
+    const selection = await resolveCompetitionSeason(competition, req.nextUrl.searchParams)
+    if ('error' in selection) return NextResponse.json({ error: selection.error }, { status: selection.status })
+    const { season, year: seasonYear } = selection
+    const code = selection.competition.code
     if (
-      competition.toUpperCase() === 'PL' &&
-      requestedSeason !== undefined &&
-      requestedSeason >= 1800 &&
-      requestedSeason < new Date().getUTCFullYear()
+      code === 'PL' && selection.requested &&
+      seasonYear !== undefined &&
+      seasonYear < new Date().getUTCFullYear()
     ) {
       let knownTeams: { id: number; name: string; shortName: string; crest: string | null }[] = []
       try {
@@ -36,7 +32,7 @@ export async function GET(
       }
 
       const historicalMatches = await getHistoricalPremierLeagueMatches(
-        requestedSeason,
+        seasonYear,
         knownTeams,
       )
       if (historicalMatches.length > 0) {
@@ -51,20 +47,9 @@ export async function GET(
       }
     }
 
-    const leagueId = getCompetitionLeagueId(competition)
-    const season = await prisma.season.findFirst({
-      where: {
-        ...(competition.toUpperCase() === 'PL'
-          ? { league: { name: 'Premier League' } }
-          : leagueId ? { leagueId } : {}),
-        ...getSeasonFilter(requestedSeason),
-      },
-      include: { league: true },
-    })
-
     if (season) {
       const matches = await prisma.match.findMany({
-        where: { seasonId: season.id },
+        where: { seasonId: season.id, leagueId: season.leagueId },
         include: {
           homeTeam: true,
           awayTeam: true,
@@ -86,18 +71,15 @@ export async function GET(
       }
     }
 
-    const seasonYear =
-      season?.year ??
-      (requestedSeason && requestedSeason >= 1800 ? requestedSeason : undefined)
     const res = await fetch(
-      `${env.FOOTBALL_DATA_API_URL}/competitions/${competition}/matches${getExternalSeasonQuery(seasonYear)}`,
+      `${env.FOOTBALL_DATA_API_URL}/competitions/${code}/matches${getExternalSeasonQuery(seasonYear)}`,
       {
         redirect: "error",        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
         next: { revalidate: 60 },
       },
     )
     if (!res.ok) {
-      if (competition.toUpperCase() === 'PL' && seasonYear) {
+      if (code === 'PL' && seasonYear) {
         try {
           const knownTeams = await prisma.team.findMany({
             select: { id: true, name: true, shortName: true, crest: true },

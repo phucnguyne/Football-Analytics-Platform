@@ -3,5 +3,6 @@
   "outputDirectory": ".next",
   "installCommand": "pnpm install --frozen-lockfile",
   "framework": "nextjs",
+  "git": { "deploymentEnabled": false },
   "regions": ["syd1"]
 }

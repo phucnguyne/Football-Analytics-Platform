@@ -59,31 +59,33 @@ type Candidate = { id: number; status: string; utcDate: string; lastUpdated: str
 const minuteMs = 60_000;
 const batchSize = 25;
 
-async function upcomingAndLiveIds(now: Date): Promise<number[]> {
-  const nowMs = now.getTime();
+async function upcomingAndLiveIds(now: Date, reconcile: boolean): Promise<number[]> {
+  const nowMs = now.getTime()
+  const hoursBack = reconcile ? 14 * 24 : 48
   const { data, error } = await admin.from("matches")
     .select("id,status,utcDate,lastUpdated")
-    .in("status", ["SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "SUSPENDED", "FINISHED"])
-    .gte("utcDate", new Date(nowMs - 36 * 60 * minuteMs).toISOString())
-    .lte("utcDate", new Date(nowMs + 3 * minuteMs).toISOString());
-  if (error) throw error;
+    .in("status", ["SCHEDULED", "TIMED", "IN_PLAY", "PAUSED", "SUSPENDED", "POSTPONED", "FINISHED"])
+    .gte("utcDate", new Date(nowMs - hoursBack * 60 * minuteMs).toISOString())
+    .lte("utcDate", new Date(nowMs + 3 * minuteMs).toISOString())
+  if (error) throw error
 
-  const catchUp = now.getUTCMinutes() % 15 === 0;
   return ((data ?? []) as Candidate[]).flatMap((match) => {
     if (match.status === "FINISHED") {
-      // Continue checking briefly for an official full-time correction.
-      return match.lastUpdated && Date.parse(match.lastUpdated) >= nowMs - 5 * minuteMs ? [match.id] : [];
+      const recentlyChanged = match.lastUpdated && Date.parse(match.lastUpdated) >= nowMs - 12 * minuteMs
+      return recentlyChanged || (reconcile && Date.parse(match.utcDate) >= nowMs - 48 * 60 * minuteMs)
+        ? [match.id] : []
     }
-    if (match.status === "IN_PLAY" || match.status === "PAUSED") return [match.id];
-    const sinceKickoff = nowMs - Date.parse(match.utcDate);
-    return sinceKickoff <= 4 * 60 * minuteMs || catchUp ? [match.id] : [];
-  });
+    if (match.status === "POSTPONED" && !reconcile) return []
+    return [match.id]
+  })
 }
 
 type ProviderMatch = {
   id: number;
   status: string;
   minute?: number | null;
+  lastUpdated?: string;
+  utcDate?: string;
   score?: {
     fullTime?: { home?: number | null; away?: number | null };
     halfTime?: { home?: number | null; away?: number | null };
@@ -103,8 +105,9 @@ Deno.serve(async (request) => {
   try {
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
-    const ids = await upcomingAndLiveIds(now);
-    const fixtures: ProviderMatch[] = [];
+    const reconcile = new URL(request.url).searchParams.get("reconcile") === "1";
+    const ids = await upcomingAndLiveIds(now, reconcile);
+    const fixtures: { fixture: ProviderMatch; fetchedAt: string }[] = [];
     for (let offset = 0; offset < ids.length; offset += batchSize) {
       const batch = ids.slice(offset, offset + batchSize);
       const url = new URL(`${footballDataApiUrl.replace(/\/$/, "")}/matches`);
@@ -117,13 +120,22 @@ Deno.serve(async (request) => {
       if (!response.ok) throw new Error(`football-data.org returned ${response.status}`);
       const payload: { matches?: ProviderMatch[] } = await response.json();
       const requested = new Set(batch);
-      fixtures.push(...(payload.matches ?? []).filter((match) => requested.has(match.id)));
+      const fetchedAt = new Date().toISOString();
+      if (!Array.isArray(payload.matches)) throw new Error("Missing provider match list");
+      fixtures.push(...payload.matches.filter((match) => requested.has(match.id))
+        .map((fixture) => ({ fixture, fetchedAt })));
     }
-    const updates = fixtures.flatMap((fixture) => {
+    const updates = fixtures.flatMap(({ fixture, fetchedAt }) => {
       const status = statusMap[fixture.status];
       if (!Number.isSafeInteger(fixture.id) || fixture.id <= 0 || !status) return [];
+      const updated = Date.parse(fixture.lastUpdated ?? "");
+      const kickoff = Date.parse(fixture.utcDate ?? "");
+      if (!Number.isFinite(updated)) return [];
       return [{
         match_id: fixture.id,
+        provider_updated_at: new Date(updated).toISOString(),
+        fetched_at: fetchedAt,
+        kickoff_at: Number.isFinite(kickoff) ? new Date(kickoff).toISOString() : null,
         status,
         minute: fixture.minute ?? null,
         score_id: crypto.randomUUID(),
@@ -135,9 +147,12 @@ Deno.serve(async (request) => {
         duration: durationMap[fixture.score?.duration ?? ""] ?? null,
       }];
     });
-    const result = updates.length
-      ? await admin.rpc("apply_live_match_updates", { updates })
-      : { data: { processed: 0, changed: 0 }, error: null };
+    const complete = new Set(updates.map(({ match_id }) => match_id)).size === ids.length;
+    const result = await admin.rpc("apply_live_match_updates", {
+      updates,
+      // Reconciliation has its own schedule. It cannot mask a stalled minute job.
+      provider_poll_at: complete && !reconcile ? now.toISOString() : null,
+    });
     if (result.error) throw result.error;
 
     await dispatchMatchPush();

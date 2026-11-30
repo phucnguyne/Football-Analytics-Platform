@@ -41,13 +41,13 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const REALTIME_REFRESH_DELAY_MS = 1200;
 
-async function fetchLiveMatches(signal: AbortSignal): Promise<Record<number, LiveMatchUpdate>> {
+async function fetchLiveMatches(signal: AbortSignal) {
   const response = await fetch("/api/matches?status=IN_PLAY,PAUSED&recentResults=true", { signal });
   if (!response.ok)
     throw new Error(`Failed to load live matches (${response.status})`);
 
-  const data = await response.json() as { matches?: FootballDataMatch[] };
-  return (data.matches ?? []).reduce(
+  const data = await response.json() as { matches?: FootballDataMatch[]; providerCheckedAt?: string | null };
+  const matches = (data.matches ?? []).reduce(
     (matches: Record<number, LiveMatchUpdate>, match) => {
       matches[match.id] = {
         matchId: match.id,
@@ -71,6 +71,8 @@ async function fetchLiveMatches(signal: AbortSignal): Promise<Record<number, Liv
     },
     {},
   );
+  const time = Date.parse(data.providerCheckedAt ?? '');
+  return { matches, checkedAt: Number.isFinite(time) ? time : null };
 }
 
 export const useLiveStore = create<LiveStoreState>((set, get) => {
@@ -96,7 +98,7 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
     request = controller;
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const nextMatches = await fetchLiveMatches(controller.signal);
+      const { matches: nextMatches, checkedAt } = await fetchLiveMatches(controller.signal);
       if (request !== controller || consumers === 0) return;
 
       const previousMatches = get().liveMatches;
@@ -118,7 +120,8 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
           );
         }
       }
-      set({ liveMatches: nextMatches, hasSnapshot: true, refreshFailed: false, checkedAt: Date.now() });
+      const delayed = checkedAt === null || Date.now() - checkedAt > 150_000;
+      set({ liveMatches: nextMatches, hasSnapshot: true, refreshFailed: delayed, checkedAt });
     } catch {
       if (request === controller) set({ refreshFailed: true });
     } finally {

@@ -2,12 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
-import {
-  getCompetitionLeagueId,
-  getExternalSeasonQuery,
-  getSeasonFilter,
-  parseSeasonIdentifier,
-} from '@/lib/competition-seasons'
+import { getExternalSeasonQuery } from '@/lib/competition-seasons'
+import { resolveCompetitionSeason } from '@/lib/resolve-competition-season'
 
 export async function GET(
   _req: NextRequest,
@@ -16,16 +12,9 @@ export async function GET(
   const { competition } = await params
 
   try {
-    const requestedSeason = parseSeasonIdentifier(
-      _req.nextUrl.searchParams.get('seasonId'),
-    )
-    const leagueId = getCompetitionLeagueId(competition)
-    const season = await prisma.season.findFirst({
-      where: {
-        ...(leagueId ? { leagueId } : {}),
-        ...getSeasonFilter(requestedSeason),
-      },
-    })
+    const selection = await resolveCompetitionSeason(competition, _req.nextUrl.searchParams)
+    if ('error' in selection) return NextResponse.json({ error: selection.error }, { status: selection.status })
+    const { season, year } = selection
 
     if (season) {
       const teamSeasons = await prisma.teamSeason.findMany({
@@ -47,7 +36,7 @@ export async function GET(
 
     try {
       const res = await fetch(
-        `${env.FOOTBALL_DATA_API_URL}/competitions/${competition}/teams${getExternalSeasonQuery(season?.year ?? (requestedSeason && requestedSeason >= 1800 ? requestedSeason : undefined))}`,
+        `${env.FOOTBALL_DATA_API_URL}/competitions/${selection.competition.code}/teams${getExternalSeasonQuery(year)}`,
         {
           redirect: "error",          headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
           next: { revalidate: 300 },

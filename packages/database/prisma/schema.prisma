@@ -137,6 +137,7 @@ model Season {
   startDate DateTime
   endDate   DateTime
   isCurrent Boolean  @default(false)
+  standingsFetchedAt DateTime? @db.Timestamptz(3)
 
   matches   Match[]
   standings Standing[]
@@ -247,6 +248,8 @@ model Match {
   refereeId   Int?
   attendance  Int?
   lastUpdated DateTime?
+  providerUpdatedAt DateTime? @db.Timestamptz(3)
+  providerFetchedAt DateTime? @db.Timestamptz(3)
 
   homeTeamId Int
   homeTeam   Team @relation("homeTeam", fields: [homeTeamId], references: [id])
@@ -666,6 +669,13 @@ model PushDelivery {
 enum DataProvenance {
   REAL
   GENERATED
+}
+
+model LiveFeedState {
+  id                 Int      @id
+  providerCheckedAt  DateTime @db.Timestamptz(3)
+
+  @@map("live_feed_state")
 }
 
 model LiveMatchUpdate {
