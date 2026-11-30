@@ -2,7 +2,7 @@ const { toCsv } = require('@/lib/data-export')
 const { dataSourceFor } = require('@/lib/data-source')
 const { escapeSearchTerm, splitFixtureQuery } = require('@/lib/search')
 const { computeMatchProbabilities, poisson } = require('@/lib/poisson')
-const { parseSeasonIdentifier, getSeasonFilter } = require('@/lib/competition-seasons')
+const { parseSeasonIdentifier } = require('@/lib/competition-seasons')
 const { getMatchdays, getUpcomingFixtures } = require('@/lib/match-schedule')
 const { endpointSchema, subscriptionSchema } = require('@/lib/push-subscription')
 
@@ -34,10 +34,12 @@ test('builds symmetric Poisson outcomes for equal-scoring teams', () => {
   expect(prediction.homeWin + prediction.draw + prediction.awayWin).toBeCloseTo(100, 0)
 })
 
-test('keeps database season IDs distinct from season years', () => {
+test('season identifiers only accept positive decimal integers', () => {
   expect(parseSeasonIdentifier('invalid')).toBeUndefined()
-  expect(getSeasonFilter(parseSeasonIdentifier('17'))).toEqual({ id: 17 })
-  expect(getSeasonFilter(parseSeasonIdentifier('2025'))).toEqual({ year: 2025 })
+  expect(parseSeasonIdentifier('17')).toBe(17)
+  expect(parseSeasonIdentifier('2025')).toBe(2025)
+  expect(parseSeasonIdentifier('2e3')).toBeUndefined()
+  expect(parseSeasonIdentifier('2147483648')).toBeUndefined()
 })
 
 test('orders the newest matchdays first and keeps future fixtures in kickoff order', () => {

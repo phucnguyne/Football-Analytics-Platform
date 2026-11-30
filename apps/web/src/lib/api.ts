@@ -62,7 +62,7 @@ async function fdFetch<T>(path: string): Promise<T> {
 /** Fetch all teams in a competition. competitionCode e.g. 'PL' */
 export async function getTeams(competitionCode: string, seasonId?: string): Promise<Team[]> {
   return cached(`teams:${competitionCode}:${seasonId ?? 'current'}`, async () => {
-    const query = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : ''
+    const query = seasonId ? `?seasonYear=${encodeURIComponent(seasonId)}` : ''
     const data = await fdFetch<{ teams: FootballDataTeam[] }>(`/competitions/${competitionCode}/teams${query}`)
     return (data.teams ?? []).map(normalizeTeam)
   })
@@ -149,7 +149,7 @@ export async function getTeamRecentMatches(teamId: string): Promise<Match[]> {
 /** All matches in a competition (full season schedule) */
 export async function getLeagueMatches(competitionCode: string, seasonId?: string): Promise<Match[]> {
   return cached(`matches:competition:${competitionCode}:${seasonId ?? 'current'}`, async () => {
-    const query = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : ''
+    const query = seasonId ? `?seasonYear=${encodeURIComponent(seasonId)}` : ''
     const data = await fdFetch<{ matches: FootballDataMatch[] }>(`/competitions/${competitionCode}/matches${query}`)
 
     return (data.matches ?? []).map(normalizeMatch)
@@ -185,7 +185,7 @@ export async function getStandings(competition = 'PL', seasonId?: string): Promi
 
 export async function getStandingTables(competition: string, seasonId?: string) {
   return cached(`standings:${competition}:${seasonId ?? 'current'}`, async () => {
-    const query = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : ''
+    const query = seasonId ? `?seasonYear=${encodeURIComponent(seasonId)}` : ''
     const data = await fdFetch<{ standings: FootballDataStanding[] }>(`/competitions/${competition}/standings${query}`)
     const tables = (data.standings ?? []).filter((standing) => standing.table?.length)
     const totals = tables.filter((standing) => standing.type === 'TOTAL')

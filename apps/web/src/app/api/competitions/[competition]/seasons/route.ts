@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { env } from '@/lib/env'
-import { getCompetitionLeagueId } from '@/lib/competition-seasons'
+import { getCompetition } from '@/lib/competition-seasons'
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ competition: string }> },
 ) {
-  const { competition } = await params
-  const leagueId = getCompetitionLeagueId(competition)
-
-  if (!leagueId) return NextResponse.json({ seasons: [] })
+  const { competition: code } = await params
+  const competition = getCompetition(code)
+  if (!competition) return NextResponse.json({ error: 'Unsupported competition' }, { status: 404 })
+  const league = competition.code === 'PL' ? { name: competition.name } : { id: competition.id }
 
   const seasons = await prisma.season.findMany({
-    where: { leagueId },
+    where: { league },
     select: { id: true, year: true, startDate: true, endDate: true, isCurrent: true },
     orderBy: { startDate: 'desc' },
   })
@@ -38,7 +38,7 @@ export async function GET(
 
   try {
     const response = await fetch(
-      `${env.FOOTBALL_DATA_API_URL}/competitions/${competition}`,
+      `${env.FOOTBALL_DATA_API_URL}/competitions/${competition.code}`,
       {
         redirect: "error",        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
         next: { revalidate: 21600 },
