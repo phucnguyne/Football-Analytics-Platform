@@ -13,6 +13,8 @@ datasource db {
 model User {
   id            String    @id @default(cuid())
   email         String    @unique
+  normalizedEmail String? @unique
+  credentialVersion Int @default(0)
   emailVerified DateTime?
   password      String?
   username      String?   @unique
@@ -27,6 +29,7 @@ model User {
   predictions Prediction[]
   pushSubscriptions PushSubscription[]
   matchComments MatchComment[]
+  authTokens AuthToken[]
 
   @@map("users")
 }
@@ -58,6 +61,7 @@ model Session {
   userId       String
   expires      DateTime
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushSubscriptions PushSubscription[]
 
   @@index([userId])
   @@map("sessions")
@@ -75,6 +79,40 @@ model LoginAttempt {
 
   @@index([expiresAt])
   @@map("login_attempts")
+}
+
+enum AuthPurpose {
+  REGISTER
+  LEGACY_VERIFY
+  RESET
+}
+
+model AuthToken {
+  hash         String      @id
+  purpose      AuthPurpose
+  email        String
+  userId       String?
+  user         User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  callbackPath String      @default("/")
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime    @db.Timestamptz(3)
+  consumedAt   DateTime?   @db.Timestamptz(3)
+  emailJob     AuthEmailJob?
+
+  @@index([purpose, email])
+  @@index([expiresAt])
+  @@map("auth_tokens")
+}
+
+model AuthEmailJob {
+  tokenHash   String    @id
+  token       AuthToken @relation(fields: [tokenHash], references: [hash], onDelete: Cascade)
+  payload     String
+  availableAt DateTime  @default(now()) @db.Timestamptz(3)
+  attempts    Int       @default(0)
+
+  @@index([availableAt])
+  @@map("auth_email_jobs")
 }
 
 // ── Competition & Season ──────────────────────────────────────────────────────
@@ -590,6 +628,8 @@ model PushSubscription {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String?
+  session   Session? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   endpoint  String   @unique
   p256dh    String
   auth      String
@@ -598,6 +638,7 @@ model PushSubscription {
   deliveries PushDelivery[]
 
   @@index([userId])
+  @@index([sessionId])
   @@map("push_subscriptions")
 }
 

@@ -58,7 +58,10 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeader title={title} actions={
-        <Button variant="outline" onClick={() => signOut({ callbackUrl: '/dashboard' })}>{common('signOut')}</Button>
+        <Button variant="outline" onClick={() => {
+          navigator.serviceWorker?.controller?.postMessage({ type: 'close-match-notifications' })
+          void signOut({ callbackUrl: '/dashboard' })
+        }}>{common('signOut')}</Button>
       } />
       <Container className="space-y-6 py-7">
         <div className="grid items-start gap-4 lg:grid-cols-2">

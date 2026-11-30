@@ -2,15 +2,16 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import prisma from "@app/database/src/client";
-import { env } from "@/lib/env";
+import { env } from "@/lib/env"
+import { normalizeEmail } from '@/lib/account/identity';
 
 const MAX_ATTEMPTS_PER_EMAIL = 5;
 const MAX_ATTEMPTS_PER_IP = 30;
 const MAX_UNATTRIBUTED_ATTEMPTS = 120;
 
-function bucketKey(scope: "email" | "ip" | "fallback", value: string) {
+function bucketKey(purpose: string, scope: "email" | "ip" | "fallback", value: string) {
   return createHmac("sha256", env.NEXTAUTH_SECRET)
-    .update(`login:${scope}:${value}`)
+    .update(`${purpose}:${scope}:${value}`)
     .digest("hex");
 }
 
@@ -30,18 +31,21 @@ async function reserveAttempt(key: string, limit: number) {
   return attempt;
 }
 
-export async function reserveLoginAttempt(
-  email: string,
+export async function reserveAccountAttempt(
+  purpose: string,
+  email: string | null,
   headers: Record<string, unknown> | undefined,
 ) {
+  const isLogin = purpose === 'login';
   const forwardedIp = process.env.VERCEL === "1"
     ? headers?.["x-vercel-forwarded-for"]
     : process.env.AUTH_TRUST_PROXY_IP === "true" ? headers?.["x-real-ip"] : undefined;
   const ip = typeof forwardedIp === "string" ? forwardedIp.trim() : "";
-  const limit = isIP(ip)
-    ? await reserveAttempt(bucketKey("ip", ip), MAX_ATTEMPTS_PER_IP)
-    : await reserveAttempt(bucketKey("fallback", "unattributed"), MAX_UNATTRIBUTED_ATTEMPTS);
-  if (!limit) return null;
+  const trustedIp = isIP(ip);
+  const sourceKey = trustedIp ? bucketKey(purpose, "ip", ip) : bucketKey(purpose, "fallback", "unattributed");
+  const sourceLimit = trustedIp ? (isLogin ? MAX_ATTEMPTS_PER_IP : 20) : MAX_UNATTRIBUTED_ATTEMPTS;
+  const sourceAttempt = await reserveAttempt(sourceKey, sourceLimit);
+  if (!sourceAttempt) return null;
 
   if (Math.random() < 0.01) {
     await prisma.$executeRaw`
@@ -54,9 +58,16 @@ export async function reserveLoginAttempt(
     `;
   }
 
-  const key = bucketKey("email", email.toLowerCase());
-  const attempt = await reserveAttempt(key, MAX_ATTEMPTS_PER_EMAIL);
+  // Unknown and expired tokens have no email bucket. The request still uses its source limit.
+  if (email === null) return { key: sourceKey, expiresAt: sourceAttempt.expiresAt };
+
+  const key = bucketKey(purpose, "email", normalizeEmail(email));
+  const attempt = await reserveAttempt(key, isLogin ? MAX_ATTEMPTS_PER_EMAIL : 5);
   return attempt ? { key, expiresAt: attempt.expiresAt } : null;
+}
+
+export function reserveLoginAttempt(email: string, headers: Record<string, unknown> | undefined) {
+  return reserveAccountAttempt('login', email, headers);
 }
 
 export async function resetLoginAttempts(attempt: { key: string; expiresAt: Date }) {

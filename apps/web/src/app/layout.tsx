@@ -56,8 +56,8 @@ export default async function RootLayout({
         )}
       >
         <NextIntlClientProvider>
-          <QueryProvider>
-            <Providers>
+          <Providers>
+            <QueryProvider>
               <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-foreground">
                 {t('skip')}
               </a>
@@ -66,8 +66,8 @@ export default async function RootLayout({
                 <main id="main-content" data-scroll-root tabIndex={-1} className="min-w-0 flex-1">{children}</main>
                 <Footer />
               </div>
-            </Providers>
-          </QueryProvider>
+            </QueryProvider>
+          </Providers>
         </NextIntlClientProvider>
         <Toaster />
         <Script src="/scroll-motion.js" strategy="afterInteractive" />

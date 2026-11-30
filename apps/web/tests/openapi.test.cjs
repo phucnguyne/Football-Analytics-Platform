@@ -7,11 +7,11 @@ test('every explicit App Router API operation is present in OpenAPI', () => {
   const files = readdirSync(dir, { recursive: true }).filter((file) => file.endsWith('route.ts'))
   for (const file of files) {
     const contents = readFileSync(resolve(dir, file), 'utf8')
-    const methods = [...contents.matchAll(/export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b|\bas (GET|POST|PUT|PATCH|DELETE)\b/g)]
+    const methods = [...contents.matchAll(/export (?:async )?(?:function|const) (GET|POST|PUT|PATCH|DELETE)\b|\bas (GET|POST|PUT|PATCH|DELETE)\b/g)]
       .map((match) => (match[1] ?? match[2]).toLowerCase())
     const path = '/api/' + file.replace(/\/route.ts$/, '').replace(/\[([^\]]+)\]/g, '{$1}')
     for (const method of methods) {
-      const target = file.startsWith('auth/') ? (method === 'get' ? '/api/auth/session' : '/api/auth/callback/credentials') : path
+      const target = file.startsWith('auth/[...nextauth]/') ? (method === 'get' ? '/api/auth/session' : '/api/auth/callback/credentials') : path
       expect(openapi.paths[target]?.[method]?.operationId).toBeDefined()
     }
   }

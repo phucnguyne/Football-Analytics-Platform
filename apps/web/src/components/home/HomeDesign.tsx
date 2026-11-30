@@ -111,10 +111,7 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
           <div className="min-w-0 max-w-2xl">
             <h1 className="text-[44px] leading-[.92] font-black tracking-[-.03em] uppercase italic max-[360px]:text-[39px] sm:text-7xl md:text-[92px]">
               {t('heroA')}<br />
-              <span className="relative inline-block px-1 text-design-ink">
-                <span className="absolute inset-0 -z-10 -skew-x-12 bg-design-accent" aria-hidden="true" />
-                {t('heroB')}
-              </span>
+              <span className="home-hero-highlight text-design-ink">{t('heroB')}</span>
             </h1>
             <p className="mt-7 max-w-md text-base leading-relaxed text-design-fg/75">{t('heroSub')}</p>
             <div className="mt-8 flex flex-wrap gap-3">
@@ -127,6 +124,7 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
         </Container>
         <Ticker live={live} empty={emptyLive} />
       </section>
+      <BrandWatermark />
 
       <Container className="pt-10">
         <nav aria-label="Explore FA Pro">
@@ -243,7 +241,6 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
           </div>
         </section>
       </Container>
-      <BrandWatermark />
     </div>
   )
 }

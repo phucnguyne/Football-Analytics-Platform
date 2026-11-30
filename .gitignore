@@ -119,3 +119,4 @@ supabase/functions/*
 supabase/migrations/*
 !supabase/migrations/*.sql
 !supabase/schedule-sync-live.sql.example
+!supabase/schedule-auth-email.sql.example

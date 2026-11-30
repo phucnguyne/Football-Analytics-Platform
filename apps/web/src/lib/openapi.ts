@@ -1,4 +1,4 @@
-type Access = 'public' | 'session' | 'admin' | 'push' | 'writer' | 'internal' | 'edgeSync'
+type Access = 'public' | 'session' | 'admin' | 'authMail' | 'push' | 'writer' | 'internal' | 'edgeSync'
 type Schema = Record<string, unknown>
 type Parameter = { name: string; in: 'path' | 'query'; required?: boolean; description?: string; schema: Schema }
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
@@ -19,7 +19,8 @@ const json = (schema: Schema) => ({ 'application/json': { schema } })
 const query = (name: string, schema: Schema, description: string, required = false): Parameter => ({
   name, in: 'query', required, schema, description,
 })
-const season = query('seasonId', id, 'Season ID or four-digit start year')
+const season = query('seasonId', id, 'Local season ID. Legacy four-digit years are accepted when no local ID matches.')
+const seasonYear = query('seasonYear', id, 'Season start year. Supply this or seasonId.')
 const teamId = query('teamId', id, 'Restrict results to a team')
 const status = query('status', text, 'Comma-separated match statuses')
 const search = query('query', text, 'Text to search')
@@ -33,7 +34,7 @@ const origin = {
 
 const auth = {
   session: { sessionCookie: [] }, admin: { sessionCookie: [] }, push: { pushSecret: [] },
-  writer: { scoreWriter: [] }, internal: { internalSecret: [] }, edgeSync: { syncSecret: [] },
+  authMail: { authMailSecret: [] }, writer: { scoreWriter: [] }, internal: { internalSecret: [] }, edgeSync: { syncSecret: [] },
 }
 const errors: Record<number, string> = {
   400: 'Invalid request', 401: 'Authentication required', 403: 'Access denied',
@@ -50,7 +51,7 @@ function add(path: string, method: Method, summary: string, options: {
   form?: boolean
   schema?: Schema
   media?: string
-  success?: 200 | 201 | 204 | 302
+  success?: 200 | 201 | 202 | 204 | 302
   extraResponses?: Record<number, unknown>
   failures?: number[]
   servers?: { url: string; description?: string; variables?: Record<string, { default: string }> }[]
@@ -63,8 +64,7 @@ function add(path: string, method: Method, summary: string, options: {
     schema: name === 'competition' || name === 'asset' || name === 'action' ? text : id,
   }))
   const statusCodes = new Set([...(options.failures ?? []), ...(access === 'public' ? [] : [401]), ...(access === 'admin' ? [403] : [])])
-  const needsOrigin = method !== 'get' && path.startsWith('/api/') && !options.servers &&
-    access !== 'push'
+  const needsOrigin = method !== 'get' && path.startsWith('/api/') && !options.servers && !path.startsWith('/api/internal/')
   const contentType = options.form ? 'application/x-www-form-urlencoded' : 'application/json'
   const success = code === 204 || code === 302 ? { description: code === 204 ? 'No content' : 'Redirect' }
     : { description: 'Success', content: { [options.media ?? 'application/json']: { schema: options.schema ?? generic } } }
@@ -162,7 +162,7 @@ for (const [segment, summary, field, schema] of [
   ['seasons', 'Available seasons', 'seasons', object({ id, year: integer, isCurrent: { type: 'boolean' } })],
 ] as const) {
   add(`/api/competitions/{competition}/${segment}`, 'get', summary, {
-    tag: 'Competitions', params: segment === 'seasons' ? [] : [season],
+    tag: 'Competitions', params: segment === 'seasons' ? [] : [season, seasonYear],
     schema: object({ [field]: list(schema) }), failures: [400, 404, 500],
   })
 }
@@ -217,6 +217,29 @@ for (const [method, summary] of [
     schema: object({ enabled: { type: 'boolean' } }),
   })
 }
+add('/api/push/subscription', 'get', 'Check that a push delivery belongs to the current browser session', {
+  tag: 'Notifications', access: 'session', success: 204, failures: [403],
+})
+add('/api/internal/auth-email', 'post', 'Dispatch and retry queued account emails', {
+  tag: 'Authentication', access: 'authMail', schema: object({ sent: integer, failed: integer }), failures: [503],
+})
+
+const accountEmailBody = object({ email: { type: 'string', format: 'email' }, locale: text,
+  callbackUrl: text, legacy: { type: 'boolean' } }, ['email'])
+const accountTokenBody = object({ token: text, password: { ...text, format: 'password' },
+  legacy: { type: 'boolean' } }, ['token', 'password'])
+for (const [path, summary] of [
+  ['register', 'Request a registration or legacy verification email'],
+  ['forgot-password', 'Request a password recovery email'],
+]) add(`/api/auth/${path}`, 'post', summary, {
+  tag: 'Authentication', body: accountEmailBody, success: 202, failures: [400, 403, 503],
+})
+for (const [path, summary] of [
+  ['verify-email', 'Consume a verification link'],
+  ['reset-password', 'Consume a recovery link and revoke existing sessions'],
+]) add(`/api/auth/${path}`, 'post', summary, {
+  tag: 'Authentication', body: accountTokenBody, failures: [400, 403, 429, 503],
+})
 add('/api/internal/push', 'post', 'Dispatch queued push alerts as the live-sync worker', {
   tag: 'Notifications', access: 'push', schema: object({ sent: integer }),
 })
@@ -275,6 +298,7 @@ export const openapi = {
   components: {
     securitySchemes: {
       sessionCookie: { type: 'apiKey', in: 'cookie', name: '__Secure-next-auth.session-token', description: 'NextAuth session cookie. Local HTTP uses next-auth.session-token.' },
+      authMailSecret: { type: 'apiKey', in: 'header', name: 'x-auth-mail-secret' },
       pushSecret: { type: 'apiKey', in: 'header', name: 'x-push-secret' },
       scoreWriter: { type: 'http', scheme: 'bearer' },
       internalSecret: { type: 'apiKey', in: 'header', name: 'x-internal-secret' },
