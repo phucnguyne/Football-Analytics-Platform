@@ -89,6 +89,7 @@ packages/database/scripts/*
 !packages/database/scripts/import-player-pitch.ts
 !packages/database/scripts/player-import-identity.ts
 !packages/database/scripts/apply-env.mjs
+!packages/database/scripts/migrate-vercel.mjs
 !packages/database/scripts/seed-statsbomb.ts
 
 .npmrc

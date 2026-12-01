@@ -439,14 +439,9 @@ Redis deployment.
 
 The current production domain is
 [football-analytics-platform-iota.vercel.app](https://football-analytics-platform-iota.vercel.app/).
-Merge a pull request after **Lint, type-check, test, and build** passes. A green CI
-run on `main` starts the [Release workflow](.github/workflows/release.yml).
-Release migrates and deploys staging, runs the mailbox smoke test, and then
-promotes the same commit through the production environment. Vercel's Git
-integration leaves deployment to GitHub Actions.
-
-See [Release and account rollout](deploy/release.md) for environment variables,
-verification, and rollback.
+Test changes on `dev`, then merge a checked pull request into `main`. Vercel
+builds `main`, applies the committed Prisma migrations, and publishes the web app.
+See the [production release instructions](deploy/release.md).
 
 ### Architecture and required setup
 
@@ -465,8 +460,7 @@ verification, and rollback.
 ### 1. Vercel environment variables
 
 In Vercel open **Project → Settings → Environment Variables**. Add these for
-**Production** on the target project, then run a release. Direct Vercel previews
-need their own database and auth settings scoped to Preview.
+**Production**, then deploy from `main`. The `dev` branch is used for testing.
 
 | Variable | Value |
 | --- | --- |
@@ -485,9 +479,10 @@ receives them.
 
 ### 2. Supabase schema and live updates
 
-1. Set the deployment environment's `MIGRATION_DATABASE_URL` to the Supabase
-   direct or session pooler URL and use the Release workflow. The migrations add
-   the schema, row policies and public Realtime signal. Deploy the web app alongside this database change so its
+1. Merge to `main` to run the Vercel build and apply the Prisma migrations.
+   The build uses the session pooler for migrations when the app's
+   `DATABASE_URL` is a Supabase transaction-pooler URL. The migrations add
+   the schema, row policies and public Realtime signal. The web app's
    subscription uses `live_match_updates`. For a new database, import fixtures with
    `pnpm db:sync-current:production` after migration. If the database was created
    using `db:push`, reconcile and baseline its existing schema against the
@@ -765,7 +760,7 @@ scores are fetched from the network.
 
 To enable goal and final-score push notifications:
 
-1. Apply Prisma migrations with `pnpm apply:dev` locally or the Release workflow
+1. Apply Prisma migrations with `pnpm apply:dev` locally or deploy from `main`
    for production. The score
    trigger creates queued notifications for browsers subscribed by users who follow
    either club.
@@ -793,7 +788,7 @@ record `REAL` or `GENERATED` when the source is known.
 
 ## Match comments, AI insights, xG, and club colors
 
-Apply the database migration with `pnpm apply:dev` locally or the Release workflow
+Apply the database migration with `pnpm apply:dev` locally or deploy from `main`
 for production. Match
 comments are public to read. Signed-in users can post and delete their own
 comments. Administrators can also remove comments. Use **Copy prediction link**

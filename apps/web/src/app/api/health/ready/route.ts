@@ -37,7 +37,7 @@ export async function GET() {
   }
 
   const headers = new Headers({ 'Cache-Control': 'no-store' })
-  const release = process.env.APP_RELEASE_SHA
+  const release = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.APP_RELEASE_SHA
   if (release && /^[0-9a-f]{40}$/.test(release)) headers.set('x-release-sha', release)
 
   return NextResponse.json(

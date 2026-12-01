@@ -100,7 +100,7 @@ function applyDevelopment(option) {
 try {
   const [environment, option, ...extra] = process.argv.slice(2)
   if (!extra.length && environment === 'development') applyDevelopment(option)
-  else if (environment === 'production') throw new Error('Release through the GitHub Actions Release workflow after merging a checked pull request.')
+  else if (environment === 'production') throw new Error('Merge a checked pull request into main. Vercel applies the committed migrations during deployment.')
   else throw new Error('Use pnpm apply:dev [migration_name].')
 } catch (error) {
   console.error(error.message)
