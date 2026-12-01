@@ -47,7 +47,7 @@ function Ticker({ live, empty }: { live: DesignMatch[]; empty: string }) {
   const items = live.length === 0 ? [] : Array.from({ length: Math.max(4, Math.ceil(12 / live.length / 2) * 2) }, () => live).flat()
 
   return (
-    <div className="design-ticker flex items-stretch overflow-hidden border-y border-design-line bg-design-bg/85 backdrop-blur" aria-label={t('ticker')}>
+    <div className="design-ticker flex shrink-0 items-stretch overflow-hidden border-y border-design-line bg-design-bg/85 backdrop-blur" aria-label={t('ticker')}>
       <Link href="/live" className="design-slant z-10 flex shrink-0 items-center gap-2 bg-design-live px-4 text-xs font-bold tracking-widest text-white uppercase">
         <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" /> {t('live')}
       </Link>
@@ -103,18 +103,18 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
 
   return (
     <div className="design-reference bg-design-bg text-design-fg">
-      <section data-no-reveal className="relative isolate overflow-hidden">
+      <section data-no-reveal className="relative isolate flex min-h-[var(--viewport-content-height)] flex-col overflow-hidden">
         <Image src={stadium} alt="" fill preload unoptimized sizes="100vw" data-motion-parallax
           className="-z-10 h-full w-full object-cover object-[65%_45%] will-change-transform" />
         <div className="absolute inset-0 -z-10 bg-[linear-gradient(100deg,var(--bg)_20%,color-mix(in_srgb,var(--bg)_55%,transparent)_58%,color-mix(in_srgb,var(--bg)_15%,transparent)),linear-gradient(0deg,var(--bg),transparent_45%)]" />
-        <Container className="pt-16 pb-14 lg:pt-28 lg:pb-24">
+        <Container className="flex flex-1 items-center py-[clamp(1.25rem,5svh,4.5rem)]">
           <div className="min-w-0 max-w-2xl">
-            <h1 className="text-[44px] leading-[.92] font-black tracking-[-.03em] uppercase italic max-[360px]:text-[39px] sm:text-7xl md:text-[92px]">
+            <h1 className="text-[clamp(2rem,min(10vw,10svh),5.75rem)] leading-[.92] font-black tracking-[-.03em] uppercase italic">
               {t('heroA')}<br />
               <span className="home-hero-highlight text-design-ink">{t('heroB')}</span>
             </h1>
-            <p className="mt-7 max-w-md text-base leading-relaxed text-design-fg/75">{t('heroSub')}</p>
-            <div className="mt-8 flex flex-wrap gap-3">
+            <p className="mt-[clamp(1rem,3svh,1.75rem)] max-w-md text-base leading-relaxed text-design-fg/75">{t('heroSub')}</p>
+            <div className="mt-[clamp(1.25rem,3.45svh,2rem)] flex flex-wrap gap-3">
               <Link href="/matches" className={designButton('primary', 'lg')}>{t('browseMatches')} <DesignArrow /></Link>
               <Link href="/live" className={cn(designButton('outline', 'lg'), 'bg-design-bg/50 backdrop-blur')}>
                 <span className="size-2 rounded-full bg-design-live motion-safe:animate-pulse" aria-hidden="true" /> {t('liveScores')}

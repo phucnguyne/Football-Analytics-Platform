@@ -1,12 +1,5 @@
-import { Suspense } from 'react'
-import { AccountForm } from '@/components/account/AccountForm'
-import { PageSkeleton } from '@/components/ui/Skeleton'
-import { accountLinksEnabled } from '@/lib/account/config'
+import { AuthEntryPage } from '@/components/account/AuthEntryPage'
 
 export default function Page() {
-  return (
-    <Suspense fallback={<PageSkeleton variant="login" />}>
-      <AccountForm mode="register" enabled={accountLinksEnabled('REGISTER')} legacyEnabled={accountLinksEnabled('LEGACY_VERIFY')} />
-    </Suspense>
-  )
+  return <AuthEntryPage />
 }

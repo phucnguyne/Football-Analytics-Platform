@@ -1,19 +1,17 @@
 'use client'
 
 import { useLocale, useTranslations } from 'next-intl'
-import { PageSkeleton } from '@/components/ui/Skeleton'
-import { AuthFrame } from '@/components/account/AuthFrame'
 import { accountLoginErrors, safeCallbackPath } from '@/lib/login-link'
 
 import { useState } from 'react'
+import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { signIn } from 'next-auth/react'
 import { useSearchParams } from 'next/navigation'
-import { Suspense } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { AuthModeSwitch } from './AuthModeSwitch'
 
 type AuthFeatures = { registration: boolean; recovery: boolean }
@@ -25,7 +23,7 @@ function loginNotice(error?: string | null): LoginNotice | null {
   return error === 'CredentialsSignin' ? 'invalid' : null
 }
 
-function LoginForm({ registration, recovery }: AuthFeatures) {
+export function LoginForm({ registration, recovery }: AuthFeatures) {
   const t = useTranslations('Login')
   const account = useTranslations('AccountAuth')
   const locale = useLocale()
@@ -34,6 +32,7 @@ function LoginForm({ registration, recovery }: AuthFeatures) {
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [notice, setNotice] = useState(() => loginNotice(searchParams.get('error')))
 
@@ -68,71 +67,73 @@ function LoginForm({ registration, recovery }: AuthFeatures) {
   }
 
   return (
-    <AuthFrame>
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <h1 className={registration ? 'sr-only' : 'broadcast-title'}>{t('title')}</h1>
-            {registration && <AuthModeSwitch current="login" callbackUrl={callbackUrl} />}
-          </CardHeader>
+    <Card className="auth-card">
+      <CardHeader className="auth-card-header space-y-0">
+        <p className="auth-kicker text-primary">{t('access')}</p>
+        <h1 className="broadcast-title auth-card-title">{t('title')}</h1>
+        <CardDescription>{t('credentials')}</CardDescription>
+      </CardHeader>
+      {registration && <AuthModeSwitch current="login" callbackUrl={callbackUrl} />}
 
-          <form onSubmit={handleSubmit}>
-            <CardContent className="space-y-4">
-              {searchParams.get('reset') === '1' && <p role="status" className="text-sm">{account('resetSuccess')}</p>}
-              {notice && (
-                <p role={notice === 'invalid' ? 'alert' : 'status'} className={`rounded-md border px-4 py-3 text-sm ${
-                  notice === 'invalid' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-border bg-muted text-foreground'}`}>
-                  {t(notice)}
-                </p>
-              )}
+      <form onSubmit={handleSubmit}>
+        <CardContent className="auth-card-content">
+          {searchParams.get('reset') === '1' && <p role="status" className="text-sm">{account('resetSuccess')}</p>}
+          {notice && (
+            <p role={notice === 'invalid' ? 'alert' : 'status'} className={`rounded-md border px-4 py-3 text-sm ${
+              notice === 'invalid' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-border bg-muted text-foreground'}`}>
+              {t(notice)}
+            </p>
+          )}
 
-              <div className="space-y-2">
-                <Label htmlFor="email">{t('email')}</Label>
-                <Input
-                  id="email"
-                  name="username"
-                  type="email"
-                  placeholder="you@example.com"
-                  autoComplete="username"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={isLoading}
-                />
-              </div>
+          <div className="auth-field">
+            <Label htmlFor="email">{t('email')}</Label>
+            <Input
+              id="email"
+              name="username"
+              type="email"
+              placeholder="you@example.com"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              disabled={isLoading}
+            />
+          </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="password">{t('password')}</Label>
-                <Input
-                  id="password"
-                  name="password"
-                  type="password"
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={isLoading}
-                />
-              </div>
-            </CardContent>
+          <div className="auth-field">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="password">{t('password')}</Label>
+              {recovery && <Link href="/forgot-password" className="text-xs font-semibold text-primary hover:underline">{account('forgot')}</Link>}
+            </div>
+            <div className="relative">
+              <Input
+                id="password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                autoComplete="current-password"
+                className="pr-12"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={isLoading}
+              />
+              <button type="button" onClick={() => setShowPassword(!showPassword)}
+                aria-label={t(showPassword ? 'hidePassword' : 'showPassword')}
+                className="absolute inset-y-0 right-0 grid w-12 place-items-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring">
+                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
 
-            <CardFooter className="flex flex-col gap-3">
-              <Button type="submit" className="w-full" disabled={isLoading}>
-                {isLoading ? t('busy') : t('title')}
-              </Button>
-              {recovery && <Link href="/forgot-password" className="text-sm text-primary hover:underline">{account('forgot')}</Link>}
-            </CardFooter>
-          </form>
-        </Card>
-    </AuthFrame>
-  )
-}
-
-export function LoginFormPage(features: AuthFeatures) {
-  return (
-    <Suspense fallback={<PageSkeleton variant="login" />}>
-      <LoginForm {...features} />
-    </Suspense>
+          <Button type="submit" className="auth-submit design-slant" disabled={isLoading}>
+            {isLoading ? t('busy') : t('title')}
+            <ArrowRight size={17} aria-hidden="true" />
+          </Button>
+          <p className="auth-privacy">{t('privacy')}</p>
+        </CardContent>
+      </form>
+    </Card>
   )
 }
 

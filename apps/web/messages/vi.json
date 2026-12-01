@@ -229,12 +229,24 @@
     "rateLimited": "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.",
     "unavailable": "Tính năng hiện chưa khả dụng. Vui lòng thử lại sau."
   },
+  "AuthHero": {
+    "eyebrow": "Phân tích bóng đá trực tiếp",
+    "headline": "Đọc vị trận đấu",
+    "highlight": "Trước giờ bóng lăn.",
+    "description": "Hiểu rõ từng trận qua diễn biến trực tiếp, dữ liệu cầu thủ và sơ đồ chiến thuật.",
+    "liveSignals": "Diễn biến trực tiếp",
+    "analysis": "Phân tích cầu thủ và đội bóng",
+    "workspace": "Không gian phân tích bảo mật"
+  },
   "Login": {
     "access": "Đăng nhập để sử dụng nền tảng",
     "title": "Đăng nhập",
     "credentials": "Nhập thông tin đăng nhập để tiếp tục.",
+    "privacy": "Thông tin tài khoản của bạn được bảo mật.",
     "email": "Email",
     "password": "Mật khẩu",
+    "showPassword": "Hiện mật khẩu",
+    "hidePassword": "Ẩn mật khẩu",
     "invalid": "Email hoặc mật khẩu không hợp lệ.",
     "checkVerificationEmail": "Mở liên kết xác minh trong hộp thư rồi đăng nhập lại.",
     "verificationSupport": "Dùng mục Liên hệ hỗ trợ ở cuối trang để xác minh tài khoản này.",
