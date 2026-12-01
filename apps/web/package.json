@@ -5,7 +5,7 @@
   "scripts": {
     "predev": "pnpm --filter @app/config build",
     "dev": "node dev.mjs",
-    "prebuild": "pnpm --filter @app/config build",
+    "prebuild": "pnpm --filter @app/config build && node tools/prepare-argon2.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint ."

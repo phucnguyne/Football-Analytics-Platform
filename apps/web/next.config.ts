@@ -13,8 +13,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/**": [
       "../../node_modules/.pnpm/@prisma+client@*/node_modules/.prisma/client/libquery_engine-*",
-      // The Argon2 loader selects its optional native package at runtime.
-      "../../node_modules/.pnpm/@node-rs+argon2@*/node_modules/@node-rs/argon2-*/{package.json,*.node}",
+      // prebuild puts the native binary beside the loader in the physical package.
+      "../../node_modules/.pnpm/@node-rs+argon2@*/node_modules/@node-rs/argon2/*.node",
     ],
     "/api/docs/*": [
       "./node_modules/swagger-ui-dist/package.json",
