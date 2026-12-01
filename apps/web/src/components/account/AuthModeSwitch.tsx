@@ -1,3 +1,5 @@
+'use client'
+
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { loginLink, safeCallbackPath } from '@/lib/login-link'
@@ -14,11 +16,19 @@ export function AuthModeSwitch({ current, callbackUrl }: {
   ] as const
 
   return (
-    <nav aria-label={t('switchMode')} className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/70 p-1">
-      {modes.map(({ name, label, href }) => (
-        <Link key={name} href={href} aria-current={current === name ? 'page' : undefined}
-          className={cn('rounded-md px-3 py-2 text-center text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            current === name ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:bg-card/65 hover:text-foreground')}>
+    <nav aria-label={t('switchMode')} className="grid grid-cols-2 divide-x divide-border border-y border-border">
+      {modes.map(({ name, label, href }, index) => (
+        <Link key={name} href={href} prefetch={false} aria-current={current === name ? 'page' : undefined}
+          onNavigate={(event) => {
+            event.preventDefault()
+            // Both entry URLs share the same client form switch.
+            if (current !== name) window.history.pushState(null, '', href)
+          }}
+          className={cn('auth-mode-link relative flex items-center justify-center gap-2 px-2 text-center text-xs font-bold tracking-wider uppercase transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring',
+            current === name
+              ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-action'
+              : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground')}>
+          <span aria-hidden="true" className={cn('font-mono', current === name && 'text-primary')}>/0{index + 1}</span>
           {label}
         </Link>
       ))}

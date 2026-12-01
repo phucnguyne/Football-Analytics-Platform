@@ -229,12 +229,24 @@
     "rateLimited": "Too many attempts. Try again later.",
     "unavailable": "This action is currently unavailable. Try again later."
   },
+  "AuthHero": {
+    "eyebrow": "Match intelligence, live",
+    "headline": "Read every match",
+    "highlight": "Before kickoff.",
+    "description": "Turn live signals, player data, and tactical patterns into a clearer view of every game.",
+    "liveSignals": "Live match signals",
+    "analysis": "Player and team intelligence",
+    "workspace": "Secure analyst workspace"
+  },
   "Login": {
     "access": "Sign in to access the platform",
     "title": "Sign In",
     "credentials": "Enter your credentials to continue.",
+    "privacy": "Your account details stay private and protected.",
     "email": "Email",
     "password": "Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "invalid": "Invalid email or password.",
     "checkVerificationEmail": "Check your inbox for a verification link, then sign in again.",
     "verificationSupport": "Contact support using the link at the bottom of the page to verify this account.",

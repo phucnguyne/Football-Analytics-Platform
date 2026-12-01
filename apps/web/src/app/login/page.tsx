@@ -1,7 +1,5 @@
-import { LoginFormPage } from '@/components/account/LoginForm'
-import { accountLinksEnabled } from '@/lib/account/config'
+import { AuthEntryPage } from '@/components/account/AuthEntryPage'
 
 export default function LoginPage() {
-  return <LoginFormPage registration={accountLinksEnabled('REGISTER')}
-    recovery={accountLinksEnabled('RESET')} />
+  return <AuthEntryPage />
 }
