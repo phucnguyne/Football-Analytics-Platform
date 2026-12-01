@@ -17,7 +17,8 @@ credentials or a separate direct connection.
 The Vercel project uses its existing `NEXTAUTH_SECRET`, `NEXTAUTH_URL`,
 `FOOTBALL_DATA_API_KEY`, and public Supabase variables. Keep System Environment
 Variables enabled so the build identifies `main` and readiness reports the
-deployed commit in the `X-Release-Sha` header.
+deployed commit in the `X-Release-Sha` header. Set `NEXTAUTH_URL` to the exact
+public web origin so sign-in, registration, and recovery accept requests from it.
 
 For a web rollback, promote the previous known-good Vercel deployment and leave
 the additive migrations in place. Check `/api/health/ready`, Credentials sign-in,
