@@ -3,8 +3,11 @@
 ## GitHub and hosting
 
 Merge through a pull request with **Lint, type-check, test, and build** passing.
-The GitHub ruleset requires both for `main`. Start the **Release** workflow on
-`main`. Production runs after the same commit passes staging. Configure the
+The GitHub ruleset requires both for `main`. When CI passes on a push to `main`,
+**Release** deploys that commit to staging. Production runs after the same commit
+passes the staging mailbox smoke test. Use **Run workflow** on `main` to retry a
+release after configuring the environments. Select production when retrying both
+environments. Configure the
 `production` environment with required reviewers and a deployment branch policy
 for `main`.
 
@@ -21,7 +24,8 @@ Create separate GitHub environments and Vercel and Supabase projects for
 Use a direct or session-pooler PostgreSQL URL that both psql and Prisma accept for migrations. The workflow deploys
 the new web version without assigning the production domain, checks database
 readiness, deploys the Edge Function, and promotes the web version. It then
-checks the canonical host. Staging smoke uses a dedicated Mailosaur inbox and
+checks the canonical host for the exact commit and verifies auth routes before
+and after promotion. Staging smoke uses a dedicated Mailosaur inbox and
 creates test accounts in the staging database.
 
 For a web rollback, promote the previous known-good Vercel deployment. Leave the
@@ -30,6 +34,13 @@ and Dashboard on staging with the older build. Once any Argon2id hashes are
 written, the rollback deployment must be able to read bcrypt and Argon2id.
 Rolling back the Edge Function requires an ordered writer for rows with a
 provider watermark.
+
+The web project needs `DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`,
+`FOOTBALL_DATA_API_KEY` and the public Supabase variables in its Vercel Production
+environment. Each release project uses its own database and origin. If you build
+a Git Preview directly in Vercel, give its Preview environment a dedicated
+staging database and its own auth configuration. The site release workflow uses
+staging deployments for previews.
 
 ## Account rollout
 

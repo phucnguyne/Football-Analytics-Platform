@@ -29,6 +29,14 @@ test('readiness probes the database and prevents caching', async () => {
   expect(prisma.$queryRaw).toHaveBeenCalledWith(['SELECT 1'])
 })
 
+test('readiness identifies the exact release commit', async () => {
+  const sha = '1'.repeat(40)
+  jest.replaceProperty(process, 'env', { ...process.env, APP_RELEASE_SHA: sha })
+  prisma.$queryRaw.mockResolvedValueOnce([])
+  const response = await readiness.GET()
+  expect(response.headers.get('x-release-sha')).toBe(sha)
+})
+
 test('readiness reports query errors without disclosing the database error', async () => {
   const log = jest.spyOn(console, 'error').mockImplementation(() => {})
   prisma.$queryRaw.mockRejectedValueOnce(new Error('private connection details'))

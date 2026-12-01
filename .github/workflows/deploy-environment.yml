@@ -6,6 +6,9 @@ on:
       target:
         type: string
         required: true
+      sha:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -19,9 +22,38 @@ jobs:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+      RELEASE_SHA: ${{ inputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
     steps:
+      - name: Check release environment and current main revision
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          STAGING_TEAM_ID: ${{ vars.STAGING_TEAM_ID }}
+          STAGING_MATCH_ID: ${{ vars.STAGING_MATCH_ID }}
+          MAILOSAUR_SERVER_ID: ${{ vars.MAILOSAUR_SERVER_ID }}
+          MAILOSAUR_API_KEY: ${{ secrets.MAILOSAUR_API_KEY }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          required=(APP_ORIGIN MIGRATION_DATABASE_URL VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TOKEN SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF)
+          if [ "$TARGET" = staging ]; then
+            required+=(STAGING_TEAM_ID STAGING_MATCH_ID MAILOSAUR_SERVER_ID MAILOSAUR_API_KEY)
+          fi
+          missing=0
+          for name in "${required[@]}"; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Configure $name in the $TARGET GitHub environment."
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
+          test "$RELEASE_SHA" = "$(gh api "repos/$REPOSITORY/branches/main" --jq .commit.sha)"
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
@@ -32,32 +64,10 @@ jobs:
         with:
           version: latest
       - run: pnpm install --frozen-lockfile
-      - name: Validate staging mailbox and fixture configuration
-        if: inputs.target == 'staging'
-        env:
-          STAGING_TEAM_ID: ${{ vars.STAGING_TEAM_ID }}
-          STAGING_MATCH_ID: ${{ vars.STAGING_MATCH_ID }}
-          MAILOSAUR_SERVER_ID: ${{ vars.MAILOSAUR_SERVER_ID }}
-          MAILOSAUR_API_KEY: ${{ secrets.MAILOSAUR_API_KEY }}
-        run: |
-          test -n "$STAGING_TEAM_ID"
-          test -n "$STAGING_MATCH_ID"
-          test -n "$MAILOSAUR_SERVER_ID"
-          test -n "$MAILOSAUR_API_KEY"
-      - name: Validate environment and apply additive migrations
+      - name: Apply additive migrations
         env:
           DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
         run: |
-          test -n "$DATABASE_URL"
-          test -n "$APP_ORIGIN"
-          test -n "$VERCEL_ORG_ID"
-          test -n "$VERCEL_PROJECT_ID"
-          test -n "$VERCEL_TOKEN"
-          test -n "$SUPABASE_ACCESS_TOKEN"
-          test -n "$SUPABASE_PROJECT_REF"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f packages/database/prisma/preflight-accounts.sql
           pnpm db:migrate:deploy
           pnpm --filter @app/database exec prisma migrate status
@@ -67,16 +77,15 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
         run: |
-          deployment=$(npx --yes vercel@50 deploy --prod --skip-domain --yes --token "$VERCEL_TOKEN")
-          curl --fail --silent --show-error --retry 3 \
-            -H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS" "$deployment/api/health/ready" >/dev/null
+          deployment=$(npx --yes vercel@66.6.0 deploy --prod --skip-domain --yes --token "$VERCEL_TOKEN" --env "APP_RELEASE_SHA=$RELEASE_SHA" --logs)
+          node tools/check-auth-deployment.mjs "$deployment"
           echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
       - name: Deploy the separate auth email worker
         if: vars.VERCEL_MAIL_PROJECT_ID != ''
         env:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_MAIL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx --yes vercel@50 deploy --prod --yes --token "$VERCEL_TOKEN"
+        run: npx --yes vercel@66.6.0 deploy --prod --yes --token "$VERCEL_TOKEN"
       - name: Release Edge Function
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -86,7 +95,13 @@ jobs:
         env:
           DEPLOYMENT: ${{ steps.web.outputs.deployment }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx --yes vercel@50 promote "$DEPLOYMENT" --yes --token "$VERCEL_TOKEN"
+        run: |
+          test "$RELEASE_SHA" = "$(gh api "repos/$REPOSITORY/branches/main" --jq .commit.sha)"
+          npx --yes vercel@66.6.0 promote "$DEPLOYMENT" --yes --token "$VERCEL_TOKEN"
+      - name: Confirm auth routes and commit on the canonical domain
+        env:
+          VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
+        run: node tools/check-auth-deployment.mjs "$APP_ORIGIN"
       - name: Smoke test against the staging inbox and canonical URL
         if: inputs.target == 'staging'
         env:
@@ -96,7 +111,3 @@ jobs:
           MAILOSAUR_API_KEY: ${{ secrets.MAILOSAUR_API_KEY }}
           VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
         run: node tools/staging-auth-smoke.mjs
-      - name: Check canonical health after promotion
-        env:
-          VERCEL_AUTOMATION_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS }}
-        run: curl --fail --silent --show-error --retry 3 -H "x-vercel-protection-bypass:$VERCEL_AUTOMATION_BYPASS" "$APP_ORIGIN/api/health/ready"

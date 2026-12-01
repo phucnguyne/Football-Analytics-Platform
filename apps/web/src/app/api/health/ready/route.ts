@@ -36,12 +36,16 @@ export async function GET() {
     logServerError('database_readiness_failed', { reason: result, durationMs: Date.now() - startedAt })
   }
 
+  const headers = new Headers({ 'Cache-Control': 'no-store' })
+  const release = process.env.APP_RELEASE_SHA
+  if (release && /^[0-9a-f]{40}$/.test(release)) headers.set('x-release-sha', release)
+
   return NextResponse.json(
     {
       status: ready ? 'ok' : 'unavailable',
       service: 'web',
       checks: { database: ready ? 'ok' : 'unavailable' },
     },
-    { status: ready ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
+    { status: ready ? 200 : 503, headers },
   )
 }
