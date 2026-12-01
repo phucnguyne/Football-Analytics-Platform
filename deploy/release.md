@@ -1,46 +1,31 @@
 # Release and account rollout
 
-## GitHub and hosting
+## Deploying from main
 
-Merge through a pull request with **Lint, type-check, test, and build** passing.
-The GitHub ruleset requires both for `main`. When CI passes on a push to `main`,
-**Release** deploys that commit to staging. Production runs after the same commit
-passes the staging mailbox smoke test. Use **Run workflow** on `main` to retry a
-release after configuring the environments. Select production when retrying both
-environments. Configure the
-`production` environment with required reviewers and a deployment branch policy
-for `main`.
+Test changes on `dev` and merge through a pull request with **Lint, type-check,
+test, and build** passing. The Vercel Git integration deploys `main`. The Vercel
+project uses `apps/web` as its root and includes the repository's workspace
+packages.
 
-Create separate GitHub environments and Vercel and Supabase projects for
-`staging` and `production`. For Vercel projects rooted at `apps/web`, enable including source files outside that directory. Set
-`APP_ORIGIN` to the canonical HTTPS origin and use the same value for
-`NEXTAUTH_URL` in Vercel.
+Vercel builds the web app and then runs `prisma migrate deploy` before publishing
+the deployment. A failed migration stops that deployment. The migration step
+uses the existing Production `DATABASE_URL`. For a Supabase shared transaction
+pooler, it switches to session mode on port 5432. Set a
+`MIGRATION_DATABASE_URL` in Vercel Production if migrations use separate
+credentials or a separate direct connection.
 
-| GitHub variables | GitHub secrets |
-| --- | --- |
-| `APP_ORIGIN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `SUPABASE_PROJECT_REF` | `MIGRATION_DATABASE_URL`, `VERCEL_TOKEN`, `SUPABASE_ACCESS_TOKEN` |
-| Staging also needs `STAGING_TEAM_ID`, `STAGING_MATCH_ID`, `MAILOSAUR_SERVER_ID` | Staging also needs `MAILOSAUR_API_KEY`. Set `VERCEL_AUTOMATION_BYPASS` on environments with deployment protection. |
+The Vercel project uses its existing `NEXTAUTH_SECRET`, `NEXTAUTH_URL`,
+`FOOTBALL_DATA_API_KEY`, and public Supabase variables. Keep System Environment
+Variables enabled so the build identifies `main` and readiness reports the
+deployed commit in the `X-Release-Sha` header.
 
-Use a direct or session-pooler PostgreSQL URL that both psql and Prisma accept for migrations. The workflow deploys
-the new web version without assigning the production domain, checks database
-readiness, deploys the Edge Function, and promotes the web version. It then
-checks the canonical host for the exact commit and verifies auth routes before
-and after promotion. Staging smoke uses a dedicated Mailosaur inbox and
-creates test accounts in the staging database.
+For a web rollback, promote the previous known-good Vercel deployment and leave
+the additive migrations in place. Check `/api/health/ready`, Credentials sign-in,
+and Dashboard. Once any Argon2id hashes are written, select a rollback deployment
+with bcrypt and Argon2id support.
 
-For a web rollback, promote the previous known-good Vercel deployment. Leave the
-additive migrations in place and check `/api/health/ready`, Credentials sign-in,
-and Dashboard on staging with the older build. Once any Argon2id hashes are
-written, the rollback deployment must be able to read bcrypt and Argon2id.
-Rolling back the Edge Function requires an ordered writer for rows with a
-provider watermark.
-
-The web project needs `DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`,
-`FOOTBALL_DATA_API_KEY` and the public Supabase variables in its Vercel Production
-environment. Each release project uses its own database and origin. If you build
-a Git Preview directly in Vercel, give its Preview environment a dedicated
-staging database and its own auth configuration. The site release workflow uses
-staging deployments for previews.
+Deploy the ordered `sync-live` Edge Function through Supabase after its database
+migration has applied. The Vercel Git deployment builds the web app.
 
 ## Account rollout
 
@@ -53,14 +38,13 @@ staging deployments for previews.
    the existing management process before setting the verified timestamp.
 2. Ship an additive migration and a dual-reader web release with
    `AUTH_ARGON2_WRITES=false`, `AUTH_REQUIRE_VERIFIED=false`, and
-   `AUTH_PUBLIC_REGISTRATION=false`. Exercise the rollback on staging.
+   `AUTH_PUBLIC_REGISTRATION=false`. Exercise rollback during development.
 3. Verify the sending domain with Resend. Set `AUTH_MAIL_FROM` and a send-only
    `RESEND_API_KEY` on the worker. Generate a dedicated 2048-bit or larger RSA key
    pair. Give the web app `AUTH_MAIL_PUBLIC_KEY` and give the worker
    `AUTH_MAIL_PRIVATE_KEY`. Deploy the worker to a separate Vercel project to
    isolate the private key from the public web runtime. Both connect to the
-   same environment's PostgreSQL database. Set `VERCEL_MAIL_PROJECT_ID` to include
-   the worker in releases. Configure a shared worker secret and
+   same environment's PostgreSQL database. Configure a shared worker secret and
    the worker's canonical URL in Vault, then apply
    [schedule-auth-email.sql.example](../supabase/schedule-auth-email.sql.example).
    Turn off email link rewriting for these transactional links. The token is
@@ -69,24 +53,23 @@ staging deployments for previews.
    inbox access and the current password and preserves the same User ID. Move
    verified administrators through the management process. Keep
    `AUTH_REQUIRE_VERIFIED=false` while existing users transition.
-5. Enable `AUTH_ARGON2_WRITES=true`, `AUTH_REQUIRE_VERIFIED=true`, and
-   `AUTH_PUBLIC_REGISTRATION=true` on staging. Enable `AUTH_KDF_METRICS=true` on
-   staging to measure hash and verify duration in Vercel logs. Check mail send
-   delay and retry failures over the release smoke. Check Push on two browsers
+5. Exercise the registration and recovery flows in development with
+   `AUTH_ARGON2_WRITES=true`, `AUTH_REQUIRE_VERIFIED=true`, and
+   `AUTH_PUBLIC_REGISTRATION=true`. Check real test inbox delivery and retry
+   behavior before enabling public registration. Check Push on two browsers
    and with A signing out, going offline, and B signing in on the same browser.
    Open a previously visited Dashboard and token page offline to verify the
    fallback and check that old score notifications are suppressed.
-6. Enable the public flags on production only after the staging smoke and manual
-   browser checks pass, owners of legacy accounts have a verification path, and
-   the production PR rule is active. Keep public registration off during rollout
-   until this point. The `/account` management page is outside this release.
+6. Enable the public flags on production after the mail and browser checks pass,
+   owners of legacy accounts have a verification path, and the production PR
+   rule is active. The `/account` management page is outside this release.
 
 ## Live data
 
 Apply [schedule-sync-live.sql.example](../supabase/schedule-sync-live.sql.example)
 to schedule the minute job and the wider reconciliation window. Configure
 `FIXTURE_SYNC_COMPETITIONS` as a space-delimited list of competition codes in
-`staging-sync` and `production-sync`. Set the environment secrets
+`production-sync`. Set the environment secrets
 `FIXTURE_SYNC_DATABASE_URL` and `FOOTBALL_DATA_API_KEY`. The
 [fixture workflow](../.github/workflows/sync-fixtures.yml) imports current-season
 fixtures and standings twice an hour. The database CLI supports

@@ -10,15 +10,11 @@ permissions:
 
 jobs:
   import:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [staging, production]
     runs-on: ubuntu-latest
-    environment: ${{ matrix.target }}-sync
+    environment: production-sync
     timeout-minutes: 20
     concurrency:
-      group: fixtures-${{ matrix.target }}
+      group: fixtures-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6

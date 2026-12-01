@@ -1,8 +1,8 @@
 {
-  "buildCommand": "pnpm -w db:generate && pnpm --filter @app/web build",
+  "buildCommand": "pnpm -w db:generate && pnpm --filter @app/web build && pnpm -w db:migrate:vercel",
   "outputDirectory": ".next",
   "installCommand": "pnpm install --frozen-lockfile",
   "framework": "nextjs",
-  "git": { "deploymentEnabled": false },
+  "git": { "deploymentEnabled": { "**": false, "main": true } },
   "regions": ["syd1"]
 }
