@@ -80,7 +80,5 @@ jobs:
           path: coverage/
           if-no-files-found: ignore
       - run: pnpm build
-      - name: Verify the Argon2id binding in the standalone output
-        run: |
-          cd apps/web/.next/standalone
-          node -e 'const binding = require("./node_modules/.pnpm/node_modules/@node-rs/argon2"); if (typeof binding.hash !== "function") process.exit(1)'
+      - name: Verify the Argon2id trace and standalone binary
+        run: node apps/web/tools/check-argon2-build.mjs

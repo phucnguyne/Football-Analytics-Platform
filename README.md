@@ -439,11 +439,11 @@ Redis deployment.
 
 The current production domain is
 [football-analytics-platform-iota.vercel.app](https://football-analytics-platform-iota.vercel.app/).
-Merge a pull request after **Lint, type-check, test, and build** passes. Run the
-[Release workflow](.github/workflows/release.yml) from `main`. It checks the commit,
-migrates staging, deploys the Edge Function and web app, and runs the mailbox smoke
-test. Select production when the same workflow should also promote that commit
-after staging passes. Git-triggered Vercel deployments are disabled.
+Merge a pull request after **Lint, type-check, test, and build** passes. A green CI
+run on `main` starts the [Release workflow](.github/workflows/release.yml).
+Release migrates and deploys staging, runs the mailbox smoke test, and then
+promotes the same commit through the production environment. Vercel's Git
+integration leaves deployment to GitHub Actions.
 
 See [Release and account rollout](deploy/release.md) for environment variables,
 verification, and rollback.
@@ -465,8 +465,8 @@ verification, and rollback.
 ### 1. Vercel environment variables
 
 In Vercel open **Project → Settings → Environment Variables**. Add these for
-**Production** (and Preview too if preview deployments should access the same
-database), then redeploy:
+**Production** on the target project, then run a release. Direct Vercel previews
+need their own database and auth settings scoped to Preview.
 
 | Variable | Value |
 | --- | --- |
