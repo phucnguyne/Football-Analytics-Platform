@@ -1,5 +1,5 @@
 import 'server-only'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { AuthPurpose, Prisma } from '@app/database'
 import prisma from '@app/database/src/client'
 import { env } from '@/lib/env'
@@ -9,7 +9,11 @@ import { hashPassword, validateNewPassword, verifyPassword } from './password'
 
 type Locale = 'vi' | 'en'
 const MINUTE = 60_000
+const CODE_LIFETIME = 10 * MINUTE
+const MAX_CODE_ATTEMPTS = 5
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex')
+const hashCode = (challenge: string, code: string) => createHmac('sha256', env.NEXTAUTH_SECRET)
+  .update(`account-code:${challenge}:${code}`).digest('hex')
 const labels = {
   en: { REGISTER: 'Verify your email', LEGACY_VERIFY: 'Verify your existing account', RESET: 'Reset your password' },
   vi: { REGISTER: 'Xác minh địa chỉ email', LEGACY_VERIFY: 'Xác minh tài khoản hiện có', RESET: 'Đặt lại mật khẩu' },
@@ -37,40 +41,50 @@ async function lookupIdentity(tx: Prisma.TransactionClient, email: string) {
   return identity
 }
 
-export async function requestAccountLink(
+export async function requestAccountVerification(
   purpose: AuthPurpose, email: string, locale: Locale, callback: unknown,
 ) {
-  const now = new Date()
-  const lifetime = purpose === 'RESET' ? 30 * MINUTE : 24 * 60 * MINUTE
   const callbackPath = safeCallbackPath(callback)
-  const token = randomBytes(32).toString('base64url')
-  const hash = tokenHash(token)
-  const url = new URL(purpose === 'RESET' ? '/reset-password' : '/verify-email', new URL(env.NEXTAUTH_URL).origin)
-  url.hash = new URLSearchParams({ token, ...(purpose === 'LEGACY_VERIFY' ? { legacy: '1' } : {}) }).toString()
-  const subject = labels[locale][purpose]
-  const text = locale === 'vi'
-    ? `${subject}\n\n${url.href}\n\nLiên kết hết hạn sau ${purpose === 'RESET' ? '30 phút' : '24 giờ'}.\n`
-    : `${subject}\n\n${url.href}\n\nThis link expires in ${purpose === 'RESET' ? '30 minutes' : '24 hours'}.\n`
-  const payload = sealMail({ to: email, subject, text })
-
   await prisma.$transaction(async (tx) => {
     await lockIdentity(tx, email)
+    const now = new Date()
     const user = await lookupIdentity(tx, email)
-    const recent = await tx.authToken.findFirst({
-      where: { purpose, email, consumedAt: null, createdAt: { gt: new Date(now.getTime() - MINUTE) } },
-      select: { hash: true },
+    const previous = await tx.authToken.findFirst({
+      where: { purpose, email, consumedAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: { hash: true, codeHash: true, createdAt: true },
     })
-    if (recent) return
+    if (previous && previous.createdAt.getTime() > now.getTime() - MINUTE) return
     const eligible = purpose === 'REGISTER' ? !user :
       !!user?.normalizedEmail && user.hasPassword && (purpose === 'RESET'
         ? !!user.emailVerified : !user.emailVerified && user.role === 'USER')
     if (!eligible) return
 
+    const token = randomBytes(32).toString('base64url')
+    const hash = tokenHash(token)
+    const subject = labels[locale][purpose]
+    let text: string
+    let codeHash: string | undefined
+    if (purpose === 'LEGACY_VERIFY') {
+      const url = new URL('/verify-email', new URL(env.NEXTAUTH_URL).origin)
+      url.hash = new URLSearchParams({ token, legacy: '1' }).toString()
+      text = locale === 'vi' ? `${subject}\n\n${url.href}\n\nLiên kết hết hạn sau 24 giờ.\n`
+        : `${subject}\n\n${url.href}\n\nThis link expires in 24 hours.\n`
+    } else {
+      let code: string
+      do {
+        code = randomInt(1_000_000).toString().padStart(6, '0')
+      } while (previous?.codeHash && hashCode(previous.hash, code) === previous.codeHash)
+      codeHash = hashCode(hash, code)
+      text = locale === 'vi' ? `${subject}\n\nMã xác minh: ${code}\n\nMã dùng một lần và hết hạn sau 10 phút.\n`
+        : `${subject}\n\nVerification code: ${code}\n\nThis code can be used once and expires in 10 minutes.\n`
+    }
+    const payload = sealMail({ to: email, subject, text })
     await invalidate(tx, purpose, email, now)
     await tx.authToken.create({
       data: {
-        hash, purpose, email, userId: user?.id, callbackPath,
-        expiresAt: new Date(now.getTime() + lifetime),
+        hash, purpose, email, userId: user?.id, callbackPath, codeHash,
+        expiresAt: new Date(now.getTime() + (codeHash ? CODE_LIFETIME : 24 * 60 * MINUTE)),
         emailJob: { create: { payload } },
       },
     })
@@ -82,16 +96,36 @@ export async function findAccountToken(token: string, purpose: AuthPurpose) {
     where: { hash: tokenHash(token) },
     include: { user: { select: { credentialVersion: true, password: purpose === 'LEGACY_VERIFY' } } },
   })
-  return entry?.purpose === purpose && !entry.consumedAt && entry.expiresAt > new Date() ? entry : null
+  return entry?.purpose === purpose && !entry.codeHash && !entry.consumedAt && entry.expiresAt > new Date() ? entry : null
 }
 
-type Link = NonNullable<Awaited<ReturnType<typeof findAccountToken>>>
+export async function findAccountCode(email: string, code: string, purpose: 'REGISTER' | 'RESET') {
+  return prisma.$transaction(async (tx) => {
+    await lockIdentity(tx, email)
+    const entry = await tx.authToken.findFirst({
+      where: { email, purpose, codeHash: { not: null }, consumedAt: null,
+        expiresAt: { gt: new Date() }, failedAttempts: { lt: MAX_CODE_ATTEMPTS } },
+      orderBy: { createdAt: 'desc' },
+      include: { user: { select: { credentialVersion: true } } },
+    })
+    if (!entry?.codeHash) return null
+    const expected = Buffer.from(entry.codeHash, 'hex')
+    const supplied = Buffer.from(hashCode(entry.hash, code), 'hex')
+    if (expected.length === supplied.length && timingSafeEqual(expected, supplied)) return entry
+    await tx.authToken.update({ where: { hash: entry.hash }, data: { failedAttempts: { increment: 1 } } })
+    return null
+  })
+}
 
-export async function redeemAccountLink(entry: Link, password: string) {
+type Verification = NonNullable<Awaited<ReturnType<typeof findAccountToken> | ReturnType<typeof findAccountCode>>>
+
+export async function redeemAccountVerification(entry: Verification, password: string) {
   const { purpose, hash, email } = entry
+  const invalid = entry.codeHash ? 'invalidCode' : 'invalidLink'
+  const currentPassword = entry.user && 'password' in entry.user ? entry.user.password : undefined
   let newPassword: string | undefined
   if (purpose === 'LEGACY_VERIFY') {
-    if (!await verifyPassword(password, entry.user?.password)) return { error: 'invalidCredentials' } as const
+    if (!await verifyPassword(password, currentPassword)) return { error: 'invalidCredentials' } as const
   } else {
     if (!await validateNewPassword(password)) return { error: 'invalidPassword' } as const
     newPassword = await hashPassword(password)
@@ -101,15 +135,15 @@ export async function redeemAccountLink(entry: Link, password: string) {
     await lockIdentity(tx, email)
     const now = new Date()
     const claimed = await tx.authToken.updateMany({
-      where: { hash, purpose, consumedAt: null, expiresAt: { gt: now } },
+      where: { hash, purpose, consumedAt: null, expiresAt: { gt: now }, failedAttempts: { lt: MAX_CODE_ATTEMPTS } },
       data: { consumedAt: now },
     })
-    if (!claimed.count) return { error: 'invalidLink' } as const
+    if (!claimed.count) return { error: invalid } as const
 
     if (purpose === 'REGISTER') {
       if (await lookupIdentity(tx, email)) {
         await tx.authEmailJob.deleteMany({ where: { tokenHash: hash } })
-        return { error: 'invalidLink' } as const
+        return { error: invalid } as const
       }
       await tx.user.create({
         data: { email, normalizedEmail: email, password: newPassword, emailVerified: now, role: 'USER' },
@@ -119,7 +153,7 @@ export async function redeemAccountLink(entry: Link, password: string) {
         where: {
           id: entry.userId ?? '', normalizedEmail: email, credentialVersion: entry.user?.credentialVersion,
           ...(purpose === 'LEGACY_VERIFY'
-            ? { emailVerified: null, role: 'USER' as const, password: entry.user?.password }
+            ? { emailVerified: null, role: 'USER' as const, password: currentPassword }
             : { emailVerified: { not: null } }),
         },
         data: purpose === 'LEGACY_VERIFY' ? { emailVerified: now } : {
@@ -131,7 +165,7 @@ export async function redeemAccountLink(entry: Link, password: string) {
       }
       if (!updated.count) {
         await tx.authEmailJob.deleteMany({ where: { tokenHash: hash } })
-        return { error: 'invalidLink' } as const
+        return { error: invalid } as const
       }
     }
 

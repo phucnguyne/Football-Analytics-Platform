@@ -228,6 +228,8 @@ const accountEmailBody = object({ email: { type: 'string', format: 'email' }, lo
   callbackUrl: text, legacy: { type: 'boolean' } }, ['email'])
 const accountTokenBody = object({ token: text, password: { ...text, format: 'password' },
   legacy: { type: 'boolean' } }, ['token', 'password'])
+const accountCodeBody = object({ email: { ...text, format: 'email' }, code: { ...text, pattern: '^[0-9]{6}$' },
+  password: { ...text, format: 'password' } })
 for (const [path, summary] of [
   ['register', 'Request a registration or legacy verification email'],
   ['forgot-password', 'Request a password recovery email'],
@@ -235,10 +237,10 @@ for (const [path, summary] of [
   tag: 'Authentication', body: accountEmailBody, success: 202, failures: [400, 403, 503],
 })
 for (const [path, summary] of [
-  ['verify-email', 'Consume a verification link'],
-  ['reset-password', 'Consume a recovery link and revoke existing sessions'],
+  ['verify-email', 'Verify an email with a one-time code'],
+  ['reset-password', 'Redeem a recovery code and revoke existing sessions'],
 ]) add(`/api/auth/${path}`, 'post', summary, {
-  tag: 'Authentication', body: accountTokenBody, failures: [400, 403, 429, 503],
+  tag: 'Authentication', body: { anyOf: [accountCodeBody, accountTokenBody] }, failures: [400, 403, 429, 503],
 })
 add('/api/internal/push', 'post', 'Dispatch queued push alerts as the live-sync worker', {
   tag: 'Notifications', access: 'push', schema: object({ sent: integer }),

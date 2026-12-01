@@ -97,6 +97,8 @@ model AuthToken {
   createdAt    DateTime    @default(now()) @db.Timestamptz(3)
   expiresAt    DateTime    @db.Timestamptz(3)
   consumedAt   DateTime?   @db.Timestamptz(3)
+  codeHash     String?
+  failedAttempts Int       @default(0)
   emailJob     AuthEmailJob?
 
   @@index([purpose, email])
