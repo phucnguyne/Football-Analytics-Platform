@@ -56,8 +56,9 @@ migration has applied. The Vercel Git deployment builds the web app.
    production variables. Configure `AUTH_MAIL_WORKER_SECRET` and store the
    matching secret and route URL in Vault, then apply
    [schedule-auth-email.sql.example](../supabase/schedule-auth-email.sql.example).
-4. Give existing users the **Verify an existing account** link. It requires both
-   inbox access and the current password and preserves the same User ID. Move
+4. An existing user receives a verification link after entering the correct
+   password at sign-in. Redeeming the link requires inbox access and the current
+   password and preserves the same User ID. Move
    verified administrators through the management process. Keep
    `AUTH_REQUIRE_VERIFIED=false` while existing users transition.
 5. Exercise the registration and recovery flows in development with

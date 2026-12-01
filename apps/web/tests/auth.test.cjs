@@ -53,7 +53,7 @@ test('locked credentials fail before account lookup or bcrypt', async () => {
 test('HTTPS sign-in persists a hashed session ID and revokes it on sign-out', async () => {
   expect(authOptions.useSecureCookies).toBe(true)
   expect(authOptions.session.maxAge).toBe(8 * 60 * 60)
-  prisma.$queryRaw.mockResolvedValue([{ credentialVersion: 0 }])
+  prisma.$queryRaw.mockResolvedValue([{ credentialVersion: 0, emailVerified: new Date(), normalizedEmail: credentials.email }])
   const token = await authOptions.callbacks.jwt({ token: {}, user: { id: 'id-1', credentialVersion: 0 } })
   const record = prisma.session.create.mock.calls[0][0].data
   expect(record.sessionToken).toMatch(/^[a-f0-9]{64}$/)

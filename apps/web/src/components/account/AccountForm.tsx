@@ -7,6 +7,7 @@ import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 import { safeCallbackPath, loginLink } from '@/lib/login-link'
 import { AuthFrame } from './AuthFrame'
+import { AuthModeSwitch } from './AuthModeSwitch'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -46,6 +47,7 @@ export function AccountForm({ mode, enabled, legacyEnabled = false }: {
   const recovery = mode === 'forgot-password' || mode === 'reset-password'
   const confirming = redeem || (accepted && !legacy)
   const codeFlow = confirming && !token && !legacy
+  const showModeSwitch = mode === 'register' && enabled && !legacy && !confirming
   const heading = legacy ? (confirming ? 'legacyVerify' : 'legacy') :
     confirming ? (recovery ? 'reset' : 'verify') : (recovery ? 'forgot' : 'register')
   const hint = confirming ? (legacy ? 'currentHint' : codeFlow ? 'codeHint' : 'passwordHint')
@@ -100,7 +102,8 @@ export function AccountForm({ mode, enabled, legacyEnabled = false }: {
     <AuthFrame>
       <Card className="w-full max-w-md">
         <CardHeader>
-          <h1 className="broadcast-title">{t(heading)}</h1>
+          <h1 className={showModeSwitch ? 'sr-only' : 'broadcast-title'}>{t(heading)}</h1>
+          {showModeSwitch && <AuthModeSwitch current="register" callbackUrl={callbackUrl} />}
           <CardDescription>{t(hint)}</CardDescription>
         </CardHeader>
         <form onSubmit={submit}>
@@ -142,16 +145,18 @@ export function AccountForm({ mode, enabled, legacyEnabled = false }: {
               </>
             )}
           </CardContent>
-          <CardFooter className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-primary">
-            <Link href={signInPath ?? loginLink(callbackUrl)}>{t('login')}</Link>
-            {codeFlow && !signInPath && available && (
-              <button type="button" className="hover:underline disabled:opacity-50" disabled={busy || !email.trim()}
-                onClick={() => void send(false)}>{t('resendCode')}</button>
-            )}
-            {confirming && !codeFlow && !signInPath && (
-              <Link href={`/${requestMode}${legacy ? '?legacy=1' : ''}`}>{t(legacy ? 'newLink' : 'resendCode')}</Link>
-            )}
-          </CardFooter>
+          {!showModeSwitch && (
+            <CardFooter className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-primary">
+              <Link href={signInPath ?? loginLink(callbackUrl)}>{t('login')}</Link>
+              {codeFlow && !signInPath && available && (
+                <button type="button" className="hover:underline disabled:opacity-50" disabled={busy || !email.trim()}
+                  onClick={() => void send(false)}>{t('resendCode')}</button>
+              )}
+              {confirming && !codeFlow && !signInPath && (
+                <Link href={`/${requestMode}${legacy ? '?legacy=1' : ''}`}>{t(legacy ? 'newLink' : 'resendCode')}</Link>
+              )}
+            </CardFooter>
+          )}
         </form>
       </Card>
     </AuthFrame>

@@ -233,8 +233,9 @@ function runPostgresChecks() {
       await prisma.authToken.updateMany({ where: { email: expiredEmail }, data: { expiresAt: new Date(0) } })
       expect((await send(auth.verify, { email: expiredEmail, code: expired, password })).status).toBe(400)
 
-      expect(await credentials(legacyEmail)).toBeNull()
-      expect((await send(auth.register, { email: legacyEmail, legacy: true })).status).toBe(202)
+      expect(await credentials(legacyEmail, 'incorrect')).toBeNull()
+      expect(await prisma.authEmailJob.count({ where: { token: { email: legacyEmail } } })).toBe(0)
+      await expect(credentials(legacyEmail)).rejects.toThrow('AccountVerificationRequired')
       await sendAccountEmails()
       const token = readLink(legacyEmail, 'Verify your existing account')
       expect((await send(auth.verify, { token, password: 'incorrect', legacy: true })).status).toBe(400)

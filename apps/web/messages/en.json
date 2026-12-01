@@ -209,6 +209,8 @@
     "password": "New password",
     "currentPassword": "Current password",
     "login": "Sign in",
+    "signUp": "Sign up",
+    "switchMode": "Account access",
     "send": "Send link",
     "sendCode": "Send code",
     "resendCode": "Send another code",
@@ -234,6 +236,8 @@
     "email": "Email",
     "password": "Password",
     "invalid": "Invalid email or password.",
+    "checkVerificationEmail": "Check your inbox for a verification link, then sign in again.",
+    "verificationSupport": "Contact support using the link at the bottom of the page to verify this account.",
     "busy": "Signing in…",
     "back": "Back to Home"
   },

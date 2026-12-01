@@ -209,6 +209,8 @@
     "password": "Mật khẩu mới",
     "currentPassword": "Mật khẩu hiện tại",
     "login": "Đăng nhập",
+    "signUp": "Đăng ký",
+    "switchMode": "Truy cập tài khoản",
     "send": "Gửi liên kết",
     "sendCode": "Gửi mã",
     "resendCode": "Gửi lại mã",
@@ -234,6 +236,8 @@
     "email": "Email",
     "password": "Mật khẩu",
     "invalid": "Email hoặc mật khẩu không hợp lệ.",
+    "checkVerificationEmail": "Mở liên kết xác minh trong hộp thư rồi đăng nhập lại.",
+    "verificationSupport": "Dùng mục Liên hệ hỗ trợ ở cuối trang để xác minh tài khoản này.",
     "busy": "Đang đăng nhập…",
     "back": "Về trang chủ"
   },
