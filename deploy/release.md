@@ -39,18 +39,26 @@ migration has applied. The Vercel Git deployment builds the web app.
 2. Ship an additive migration and a dual-reader web release with
    `AUTH_ARGON2_WRITES=false`, `AUTH_REQUIRE_VERIFIED=false`, and
    `AUTH_PUBLIC_REGISTRATION=false`. Exercise rollback during development.
-3. Verify the sending domain with Resend. Set `AUTH_MAIL_FROM` and a send-only
-   `RESEND_API_KEY` on the worker. Generate a dedicated 2048-bit or larger RSA key
-   pair. Give the web app `AUTH_MAIL_PUBLIC_KEY` and give the worker
-   `AUTH_MAIL_PRIVATE_KEY`. Deploy the worker to a separate Vercel project to
-   isolate the private key from the public web runtime. Both connect to the
-   same environment's PostgreSQL database. Configure a shared worker secret and
-   the worker's canonical URL in Vault, then apply
+3. Enable 2-Step Verification on the Gmail sender account and create an
+   [App Password](https://myaccount.google.com/apppasswords). Set
+   `AUTH_MAIL_GMAIL_USER` to the sender's full Gmail address and
+   `AUTH_MAIL_GMAIL_APP_PASSWORD` to the App Password on the worker. It connects
+   to `smtp.gmail.com` over TLS on port 465. Set `AUTH_MAIL_GMAIL_USER` on the
+   web app to show the same address under Contact support. The worker also supports
+   Resend through `AUTH_MAIL_FROM` and `RESEND_API_KEY` when both Gmail settings
+   are unset. Registration and password reset send six-digit codes that expire
+   in ten minutes. Legacy verification links use the HTTPS `NEXTAUTH_URL` and
+   carry tokens in the URL fragment.
+
+   Generate a dedicated RSA key pair of at least 2048 bits. Give the web app
+   `AUTH_MAIL_PUBLIC_KEY` and give the worker `AUTH_MAIL_PRIVATE_KEY`. Deploy
+   the worker as the existing Node.js route on Vercel using server-only
+   production variables. Configure `AUTH_MAIL_WORKER_SECRET` and store the
+   matching secret and route URL in Vault, then apply
    [schedule-auth-email.sql.example](../supabase/schedule-auth-email.sql.example).
-   Turn off email link rewriting for these transactional links. The token is
-   carried in the URL fragment.
-4. Give existing users the **Verify an existing account** link. It requires both
-   inbox access and the current password and preserves the same User ID. Move
+4. An existing user receives a verification link after entering the correct
+   password at sign-in. Redeeming the link requires inbox access and the current
+   password and preserves the same User ID. Move
    verified administrators through the management process. Keep
    `AUTH_REQUIRE_VERIFIED=false` while existing users transition.
 5. Exercise the registration and recovery flows in development with
@@ -70,7 +78,8 @@ Apply [schedule-sync-live.sql.example](../supabase/schedule-sync-live.sql.exampl
 to schedule the minute job and the wider reconciliation window. Configure
 `FIXTURE_SYNC_COMPETITIONS` as a space-delimited list of competition codes in
 `production-sync`. Set the environment secrets
-`FIXTURE_SYNC_DATABASE_URL` and `FOOTBALL_DATA_API_KEY`. The
+`FIXTURE_SYNC_DATABASE_URL` and `FOOTBALL_DATA_API_KEY`. Use the Supabase session
+pooler on port 5432 for the database connection from GitHub-hosted runners. The
 [fixture workflow](../.github/workflows/sync-fixtures.yml) imports current-season
 fixtures and standings twice an hour. The database CLI supports
 `--competition=CODE --season=YYYY` for an explicit season.

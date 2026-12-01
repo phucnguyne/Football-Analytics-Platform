@@ -7,13 +7,14 @@ import { signIn } from 'next-auth/react'
 import Link from 'next/link'
 import { safeCallbackPath, loginLink } from '@/lib/login-link'
 import { AuthFrame } from './AuthFrame'
+import { AuthModeSwitch } from './AuthModeSwitch'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
 type Mode = 'register' | 'forgot-password' | 'verify-email' | 'reset-password'
-const accountErrors = ['invalidEmail', 'invalidLink', 'invalidPassword', 'invalidCredentials', 'rateLimited', 'unavailable'] as const
+const accountErrors = ['invalidEmail', 'invalidLink', 'invalidCode', 'invalidPassword', 'invalidCredentials', 'rateLimited', 'unavailable'] as const
 type AccountError = typeof accountErrors[number]
 const subscribeToHash = (callback: () => void) => {
   window.addEventListener('hashchange', callback)
@@ -40,38 +41,45 @@ export function AccountForm({ mode, enabled, legacyEnabled = false }: {
   const [error, setError] = useState<AccountError | null>(null)
   const [password, setPassword] = useState('')
   const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
   const [signInPath, setSignInPath] = useState<string | null>(null)
 
-  const heading = legacy ? (redeem ? 'legacyVerify' : 'legacy') :
-    { register: 'register', 'forgot-password': 'forgot', 'verify-email': 'verify', 'reset-password': 'reset' }[mode] as
-      'register' | 'forgot' | 'verify' | 'reset'
-  const visibleError = !available ? 'unavailable' : error ?? (redeem && !token ? 'invalidLink' : null)
-  const resend = mode === 'reset-password' ? '/forgot-password' : legacy ? '/register?legacy=1' : '/register'
+  const recovery = mode === 'forgot-password' || mode === 'reset-password'
+  const confirming = redeem || (accepted && !legacy)
+  const codeFlow = confirming && !token && !legacy
+  const showModeSwitch = mode === 'register' && enabled && !legacy && !confirming
+  const heading = legacy ? (confirming ? 'legacyVerify' : 'legacy') :
+    confirming ? (recovery ? 'reset' : 'verify') : (recovery ? 'forgot' : 'register')
+  const hint = confirming ? (legacy ? 'currentHint' : codeFlow ? 'codeHint' : 'passwordHint')
+    : legacy ? 'emailHint' : 'requestCodeHint'
+  const visibleError = !available ? 'unavailable' : error ?? (confirming && legacy && !token ? 'invalidLink' : null)
+  const requestMode = recovery ? 'forgot-password' : 'register'
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function send(confirm: boolean) {
     setError(null)
-    setAccepted(false)
     setBusy(true)
     try {
-      const response = await fetch(`/api/auth/${mode}`, {
+      const endpoint = confirm ? (recovery ? 'reset-password' : 'verify-email') : requestMode
+      const body = confirm ? (token ? { token, password, legacy } : { email, code, password })
+        : { email, locale, callbackUrl, legacy }
+      const response = await fetch(`/api/auth/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(redeem ? { token, password, legacy } : { email, locale, callbackUrl, legacy }),
+        body: JSON.stringify(body),
       })
       const result = await response.json()
       if (!response.ok) {
         setError(accountErrors.find((key) => key === result.error) ?? 'unavailable')
         return
       }
-      if (!redeem) {
+      if (!confirm) {
         setAccepted(true)
         return
       }
 
       setPassword('')
       const target = safeCallbackPath(result.callbackPath)
-      if (mode === 'reset-password') {
+      if (recovery) {
         window.location.replace('/login?reset=1')
         return
       }
@@ -85,12 +93,18 @@ export function AccountForm({ mode, enabled, legacyEnabled = false }: {
     }
   }
 
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void send(confirming)
+  }
+
   return (
     <AuthFrame>
       <Card className="w-full max-w-md">
         <CardHeader>
-          <h1 className="broadcast-title">{t(heading)}</h1>
-          <CardDescription>{t(redeem ? legacy ? 'currentHint' : 'passwordHint' : 'emailHint')}</CardDescription>
+          <h1 className={showModeSwitch ? 'sr-only' : 'broadcast-title'}>{t(heading)}</h1>
+          {showModeSwitch && <AuthModeSwitch current="register" callbackUrl={callbackUrl} />}
+          <CardDescription>{t(hint)}</CardDescription>
         </CardHeader>
         <form onSubmit={submit}>
           <CardContent className="space-y-4">
@@ -98,34 +112,51 @@ export function AccountForm({ mode, enabled, legacyEnabled = false }: {
               <>
                 {visibleError && <p role="alert" className="text-sm text-destructive">{t(visibleError)}</p>}
                 {accepted && <p role="status" className="text-sm">{t('accepted')}</p>}
-                {available && (!redeem || token) && (
+                {available && (!confirming || token || codeFlow) && (
                   <div className="space-y-2">
-                    {redeem ? (
-                      <>
-                        <Label htmlFor="account-password">{t(legacy ? 'currentPassword' : 'password')}</Label>
-                        <Input id="account-password" name="password" type="password" required disabled={busy} value={password}
-                          onChange={(event) => setPassword(event.target.value)} maxLength={256}
-                          autoComplete={legacy ? 'current-password' : 'new-password'} />
-                      </>
-                    ) : (
+                    {(!confirming || codeFlow) && (
                       <>
                         <Label htmlFor="account-email">{t('email')}</Label>
                         <Input id="account-email" name="email" type="email" autoComplete="email" required disabled={busy}
                           maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} />
                       </>
                     )}
+                    {codeFlow && (
+                      <>
+                        <Label htmlFor="account-code">{t('code')}</Label>
+                        <Input id="account-code" name="code" inputMode="numeric" autoComplete="one-time-code"
+                          required pattern="[0-9]{6}" maxLength={6} disabled={busy} value={code}
+                          onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
+                      </>
+                    )}
+                    {confirming && (
+                      <>
+                        <Label htmlFor="account-password">{t(legacy ? 'currentPassword' : 'password')}</Label>
+                        <Input id="account-password" name="password" type="password" required disabled={busy} value={password}
+                          onChange={(event) => setPassword(event.target.value)} maxLength={256}
+                          autoComplete={legacy ? 'current-password' : 'new-password'} />
+                      </>
+                    )}
                     <Button type="submit" className="mt-2 w-full" disabled={busy}>
-                      {t(busy ? 'busy' : redeem ? 'confirm' : accepted ? 'resend' : 'send')}
+                      {t(busy ? 'busy' : confirming ? 'confirm' : legacy ? (accepted ? 'resend' : 'send') : 'sendCode')}
                     </Button>
                   </div>
                 )}
               </>
             )}
           </CardContent>
-          <CardFooter className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-primary">
-            <Link href={signInPath ?? loginLink(callbackUrl)}>{t('login')}</Link>
-            {redeem && !signInPath && <Link href={resend}>{t('newLink')}</Link>}
-          </CardFooter>
+          {!showModeSwitch && (
+            <CardFooter className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-primary">
+              <Link href={signInPath ?? loginLink(callbackUrl)}>{t('login')}</Link>
+              {codeFlow && !signInPath && available && (
+                <button type="button" className="hover:underline disabled:opacity-50" disabled={busy || !email.trim()}
+                  onClick={() => void send(false)}>{t('resendCode')}</button>
+              )}
+              {confirming && !codeFlow && !signInPath && (
+                <Link href={`/${requestMode}${legacy ? '?legacy=1' : ''}`}>{t(legacy ? 'newLink' : 'resendCode')}</Link>
+              )}
+            </CardFooter>
+          )}
         </form>
       </Card>
     </AuthFrame>

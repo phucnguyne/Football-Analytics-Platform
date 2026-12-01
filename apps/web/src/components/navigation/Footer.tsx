@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
+import { accountEmail } from '@/lib/account/identity'
 import { BrandLink } from './BrandLink'
 import { Container } from '@/components/ui/grid'
 
@@ -12,6 +13,7 @@ const categories = [
 export function Footer() {
   const t = useTranslations('Navigation')
   const common = useTranslations('Common')
+  const support = accountEmail.safeParse(process.env.AUTH_MAIL_GMAIL_USER)
 
   return (
     <footer className="border-t bg-card/65">
@@ -19,6 +21,10 @@ export function Footer() {
         <div className="col-span-2 md:col-span-1">
           <BrandLink />
           <p className="mt-3 text-sm text-muted-foreground">Football Analytics Pro</p>
+          {support.success && (
+            <a className="mt-2 inline-block text-sm text-muted-foreground hover:text-primary hover:underline"
+              href={`mailto:${support.data}`}>{t('support')}</a>
+          )}
         </div>
         {categories.map(({ label, links }) => (
           <div key={label}>

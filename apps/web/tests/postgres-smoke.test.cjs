@@ -89,6 +89,11 @@ function runPostgresChecks() {
       expect(link.search).toBe('')
       return new URLSearchParams(link.hash.slice(1)).get('token')
     }
+    function readCode(address, subject) {
+      const message = outbox.findLast((item) => item.to[0] === address && item.subject === subject)
+      expect(message?.text).toMatch(/^Verification code: [0-9]{6}$/m)
+      return message.text.match(/^Verification code: ([0-9]{6})$/m)[1]
+    }
 
     beforeAll(async () => {
       const keys = generateKeyPairSync('rsa', {
@@ -99,6 +104,7 @@ function runPostgresChecks() {
       Object.assign(process.env, {
         AUTH_ARGON2_WRITES: 'true', AUTH_PUBLIC_REGISTRATION: 'true', AUTH_REQUIRE_VERIFIED: 'true',
         AUTH_MAIL_PUBLIC_KEY: keys.publicKey, AUTH_MAIL_PRIVATE_KEY: keys.privateKey,
+        AUTH_MAIL_GMAIL_USER: '', AUTH_MAIL_GMAIL_APP_PASSWORD: '',
         AUTH_MAIL_FROM: 'test@example.com', RESEND_API_KEY: 'smoke-only',
       })
       global.fetch = jest.fn(async (url, options) => {
@@ -168,10 +174,12 @@ function runPostgresChecks() {
       expect(await prisma.authToken.count({ where: { email: address } })).toBe(1)
       expect(await prisma.user.count({ where: { normalizedEmail: address } })).toBe(0)
       await sendAccountEmails()
-      const token = readLink(address, 'Verify your email')
-      expect((await send(auth.reset, { token, password })).status).toBe(400)
-      expect((await send(auth.verify, { token, password }, { ...origin, origin: 'https://other.example' })).status).toBe(403)
-      const redemptions = await Promise.all([send(auth.verify, { token, password }), send(auth.verify, { token, password })])
+      const code = readCode(address, 'Verify your email')
+      const confirmation = { email: address, code, password }
+      expect((await send(auth.reset, confirmation)).status).toBe(400)
+      expect((await send(auth.verify, { ...confirmation, email: email('other') })).status).toBe(400)
+      expect((await send(auth.verify, confirmation, { ...origin, origin: 'https://other.example' })).status).toBe(403)
+      const redemptions = await Promise.all([send(auth.verify, confirmation), send(auth.verify, confirmation)])
       expect(redemptions.map((response) => response.status).sort()).toEqual([200, 400])
       const success = redemptions.find((response) => response.ok)
       expect(await success.json()).toEqual({ email: address, callbackPath: `/matches/${fixtureId}` })
@@ -206,9 +214,9 @@ function runPostgresChecks() {
       expect((await send(auth.forgot, { email: address })).status).toBe(202)
       expect((await send(auth.forgot, { email: email('unknown') })).status).toBe(202)
       await sendAccountEmails()
-      const reset = readLink(address, 'Reset your password')
-      expect((await send(auth.reset, { token: reset, password: nextPassword })).status).toBe(200)
-      expect((await send(auth.reset, { token: reset, password })).status).toBe(400)
+      const reset = { email: address, code: readCode(address, 'Reset your password'), password: nextPassword }
+      expect((await send(auth.reset, reset)).status).toBe(200)
+      expect((await send(auth.reset, reset)).status).toBe(400)
       expect(await prisma.pushSubscription.findUnique({ where: { endpoint: pushEndpoint } })).toBeNull()
       await expect(authOptions.callbacks.jwt({ token: device1 })).rejects.toThrow()
       await expect(authOptions.callbacks.jwt({ token: device2 })).rejects.toThrow()
@@ -217,16 +225,17 @@ function runPostgresChecks() {
       expect((await credentials(address, nextPassword)).id).toBe(user.id)
     }, 25_000)
 
-    test('legacy verification preserves ownership and expired links are rejected', async () => {
+    test('legacy verification preserves ownership and expired codes are rejected', async () => {
       const expiredEmail = email('expired')
       expect((await send(auth.register, { email: expiredEmail })).status).toBe(202)
       await sendAccountEmails()
-      const expired = readLink(expiredEmail, 'Verify your email')
+      const expired = readCode(expiredEmail, 'Verify your email')
       await prisma.authToken.updateMany({ where: { email: expiredEmail }, data: { expiresAt: new Date(0) } })
-      expect((await send(auth.verify, { token: expired, password })).status).toBe(400)
+      expect((await send(auth.verify, { email: expiredEmail, code: expired, password })).status).toBe(400)
 
-      expect(await credentials(legacyEmail)).toBeNull()
-      expect((await send(auth.register, { email: legacyEmail, legacy: true })).status).toBe(202)
+      expect(await credentials(legacyEmail, 'incorrect')).toBeNull()
+      expect(await prisma.authEmailJob.count({ where: { token: { email: legacyEmail } } })).toBe(0)
+      await expect(credentials(legacyEmail)).rejects.toThrow('AccountVerificationRequired')
       await sendAccountEmails()
       const token = readLink(legacyEmail, 'Verify your existing account')
       expect((await send(auth.verify, { token, password: 'incorrect', legacy: true })).status).toBe(400)
@@ -235,6 +244,28 @@ function runPostgresChecks() {
       expect(user.id).toBe(legacyId)
       await viewer(await issue(user))
       expect((await (await dashboard.GET()).json()).teams).toEqual([{ id: away, name: 'Smoke Away' }])
+    }, 15_000)
+
+    test('resending replaces a code and five incorrect guesses lock the active code', async () => {
+      const address = email('resend')
+      const request = { email: address }
+      expect((await send(auth.register, request)).status).toBe(202)
+      await sendAccountEmails()
+      const first = readCode(address, 'Verify your email')
+      await prisma.authToken.updateMany({ where: { email: address }, data: { createdAt: new Date(Date.now() - 61_000) } })
+      expect((await send(auth.register, request)).status).toBe(202)
+      await sendAccountEmails()
+      const current = readCode(address, 'Verify your email')
+      expect(current).not.toBe(first)
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const rejected = await send(auth.verify, { email: address, code: first, password })
+        expect(rejected.status).toBe(400)
+        expect(await rejected.json()).toEqual({ error: 'invalidCode' })
+      }
+      const active = await prisma.authToken.findFirst({ where: { email: address, consumedAt: null } })
+      expect(active).toMatchObject({ codeHash: expect.stringMatching(/^[a-f0-9]{64}$/), failedAttempts: 5 })
+      expect((await send(auth.verify, { email: address, code: current, password })).status).toBe(429)
     }, 15_000)
 
     test('competition and local season identities prevent cross-league reads', async () => {

@@ -4,11 +4,12 @@ import { getServerSession, type NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import prisma from "@app/database/src/client";
 import { normalizeEmail } from '@/lib/account/identity';
-import { argonWritesEnabled, emailVerificationRequired } from '@/lib/account/config';
+import { accountLinksEnabled, argonWritesEnabled, emailVerificationRequired } from '@/lib/account/config';
+import { requestAccountVerification } from '@/lib/account/lifecycle';
 import { hashPassword, isBcrypt, verifyPassword } from '@/lib/account/password';
-import { safeCallbackPath } from '@/lib/login-link';
+import { accountLoginErrors, safeCallbackPath } from '@/lib/login-link';
 import { env } from "@/lib/env";
-import { reserveLoginAttempt, resetLoginAttempts } from "@/lib/login-rate-limit";
+import { reserveAccountAttempt, reserveLoginAttempt, resetLoginAttempts } from "@/lib/login-rate-limit";
 
 const IDLE_SECONDS = 8 * 60 * 60;
 const ABSOLUTE_SECONDS = 7 * 24 * 60 * 60;
@@ -38,13 +39,23 @@ export const authOptions: NextAuthOptions = {
           const attempt = await reserveLoginAttempt(email, request.headers);
           if (!attempt) return null;
 
-          const select = { id: true, email: true, username: true, password: true, emailVerified: true,
+          const select = { id: true, email: true, username: true, password: true, emailVerified: true, role: true,
             normalizedEmail: true, credentialVersion: true } as const;
           const user = await prisma.user.findUnique({ where: { normalizedEmail: email }, select })
             ?? await prisma.user.findUnique({ where: { email: originalEmail.trim() }, select });
 
-          if (!await verifyPassword(password, user?.password) || !user?.password ||
-              (emailVerificationRequired() && (!user.emailVerified || !user.normalizedEmail))) return null;
+          if (!await verifyPassword(password, user?.password) || !user?.password) return null;
+
+          if (emailVerificationRequired() && (!user.emailVerified || !user.normalizedEmail)) {
+            if (user.role !== 'USER' || !user.normalizedEmail || !accountLinksEnabled('LEGACY_VERIFY')) {
+              throw new Error(accountLoginErrors.support);
+            }
+            if (await reserveAccountAttempt('ask:LEGACY_VERIFY', email, request.headers)) {
+              const locale = request.body?.locale === 'vi' ? 'vi' : 'en';
+              await requestAccountVerification('LEGACY_VERIFY', email, locale, request.body?.callbackUrl);
+            }
+            throw new Error(accountLoginErrors.verification);
+          }
 
           if (argonWritesEnabled() && isBcrypt(user.password) && user.normalizedEmail) {
             const upgraded = await hashPassword(password);
@@ -56,6 +67,8 @@ export const authOptions: NextAuthOptions = {
           await resetLoginAttempts(attempt);
           return { id: user.id, email: user.email, name: user.username, credentialVersion: user.credentialVersion };
         } catch (error) {
+          if (error instanceof Error && (error.message === accountLoginErrors.verification ||
+              error.message === accountLoginErrors.support)) throw error;
           console.error("Credentials sign-in failed", error instanceof Error ? error.name : "UnknownError");
           return null;
         }
