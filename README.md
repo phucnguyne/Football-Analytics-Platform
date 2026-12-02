@@ -667,22 +667,36 @@ their starting teams match the local fixture.
 
 ### Recorded Premier League player analytics
 
-Apply migrations before running the importers. The player profile and Similar
-Players can read existing API-Football season snapshots. Similar Players and
-the imported positional average compare the player's season and position
-against peers with at least 90 recorded minutes. Highlightly season totals are
-calculated from the available imported match rows, so the matches played value
-also shows the coverage of a partial import.
+Apply migrations before running the importers. Player profiles and Compare use
+stored API-Football season snapshots and aggregates from verified match rows.
+Compare labels each player's season, source and match coverage. Similar Players
+and the positional average use peers in the same season and position with at
+least 90 recorded minutes.
 
 Set `HIGHLIGHTLY_API_KEY` in `packages/database/.env.development` or the shell.
 The first run previews matching and coverage. Add `--write` to save rows.
 Player match imports use existing local fixtures and player mappings. The
 API-Football option requires previously linked fixture and player IDs. Use
-`--offset=N` to process the next group of fixtures in the season.
+`--league="Competition Name"` to select another synced competition. After a
+provider quota pause, `--missing-only` skips fixtures with appearances already
+stored from that source. To revisit a partial fixture import after fixing player
+mappings or to refresh saves and goals conceded on existing goalkeeper rows,
+omit `--missing-only` and use `--offset=N` to target the batch.
 
 ```bash
 pnpm db:import-player-matches development --source=highlightly --season=2026 --limit=10
+pnpm db:import-player-matches development --source=highlightly --season=2026 --limit=40 --missing-only --write
 pnpm db:import-player-matches development --source=api-football --season=2024 --limit=10 --write
+```
+
+The player profile can show Opta season totals from a `pl-catalogue` snapshot.
+The import checks player name and date of birth, club membership and the
+finished fixtures behind each player’s appearance count. The profile shows the
+export date and match count with the Opta totals. The local preview uses the
+[non-commercial dataset terms](https://github.com/oladeeayo/pl-catalogue#license-and-attribution).
+
+```bash
+pnpm db:import-player-opta development --data=/path/to/pl-catalogue/data/2026-27 --write
 ```
 
 For historical action heatmaps, download the [Wyscout public dataset](https://doi.org/10.6084/m9.figshare.c.4415000)

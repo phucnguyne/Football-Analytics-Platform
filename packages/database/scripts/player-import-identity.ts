@@ -21,6 +21,14 @@ export function uniqueMatch<T>(rows: readonly T[], condition: (row: T) => boolea
   return matches.length === 1 ? matches[0] : undefined
 }
 
+export function playerByNameAndBirthDate<T extends { name: string; dateOfBirth: Date | null }>(
+  players: readonly T[], birthDate: string, names: (string | undefined)[],
+) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(birthDate)) return undefined
+  const keys = new Set(names.map(nameKey).filter(Boolean))
+  return uniqueMatch(players, (player) => player.dateOfBirth?.toISOString().slice(0, 10) === birthDate && keys.has(nameKey(player.name)))
+}
+
 export function rosterNameMatches(local: string, shortName?: string, fullName?: string) {
   const tokens = (name: string | undefined) => (name ?? '').trim().split(/\s+/).map(nameKey).filter(Boolean)
   const localWords = tokens(local)
@@ -59,4 +67,15 @@ export function splitCsvRow(line: string) {
   }
   if (quoted) throw new Error('Unclosed quoted CSV field')
   return [...parts, field]
+}
+
+export function parsePlayerCsv(contents: string, label: string, required: string[]) {
+  const [header, ...rows] = contents.replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/)
+  const fields = splitCsvRow(header)
+  if (!required.every((column) => fields.includes(column))) throw new Error(`Missing required columns in ${label}`)
+  return rows.map((row) => {
+    const values = splitCsvRow(row)
+    if (values.length !== fields.length) throw new Error(`Invalid CSV row in ${label}`)
+    return Object.fromEntries(fields.map((field, index) => [field, values[index]]))
+  })
 }

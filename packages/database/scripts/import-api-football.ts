@@ -31,8 +31,9 @@ interface PlayerRecord {
   statistics: {
     team?: { id?: number }
     league?: { id?: number; name?: string; season?: number }
-    games?: { appearences?: number | null; appearances?: number | null; minutes?: number | null }
-    goals?: { total?: number | null; assists?: number | null; saves?: number | null }
+    games?: { appearences?: number | null; appearances?: number | null; minutes?: number | null; rating?: string | null }
+    goals?: { total?: number | null; assists?: number | null; saves?: number | null; conceded?: number | null }
+    passes?: { total?: number | null }
     shots?: { total?: number | null }
     tackles?: { total?: number | null; interceptions?: number | null }
     dribbles?: { success?: number | null; attempts?: number | null }
@@ -105,13 +106,19 @@ function readMetrics(row: PlayerRecord['statistics'][number]) {
     ? Number((total * 90 / minutes).toFixed(2)) : null
   const attempts = nullableNumber(row.dribbles?.attempts)
   const success = nullableNumber(row.dribbles?.success)
+  const saves = nullableNumber(row.goals?.saves)
+  const goalsConceded = nullableNumber(row.goals?.conceded)
+  const shotsFaced = saves !== null && goalsConceded !== null ? saves + goalsConceded : 0
+  const rating = row.games?.rating?.trim()
   return {
     matchesPlayed: nullableNumber(row.games?.appearences ?? row.games?.appearances), minutesPlayed: minutes,
     goals: nullableNumber(row.goals?.total), assists: nullableNumber(row.goals?.assists),
     xG: null, xA: null, shotsPer90: per90(row.shots?.total), passCompletion: null, progressivePasses: null,
     tacklesPer90: per90(row.tackles?.total), interceptions: per90(row.tackles?.interceptions),
     dribblesSuccess: attempts && success !== null ? Number((success * 100 / attempts).toFixed(2)) : null,
-    savesPer90: per90(row.goals?.saves), savePercentage: null,
+    saves, goalsConceded, savesPer90: per90(saves), goalsConcededPer90: per90(goalsConceded),
+    savePercentage: saves !== null && shotsFaced > 0 ? Number((saves * 100 / shotsFaced).toFixed(2)) : null,
+    passesPer90: per90(row.passes?.total), averageRating: rating ? nullableNumber(Number(rating)) : null,
     season: year, competition: row.league?.name ?? 'Premier League',
   }
 }
@@ -126,7 +133,7 @@ async function main() {
     throw new Error('Specify --season=YYYY and optional --team or --from-team, --page and --pages; add --write to persist')
   }
   if (leagueId !== 39) throw new Error('This import is configured for API-Football Premier League (39)')
-  const season = await db.season.findUnique({ where: { leagueId_year: { leagueId: 2021, year } },
+  const season = await db.season.findFirst({ where: { league: { name: 'Premier League' }, year },
     select: { id: true, teams: { select: { team: { select: { id: true, name: true, shortName: true } } } } } })
   if (!season) throw new Error(`Import the official football-data.org Premier League season ${year} first`)
 

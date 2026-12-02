@@ -25,7 +25,25 @@ async function audit() {
       ? await tx.$queryRaw`SELECT migration_name AS name FROM public._prisma_migrations
           WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`
       : null
-    return { migrations, provenanceColumns: schema, players, stats, events, matchStats }
+    const tables = await tx.$queryRaw<{ available: boolean }[]>`SELECT
+      to_regclass('public.player_match_stats') IS NOT NULL AND
+      to_regclass('public.api_football_player_seasons') IS NOT NULL AND
+      to_regclass('public.player_pitch_points') IS NOT NULL AS available`
+    const playerCoverage = tables[0]?.available ? {
+      fixtures: await tx.$queryRaw`SELECT s."leagueId", s.year, COUNT(m.id)::int AS finished
+        FROM public.seasons s LEFT JOIN public.matches m ON m."seasonId" = s.id AND m.status = 'FINISHED'
+        WHERE s."isCurrent" OR s.year >= 2024 GROUP BY 1, 2 ORDER BY 2 DESC, 1`,
+      appearances: await tx.$queryRaw`SELECT p.source, s.year, COUNT(*)::int AS rows,
+        COUNT(DISTINCT p."matchId")::int AS matches, COUNT(DISTINCT p."playerId")::int AS players
+        FROM public.player_match_stats p JOIN public.matches m ON m.id = p."matchId"
+        LEFT JOIN public.seasons s ON s.id = m."seasonId" GROUP BY 1, 2 ORDER BY 2 DESC, 1`,
+      snapshots: await tx.$queryRaw`SELECT s."leagueId", s.year, COUNT(*)::int AS rows
+        FROM public.api_football_player_seasons p JOIN public.seasons s ON s.id = p."seasonId"
+        GROUP BY 1, 2 ORDER BY 2 DESC, 1`,
+      positions: await tx.$queryRaw`SELECT source, season, COUNT(*)::int AS points,
+        COUNT(DISTINCT "playerId")::int AS players FROM public.player_pitch_points GROUP BY 1, 2 ORDER BY 2 DESC, 1`,
+    } : null
+    return { migrations, provenanceColumns: schema, players, stats, events, matchStats, playerCoverage }
   }, { timeout: 15000 })
   console.log(JSON.stringify(report, null, 2))
 }
