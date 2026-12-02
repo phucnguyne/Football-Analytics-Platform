@@ -147,7 +147,7 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
             <h3 className="text-lg font-bold">{t('formTrend')}</h3>
             <DataSourceLabel kind="real" detail={data.source === 'highlightly' ? 'Highlightly' : data.source === 'api-football' ? 'API-Football' : 'StatsBomb Open Data'} />
             <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-              Last {matches.length} Matches
+              {t('mapCoverage', { count: matches.length })}
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -200,18 +200,18 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
           <div>
             <span className="text-xs font-bold text-foreground block">{t('ratingHistory')}</span>
             <span className="text-[11px] text-muted-foreground">
-              Last 5 matches avg rating: <strong className="text-primary">{summary.last5Rating ?? '—'}</strong>
+              {t('recentAverageRating', { count: Math.min(5, matches.length) })} <strong className="text-primary">{summary.last5Rating ?? '—'}</strong>
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-4 text-xs">
           <div className="text-right">
-            <span className="text-[10px] text-muted-foreground block uppercase font-bold">{t('goalsL5')}</span>
+            <span className="text-[10px] text-muted-foreground block uppercase font-bold">{t('recentGoals')}</span>
             <span className="font-bold text-emerald-400">{summary.totalGoalsLast5 ?? '—'}</span>
           </div>
           <div className="text-right border-l pl-4">
-            <span className="text-[10px] text-muted-foreground block uppercase font-bold">{t('assistsL5')}</span>
+            <span className="text-[10px] text-muted-foreground block uppercase font-bold">{t('recentAssists')}</span>
             <span className="font-bold text-sky-400">{summary.totalAssistsLast5 ?? '—'}</span>
           </div>
           <div className="text-right border-l pl-4">
@@ -237,8 +237,8 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
           <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
             <defs>
               <linearGradient id="ratingGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.4} />
-                <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.0} />
+                <stop offset="0%" stopColor="var(--color-primary)" stopOpacity={0.4} />
+                <stop offset="100%" stopColor="var(--color-primary)" stopOpacity={0.0} />
               </linearGradient>
               <linearGradient id="xgGradient" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.35} />
@@ -271,10 +271,10 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
                 type="monotone"
                 dataKey="rating"
                 name="Rating"
-                stroke="hsl(var(--primary))"
+                stroke="var(--color-primary)"
                 strokeWidth={2.5}
                 fill="url(#ratingGradient)"
-                dot={{ stroke: 'hsl(var(--primary))', strokeWidth: 2, r: 4, fill: '#0f172a' }}
+                dot={{ stroke: 'var(--color-primary)', strokeWidth: 2, r: 4, fill: 'var(--color-card)' }}
                 activeDot={{ r: 6, stroke: '#ffffff', strokeWidth: 2 }}
               />
             )}

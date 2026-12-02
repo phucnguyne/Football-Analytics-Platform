@@ -7,7 +7,7 @@ jest.mock('@/lib/env', () => ({ env: {
 } }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
-  default: { team: { findUnique: jest.fn() }, player: { findMany: jest.fn() }, match: { findMany: jest.fn() } },
+  default: { $queryRaw: jest.fn(), team: { findUnique: jest.fn() }, player: { findMany: jest.fn(), findUnique: jest.fn() }, match: { findMany: jest.fn() } },
 }))
 jest.mock('@/lib/api-football', () => ({
   ...jest.requireActual('@/lib/api-football'),
@@ -17,6 +17,7 @@ jest.mock('@/lib/api-football', () => ({
 const prisma = require('@app/database/src/client').default
 const { getApiFootballTeamSquad } = require('@/lib/api-football')
 const { GET } = require('@/app/api/persons/route')
+const { GET: photo } = require('@/app/api/persons/[playerId]/photo/route')
 
 const team = { id: 57, name: 'Arsenal FC', shortName: 'Arsenal', crest: null }
 const officialPlayer = { id: 101, name: 'Martin Ødegaard', position: 'Midfielder' }
@@ -28,6 +29,7 @@ beforeEach(() => {
   prisma.team.findUnique.mockResolvedValue(team)
   prisma.player.findMany.mockResolvedValue([])
   prisma.match.findMany.mockResolvedValue([])
+  prisma.$queryRaw.mockResolvedValue([])
   getApiFootballTeamSquad.mockResolvedValue([])
 })
 afterEach(() => { global.fetch = originalFetch })
@@ -45,12 +47,41 @@ test('team 57 serves official player IDs even when the stored roster and API-Foo
   expect(global.fetch).toHaveBeenCalledTimes(1)
 })
 
+test('searches a competition roster when no local profiles match', async () => {
+  const madrid = { id: 86, name: 'Real Madrid CF', shortName: 'Real Madrid', squad: [{ id: 102, name: 'Jude Bellingham' }] }
+  global.fetch.mockResolvedValue(Response.json({ teams: [madrid] }))
+  const response = await GET(new NextRequest('http://localhost/api/persons?competition=PD&query=bellingham+jude'))
+
+  expect(response.status).toBe(200)
+  expect((await response.json()).players).toEqual([
+    expect.objectContaining({ id: 102, team: expect.objectContaining({ id: 86 }) }),
+  ])
+  expect(global.fetch).toHaveBeenCalledWith('https://provider.example/competitions/PD/teams', expect.any(Object))
+  expect(prisma.player.findMany).not.toHaveBeenCalled()
+})
+
 test('an unmatched search term returns an empty result without calling API-Football', async () => {
   global.fetch.mockResolvedValue(Response.json({ ...team, squad: [officialPlayer] }))
   const response = await GET(request('&query=missing'))
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({ players: [] })
   expect(getApiFootballTeamSquad).not.toHaveBeenCalled()
+})
+
+test('team roster returns the full verified squad and includes alternate-source players with local IDs', async () => {
+  const squad = [officialPlayer, ...Array.from({ length: 27 }, (_, index) => ({
+    id: 200 + index, name: `Squad Member ${index}`, position: 'Forward',
+  }))]
+  prisma.player.findMany.mockResolvedValue([{ id: 50, name: 'Bukayo Saka', apiFootballId: 99 }])
+  getApiFootballTeamSquad.mockResolvedValue([{ id: 99, name: 'B. Saka', number: 7 }])
+  global.fetch.mockImplementation(async () => Response.json({ ...team, squad }))
+
+  const response = await GET(request())
+  const { players } = await response.json()
+  expect(players).toHaveLength(29)
+  expect(players).toContainEqual(expect.objectContaining({ id: 50, name: 'Bukayo Saka', shirtNumber: 7 }))
+  const search = await GET(request('&query=odegaard'))
+  expect((await search.json()).players).toEqual([expect.objectContaining({ id: officialPlayer.id })])
 })
 
 test('a failed provider request falls back to the local roster and skips placeholder players', async () => {
@@ -69,6 +100,47 @@ test('API-Football enriches the existing identity without replacing its ID', asy
   const response = await GET(request())
   expect(response.status).toBe(200)
   expect((await response.json()).players[0]).toMatchObject({ id: 101, shirtNumber: 7, photo: 'fixture-photo' })
+})
+
+test('a verified photo ID takes precedence over another candidate with the same name', async () => {
+  const player = { id: 101, name: 'Bukayo Saka', position: 'Forward' }
+  prisma.player.findMany.mockResolvedValue([{ ...player, apiFootballId: 1460 }])
+  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [player] }))
+  getApiFootballTeamSquad.mockResolvedValue([{ id: 999, name: 'B. Saka', photo: 'https://media.api-sports.io/football/players/999.png' }])
+  const response = await GET(request())
+  expect((await response.json()).players[0].photo).toBe('https://media.api-sports.io/football/players/1460.png')
+})
+
+test('portrait lookup uses the player ID and accepts name matches with a verified birth date', async () => {
+  prisma.player.findUnique.mockResolvedValue({ name: 'Example Player', apiFootballId: null, dateOfBirth: new Date('2000-01-02'), teams: [] })
+  global.fetch.mockResolvedValue(Response.json({ response: [
+    { player: { id: 900, name: 'Example Player', birth: { date: '2002-01-02' } } },
+    { player: { id: 600, name: 'E. Player', firstname: 'Example', lastname: 'Player', birth: { date: '2000-01-02' } } },
+  ] }))
+  const context = { params: Promise.resolve({ playerId: '101' }) }
+  const response = await photo(new NextRequest('http://localhost/api/persons/101/photo?name=Another%20Player'), context)
+  expect(global.fetch).toHaveBeenCalledWith(expect.objectContaining({ href: 'https://squad.example/players/profiles?search=Player' }), expect.anything())
+  expect(response.headers.get('location')).toBe('https://media.api-sports.io/football/players/600.png')
+})
+
+test('a shared comparison link can recover the portrait by the exact player ID in its club roster', async () => {
+  prisma.player.findUnique.mockResolvedValue({ name: 'Example Player', apiFootballId: null, teams: [] })
+  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [
+    { id: 95, name: 'Example Player', photo: 'https://media.api-sports.io/football/players/95.png' },
+    { id: 101, name: 'Example Player', photo: 'https://media.api-sports.io/football/players/101.png' },
+  ] }))
+  const response = await photo(new NextRequest('http://localhost/api/persons/101/photo?teamId=57'), { params: Promise.resolve({ playerId: '101' }) })
+  expect(response.headers.get('location')).toBe('https://media.api-sports.io/football/players/101.png')
+})
+
+test('portrait lookup serves a placeholder when more than one identity matches', async () => {
+  prisma.player.findUnique.mockResolvedValue({ name: 'Example Player', apiFootballId: null, dateOfBirth: new Date('2000-01-02'), teams: [] })
+  global.fetch.mockResolvedValue(Response.json({ response: [900, 600].map((id) => ({
+    player: { id, name: 'Example Player', birth: { date: '2000-01-02' } },
+  })) }))
+  const response = await photo(new NextRequest('http://localhost/api/persons/101/photo'), { params: Promise.resolve({ playerId: '101' }) })
+  expect(response.headers.get('location')).toBeNull()
+  expect(response.headers.get('content-type')).toBe('image/svg+xml')
 })
 
 test('a temporary provider failure with no real fallback retains a 503', async () => {

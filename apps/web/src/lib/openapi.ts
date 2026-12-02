@@ -188,8 +188,8 @@ for (const [subpath, summary] of [
   ['similar', 'Similar player profiles'],
 ]) add(`/api/persons/{playerId}/${subpath}`, 'get', summary, { tag: 'Players', failures: [400, 404, 500, 502, 503] })
 add('/api/persons/{playerId}/photo', 'get', 'Redirect to a player photo or return a placeholder', {
-  tag: 'Players', media: 'image/svg+xml', schema: text, params: [query('name', text, 'Player name', true)], failures: [400],
-  extraResponses: { 307: { description: 'Redirect to a Wikimedia photo' } },
+  tag: 'Players', media: 'image/svg+xml', schema: text, params: [teamId], failures: [400],
+  extraResponses: { 307: { description: 'Redirect to the verified player portrait' } },
 })
 add('/api/persons/compare', 'get', 'Compare two players', {
   tag: 'Players', params: [

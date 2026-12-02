@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
+import type { PlayerOptaSeason } from '@app/database'
 import { env } from '@/lib/env'
 import { getPlayerSeasonMetricsForTeam, apiFootballSeasonYear } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { eligibleSeasonPeers, getPositionalAverages, getRecordedPlayerSeason } from '@/lib/player-seasons'
 import { getLineupPlayerProfile } from '@/lib/lineup-profiles'
+
+type OptaProfile = Pick<PlayerOptaSeason, 'exportedAt' | 'matchesPlayed' | 'minutesPlayed' | 'metrics'> & {
+  team: string
+  season: number
+}
 
 export async function GET(
   _req: NextRequest,
@@ -48,7 +54,17 @@ export async function GET(
 
     const trustedStats = player.stats?.dataSource === 'REAL' ? player.stats : null
     const currentTeam = player.teams.find(({ to }) => to === null)?.team
-    const recorded = trustedStats ? null : await getRecordedPlayerSeason(player, currentTeam?.id)
+    const [recorded, [opta]] = await Promise.all([
+      trustedStats ? null : getRecordedPlayerSeason(player, currentTeam?.id),
+      prisma.$queryRaw<OptaProfile[]>`
+        SELECT p."exportedAt", p."matchesPlayed", p."minutesPlayed", p.metrics, t.name AS team, s.year AS season
+        FROM "opta_player_seasons" p
+        JOIN teams t ON t.id = p."teamId"
+        JOIN seasons s ON s.id = p."seasonId"
+        WHERE p."playerId" = ${id} AND (${currentTeam?.id ?? null}::int IS NULL OR p."teamId" = ${currentTeam?.id ?? null})
+        ORDER BY s.year DESC, p."exportedAt" DESC, p."teamId" ASC LIMIT 1
+      `,
+    ])
     const providerStats = recorded?.target.stats ?? (!trustedStats && currentTeam
       ? await getPlayerSeasonMetricsForTeam(player.name, currentTeam.name, apiFootballSeasonYear()).catch(() => null)
       : null)
@@ -89,10 +105,12 @@ export async function GET(
       stats: trustedStats ?? (providerStats ? { ...providerStats, dataSource: 'REAL', yellowCards: null, redCards: null } : null),
       statsSource: trustedStats ? 'database' : recorded?.source ?? (providerStats ? 'api-football' : 'unavailable'),
       statsSeason: databaseSeason?.year ?? recorded?.season ?? providerStats?.season ?? null,
-      statsTeam: recorded?.source === 'api-football' ? recorded.target.team?.name ?? null : null,
-      statsTeamId: recorded?.source === 'api-football' ? recorded.target.team?.id ?? null : null,
+      statsCoverage: recorded?.coverage ?? (trustedStats || providerStats ? 'season' : null),
+      statsTeam: recorded?.target.team?.name ?? null,
+      statsTeamId: recorded?.target.team?.id ?? null,
+      optaSeason: opta ?? null,
       positionalAverages: recorded
-        ? getPositionalAverages(eligibleSeasonPeers(recorded.cohort, id))
+        ? getPositionalAverages(eligibleSeasonPeers(recorded.cohort, id), player.position === 'GOALKEEPER')
         : positionalStats?._avg ?? null,
     }
 

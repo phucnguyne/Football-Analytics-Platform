@@ -17,6 +17,7 @@ interface PlayerHeatmapProps {
   playersList?: PlayerOption[]
   singlePlayerMode?: boolean
   selectedPlayerId?: number
+  actionCounts?: { total: string; box: string }
 }
 
 export function PlayerHeatmap({
@@ -25,6 +26,7 @@ export function PlayerHeatmap({
   playersList = [],
   singlePlayerMode = false,
   selectedPlayerId: initialPlayerId,
+  actionCounts,
 }: PlayerHeatmapProps) {
   const [selectedId, setSelectedId] = useState<number | 'team'>(
     singlePlayerMode && initialPlayerId ? initialPlayerId : 'team'
@@ -210,7 +212,7 @@ export function PlayerHeatmap({
             <span className="text-muted-foreground uppercase tracking-wider text-[10px]">
               Pitch Thirds Activity
             </span>
-            <span>{currentZones.totalTouches} Touches</span>
+            <span>{actionCounts?.total ?? `${currentZones.totalTouches} Touches`}</span>
           </div>
 
           <div className="h-3 w-full rounded-md overflow-hidden flex bg-muted">
@@ -244,7 +246,7 @@ export function PlayerHeatmap({
             <span className="text-muted-foreground uppercase tracking-wider text-[10px]">
               Flank Bias & Operating Corridor
             </span>
-            <span className="text-amber-500">{currentZones.boxTouches} Box Touches</span>
+            <span className="text-amber-500">{actionCounts?.box ?? `${currentZones.boxTouches} Box Touches`}</span>
           </div>
 
           <div className="h-3 w-full rounded-md overflow-hidden flex bg-muted">

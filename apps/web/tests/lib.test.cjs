@@ -1,10 +1,25 @@
 const { toCsv } = require('@/lib/data-export')
 const { dataSourceFor } = require('@/lib/data-source')
-const { escapeSearchTerm, splitFixtureQuery } = require('@/lib/search')
+const { escapeSearchTerm, searchPlayerNames, splitFixtureQuery } = require('@/lib/search')
 const { computeMatchProbabilities, poisson } = require('@/lib/poisson')
 const { parseSeasonIdentifier } = require('@/lib/competition-seasons')
 const { getMatchdays, getUpcomingFixtures } = require('@/lib/match-schedule')
 const { endpointSchema, subscriptionSchema } = require('@/lib/push-subscription')
+const { isGoalkeeper, normalizeRadarMetric, playerMetricValue, playerRadarMetrics, playerTableMetrics } = require('@/lib/player-metrics')
+
+test('only goalkeepers have a separate radar and table metric set', () => {
+  const outfield = ['DEFENDER', 'Central Midfield', 'FORWARD'].map(isGoalkeeper)
+  expect(outfield).toEqual([false, false, false])
+  expect(isGoalkeeper('Goalkeeper')).toBe(true)
+  expect(isGoalkeeper('GK')).toBe(true)
+  expect(playerRadarMetrics(true)).toContain('savesPer90')
+  expect(playerTableMetrics(true)).not.toContain('shotsPer90')
+  expect(playerRadarMetrics(false)).toContain('shotsPer90')
+  expect(playerTableMetrics(false)).not.toContain('savePercentage')
+  expect(normalizeRadarMetric('goalsConcededPer90', 0.5)).toBeGreaterThan(normalizeRadarMetric('goalsConcededPer90', 2))
+  expect(playerMetricValue({ saves: 0 }, 'saves')).toBe(0)
+  expect(playerMetricValue({}, 'saves')).toBeNull()
+})
 
 test('quotes CSV text, preserves signed numbers, and neutralizes formulas', () => {
   expect(toCsv(['Đội', 'Điểm'], [['Arsenal, "FC"', -3], ['  =2+2', null]]))
@@ -25,6 +40,17 @@ test('uses literal substring searches and parses two-team queries', () => {
   expect(escapeSearchTerm('50%_\\')).toBe('50\\%\\_\\\\')
   expect(splitFixtureQuery('Manchester City VS. Liverpool')).toEqual(['Manchester City', 'Liverpool'])
   expect(splitFixtureQuery('Paris Saint-Germain')).toBeNull()
+})
+
+test('player name search folds marks and punctuation, accepts reversed names, and ranks exact matches first', () => {
+  const players = ['Martin Ødegaard', 'Bukayo Saka', 'Matt O’Riley', 'Trent Alexander-Arnold', 'Adrien Saka', 'Saka']
+    .map((name) => ({ name }))
+  expect(searchPlayerNames(players, 'odegaard')).toEqual([{ name: 'Martin Ødegaard' }])
+  expect(searchPlayerNames(players, 'saka buk')).toEqual([{ name: 'Bukayo Saka' }])
+  expect(searchPlayerNames(players, 'oriley')).toEqual([{ name: 'Matt O’Riley' }])
+  expect(searchPlayerNames(players, 'alexander arnold')).toEqual([{ name: 'Trent Alexander-Arnold' }])
+  expect(searchPlayerNames(players, 'saka')[0]).toEqual({ name: 'Saka' })
+  expect(searchPlayerNames(players, '...')).toEqual([])
 })
 
 test('builds symmetric Poisson outcomes for equal-scoring teams', () => {

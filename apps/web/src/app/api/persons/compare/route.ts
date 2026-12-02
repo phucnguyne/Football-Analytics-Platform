@@ -6,6 +6,8 @@ import { generateComparisonVerdict, getPlayerStyleTags } from '@/lib/player-anal
 import { env } from '@/lib/env'
 import { apiFootballSeasonYear, getApiFootballLeagueId, getPlayerSeasonMetricsForTeam, type PlayerSeasonMetrics } from '@/lib/api-football'
 import { getCompetition } from '@/lib/competition-seasons'
+import { getPlayerComparisonSeasons } from '@/lib/player-seasons'
+import { isGoalkeeper, playerMetricValue, playerTableMetrics } from '@/lib/player-metrics'
 
 interface ProviderPerson {
   id: number
@@ -129,11 +131,13 @@ async function load(req: NextRequest) {
 
     type DatabaseComparisonStats = NonNullable<typeof p1.stats> &
       Pick<PlayerSeasonMetrics, 'savesPer90' | 'savePercentage'>
-    type ComparisonStats = PlayerSeasonMetrics | DatabaseComparisonStats | null
-    let player1Stats: ComparisonStats = null
-    let player2Stats: ComparisonStats = null
-    let statsSource: 'API-Football' | 'database' | null = null
-    let statsSeason: number | null = null
+    type Candidate = {
+      stats: PlayerSeasonMetrics | DatabaseComparisonStats
+      season: number
+      competition: string
+      source: 'Highlightly' | 'API-Football' | 'database'
+      coverage: 'season' | 'matches'
+    }
 
     const [team1, team2] = await Promise.all([
       getTeamForComparison(p1TeamId, p1.teams[0]?.team),
@@ -142,68 +146,68 @@ async function load(req: NextRequest) {
     if ((p1TeamId && !team1) || (p2TeamId && !team2)) {
       return NextResponse.json({ error: 'selected team not found' }, { status: 404 })
     }
-    const team1Name = team1?.name
-    const team2Name = team2?.name
     const season = apiFootballSeasonYear()
     const availableSeasons = env.API_FOOTBALL_SEASON ? [season] : [season, season - 1]
-
-    if (team1 && team2) {
-      const snapshots = await prisma.playerSeasonSnapshot.findMany({
-        where: { OR: [{ playerId: p1Id, teamId: team1.id }, { playerId: p2Id, teamId: team2.id }] },
-        select: { playerId: true, seasonId: true, season: { select: { year: true, leagueId: true } }, metrics: true },
-        orderBy: [{ season: { year: 'desc' } }, { seasonId: 'asc' }],
-      })
-      for (const first of snapshots.filter(({ playerId }) => playerId === p1Id)) {
-        if (competition1 && first.season.leagueId !== competition1.id) continue
-        const second = snapshots.find(({ playerId, seasonId, season }) => playerId === p2Id &&
-          (competition2 ? season.leagueId === competition2.id && season.year === first.season.year
-            : seasonId === first.seasonId))
-        if (!second) continue
-        player1Stats = first.metrics as unknown as PlayerSeasonMetrics
-        player2Stats = second.metrics as unknown as PlayerSeasonMetrics
-        statsSource = 'API-Football'
-        statsSeason = first.season.year
-        break
-      }
-    }
-    if (!statsSource && team1Name && team2Name) {
-      const metrics = (player: string, team: string, year: number, competition?: string) => (
-        competition ? getPlayerSeasonMetricsForTeam(player, team, year, getApiFootballLeagueId(competition))
-          : getPlayerSeasonMetricsForTeam(player, team, year)
-      ).catch(() => null)
-      for (const season of availableSeasons) {
-        const [apiFootballStats1, apiFootballStats2] = await Promise.all([
-          metrics(p1.name, team1Name, season, competition1?.code),
-          metrics(p2.name, team2Name, season, competition2?.code),
-        ])
-        if (apiFootballStats1 && apiFootballStats2) {
-          player1Stats = apiFootballStats1
-          player2Stats = apiFootballStats2
-          statsSource = 'API-Football'
-          statsSeason = season
-          break
+    const candidates = async (player: typeof p1, team: ComparisonTeam | undefined, competition: typeof competition1) => {
+      if (!team) return []
+      const rows: Candidate[] = await getPlayerComparisonSeasons(player.id, team.id, competition)
+      const trusted = player.stats
+      if (trusted?.dataSource === 'REAL' && trusted.seasonId && player.teams.length > 0 &&
+        player.teams.every((membership) => membership.team.id === team.id)) {
+        const persisted = await prisma.season.findUnique({
+          where: { id: trusted.seasonId }, select: { year: true, league: { select: { id: true, name: true } } },
+        })
+        if (persisted && (!competition || persisted.league.id === competition.id || persisted.league.name === competition.name)) {
+          rows.push({ stats: { ...trusted, savesPer90: null, savePercentage: null }, season: persisted.year,
+            competition: persisted.league.name, source: 'database', coverage: 'season' })
         }
       }
+      return rows
     }
-
-    if (!statsSource && p1.stats?.dataSource === 'REAL' && p2.stats?.dataSource === 'REAL' &&
-      p1.stats.seasonId && p1.stats.seasonId === p2.stats.seasonId &&
-      team1 && p1.teams.length > 0 && p1.teams.every(({ team }) => team.id === team1.id) &&
-      team2 && p2.teams.length > 0 && p2.teams.every(({ team }) => team.id === team2.id)) {
-      statsSource = 'database'
-      player1Stats = { ...p1.stats, savesPer90: null, savePercentage: null }
-      player2Stats = { ...p2.stats, savesPer90: null, savePercentage: null }
-      const dbSeason = await prisma.season.findUnique({ where: { id: p1.stats.seasonId }, select: { year: true } })
-      statsSeason = dbSeason?.year ?? null
+    const [first, second] = await Promise.all([candidates(p1, team1, competition1), candidates(p2, team2, competition2)])
+    const compatible = (a: Candidate, b: Candidate) => a.season === b.season && a.source === b.source &&
+      a.coverage === b.coverage && (a.competition === b.competition || (!!competition1 && !!competition2))
+    const rank = (a: Candidate, b: Candidate) => b.season - a.season ||
+      Number(b.coverage === 'season') - Number(a.coverage === 'season') ||
+      (b.stats.matchesPlayed ?? 0) - (a.stats.matchesPlayed ?? 0)
+    const shared = () => {
+      first.sort(rank)
+      second.sort(rank)
+      for (const a of first) {
+        const b = second.find((candidate) => compatible(a, candidate))
+        if (b) return [a, b] as const
+      }
+      return null
     }
+    if (!shared()) {
+      const provider = async (rows: Candidate[], player: typeof p1, team: ComparisonTeam | undefined,
+        year: number, competition: typeof competition1) => {
+        const leagueId = competition ? getApiFootballLeagueId(competition.code) : undefined
+        if (!team || (competition && !leagueId) || rows.some((row) => row.season === year && row.source === 'API-Football' && row.coverage === 'season')) return
+        const stats = await (leagueId ? getPlayerSeasonMetricsForTeam(player.name, team.name, year, leagueId)
+          : getPlayerSeasonMetricsForTeam(player.name, team.name, year)).catch(() => null)
+        if (stats) rows.push({ stats, season: year, competition: competition?.name ?? stats.competition ?? '',
+          source: 'API-Football', coverage: 'season' })
+      }
+      for (const year of availableSeasons) {
+        await Promise.all([provider(first, p1, team1, year, competition1), provider(second, p2, team2, year, competition2)])
+        if (shared()) break
+      }
+    }
+    const pair = shared()
+    const selected1 = pair?.[0] ?? first[0]
+    const selected2 = pair?.[1] ?? second[0]
+    const statsSource = pair?.[0].source ?? null
+    const statsSeason = pair?.[0].season ?? null
 
     const formatPlayer = (
       player: Awaited<ReturnType<typeof getPlayer>>,
-      stats: ComparisonStats,
+      candidate?: Candidate,
       selectedTeam?: ComparisonTeam,
     ) => {
       if (!player) return null
       const team = selectedTeam ?? player.teams[0]?.team
+      const stats = candidate?.stats ?? null
       return {
         id: player.id,
         name: player.name,
@@ -221,31 +225,22 @@ async function load(req: NextRequest) {
             }
           : null,
         stats,
+        statsContext: candidate ? {
+          source: candidate.source, season: candidate.season, competition: candidate.competition, coverage: candidate.coverage,
+        } : null,
         styleTags: getPlayerStyleTags(stats),
       }
     }
 
-    const player1 = formatPlayer(p1, player1Stats, team1)
-    const player2 = formatPlayer(p2, player2Stats, team2)
-    const comparisonMetricKeys = [
-      'xG',
-      'xA',
-      'matchesPlayed',
-      'minutesPlayed',
-      'shotsPer90',
-      'passCompletion',
-      'progressivePasses',
-      'tacklesPer90',
-      'interceptions',
-      'dribblesSuccess',
-      'savesPer90',
-      'savePercentage',
-    ] as const
-    const metricsAvailable = comparisonMetricKeys.some((key) =>
-      typeof player1?.stats?.[key] === 'number' &&
-      typeof player2?.stats?.[key] === 'number',
+    const player1 = formatPlayer(p1, selected1, team1)
+    const player2 = formatPlayer(p2, selected2, team2)
+    const firstGoalkeeper = isGoalkeeper(p1.position)
+    const secondGoalkeeper = isGoalkeeper(p2.position)
+    const rightMetrics = playerTableMetrics(secondGoalkeeper)
+    const metricsAvailable = !!pair && playerTableMetrics(firstGoalkeeper).some((key) => rightMetrics.includes(key) &&
+      playerMetricValue(player1?.stats, key) !== null && playerMetricValue(player2?.stats, key) !== null,
     )
-    const verdictMetricsAvailable = (
+    const verdictMetricsAvailable = !!pair && !firstGoalkeeper && !secondGoalkeeper && (
       ['xG', 'progressivePasses', 'tacklesPer90'] as const
     ).some((key) =>
       typeof player1?.stats?.[key] === 'number' &&
@@ -260,8 +255,9 @@ async function load(req: NextRequest) {
       player2,
       verdict,
       metricsAvailable,
+      comparable: !!pair,
       statsSource,
-      statsProvenance: statsSource ? 'real' : 'unavailable',
+      statsProvenance: selected1 || selected2 ? 'real' : 'unavailable',
       statsSeason,
     }, {
       headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },

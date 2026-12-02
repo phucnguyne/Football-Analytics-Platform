@@ -1,9 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { DataExport } from "@/components/ui/DataExport";
 import { DataSourceLabel } from "@/components/ui/DataSourceLabel";
 import { dataSourceFor } from "@/lib/data-source";
+import { isGoalkeeper } from "@/lib/player-metrics";
+import { PlayerSeasonOverview, type OptaSeason } from "@/components/players/PlayerSeasonOverview";
 import { use } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -55,6 +56,7 @@ export default function PlayerDetailsPage({
 }) {
   const t = useTranslations('Player')
   const metric = useTranslations("Export");
+  const playerMetric = useTranslations('PlayerMetrics');
   const common = useTranslations("Common");
   const { playerId } = use(params);
 
@@ -73,6 +75,11 @@ export default function PlayerDetailsPage({
   if (isError || !player) return <ErrorMessage />;
 
   const stats = player.stats;
+  const goalkeeper = isGoalkeeper(player.position);
+  const opta: OptaSeason | undefined = player.optaSeason ?? undefined;
+  const summary = opta ? { ...opta.metrics, matchesPlayed: opta.matchesPlayed, minutesPlayed: opta.minutesPlayed } : stats;
+  const summarySeason = opta?.season ?? player.statsSeason;
+  const summaryTeam = opta?.team ?? player.statsTeam;
   const statsProvider = player.statsSource === 'highlightly' ? 'Highlightly'
     : player.statsSource === 'api-football' ? 'API-Football' : undefined;
   const currentTeam = player.teams?.[0] ?? player.currentTeam;
@@ -178,15 +185,19 @@ export default function PlayerDetailsPage({
           </div>
 
           {/* Basic Stats Summary */}
-          {stats ? (
+          {summary ? (
             <div className="bg-card p-6 rounded-2xl border">
-              <h3 className="text-lg font-bold mb-2">{t('seasonSummary')}{player.statsSeason ? ` · ${player.statsSeason}/${String(player.statsSeason + 1).slice(-2)}` : ''}</h3>
-              <DataSourceLabel kind={dataSourceFor([stats.dataSource])} detail={statsProvider} className="mb-4" />
-              {player.statsTeam && <p className="mb-3 text-sm text-muted-foreground">{player.statsTeam}</p>}
+              <h3 className="text-lg font-bold mb-2">{t('seasonSummary')}{summarySeason ? ` · ${summarySeason}/${String(summarySeason + 1).slice(-2)}` : ''}</h3>
+              <DataSourceLabel kind={opta ? 'real' : dataSourceFor([stats.dataSource])} detail={opta ? 'Opta' : statsProvider} className="mb-4" />
+              {(summaryTeam || player.statsCoverage === 'matches') && (
+                <p className="mb-3 text-sm text-muted-foreground">
+                  {[summaryTeam, (opta || player.statsCoverage === 'matches') && t('mapCoverage', { count: summary.matchesPlayed })].filter(Boolean).join(' · ')}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div className="text-center p-4 bg-muted/20 rounded-xl">
                   <p className="text-3xl font-black tabular-nums text-primary mb-1">
-                    {stats.matchesPlayed ?? '—'}
+                    {summary.matchesPlayed ?? '—'}
                   </p>
                   <p className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">
                     {metric('matches')}
@@ -194,23 +205,23 @@ export default function PlayerDetailsPage({
                 </div>
                 <div className="text-center p-4 bg-muted/20 rounded-xl">
                   <p className="text-3xl font-black tabular-nums text-primary mb-1">
-                    {stats.goals ?? '—'}
+                    {(goalkeeper ? summary.saves : summary.goals) ?? '—'}
                   </p>
                   <p className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">
-                    {metric('goals')}
+                    {goalkeeper ? playerMetric('saves') : metric('goals')}
                   </p>
                 </div>
                 <div className="text-center p-4 bg-muted/20 rounded-xl">
                   <p className="text-3xl font-black tabular-nums text-primary mb-1">
-                    {stats.assists ?? '—'}
+                    {(goalkeeper ? summary.goalsConceded : summary.assists) ?? '—'}
                   </p>
                   <p className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">
-                    {metric('assists')}
+                    {goalkeeper ? playerMetric('goalsConceded') : metric('assists')}
                   </p>
                 </div>
                 <div className="text-center p-4 bg-muted/20 rounded-xl">
                   <p className="text-3xl font-black tabular-nums text-primary mb-1">
-                    {stats.minutesPlayed == null ? '—' : `${stats.minutesPlayed}′`}
+                    {summary.minutesPlayed == null ? '—' : `${summary.minutesPlayed}′`}
                   </p>
                   <p className="text-[10px] uppercase text-muted-foreground font-bold tracking-widest">
                     {metric('minutes')}
@@ -228,11 +239,23 @@ export default function PlayerDetailsPage({
 
         {/* Right Col: Advanced Stats Radar & Details */}
         <div className="lg:col-span-2 space-y-6">
+          <PlayerSeasonOverview
+            playerId={player.id}
+            name={player.name}
+            goalkeeper={goalkeeper}
+            opta={opta}
+            stats={stats}
+            provider={statsProvider}
+            statsSeason={player.statsSeason}
+            statsCoverage={player.statsCoverage}
+          />
+
           <PlayerRadarChart
             playerStats={stats}
             positionalAverages={player.positionalAverages}
             playerName={player.name}
             position={player.position?.replace("_", " ") || t('unknown')}
+            provider={statsProvider}
           />
 
           <PlayerFormTrend playerId={player.id} />
@@ -245,111 +268,6 @@ export default function PlayerDetailsPage({
             playerId={player.id}
             playerTeamId={player.statsTeamId ?? currentTeam?.id ?? player.currentTeam?.id}
           />
-
-          {stats && (
-            <div className="bg-card p-6 rounded-2xl border">
-              <h3 className="text-lg font-bold mb-6 flex items-center gap-2">
-                <span className="text-xl">📊</span> {t('detailed')}
-              </h3>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <DataSourceLabel kind={dataSourceFor([stats.dataSource])} detail={statsProvider} />
-                <DataExport
-                  filename={`player-${player.id}-statistics`}
-                  title={metric("playerStats", { name: player.name })}
-                  columns={[metric("metric"), metric("value")]}
-                  rows={[
-                    [metric("matches"), stats.matchesPlayed], [metric("goals"), stats.goals],
-                    [metric("assists"), stats.assists], [metric("minutes"), stats.minutesPlayed],
-                    [metric("xg"), stats.xG], [metric("xa"), stats.xA],
-                    [metric("shotsPer90"), stats.shotsPer90], [metric("passAccuracy"), stats.passCompletion],
-                    [metric("progressivePasses"), stats.progressivePasses], [metric("dribblesSuccess"), stats.dribblesSuccess],
-                    [metric("tackles"), stats.tacklesPer90], [metric("interceptions"), stats.interceptions],
-                    [metric("yellowCards"), stats.yellowCards], [metric("redCards"), stats.redCards],
-                  ]}
-                />
-              </div>
-
-              <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-6">
-                <div>
-                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-3 border-b pb-2">
-                    {t('attacking')}
-                  </h4>
-                  <ul className="space-y-3">
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('xg')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.xG?.toFixed(2) ?? '—'}
-                      </span>
-                    </li>
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('xa')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.xA?.toFixed(2) ?? '—'}
-                      </span>
-                    </li>
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('shotsPer90')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.shotsPer90?.toFixed(2) ?? '—'}
-                      </span>
-                    </li>
-                  </ul>
-                </div>
-
-                <div>
-                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-3 border-b pb-2">
-                    {t('possession')}
-                  </h4>
-                  <ul className="space-y-3">
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('passAccuracy')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.passCompletion == null ? '—' : `${stats.passCompletion.toFixed(1)}%`}
-                      </span>
-                    </li>
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('progressivePasses')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.progressivePasses?.toFixed(1) ?? '—'}
-                      </span>
-                    </li>
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('dribblesSuccess')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.dribblesSuccess == null ? '—' : `${stats.dribblesSuccess.toFixed(1)}%`}
-                      </span>
-                    </li>
-                  </ul>
-                </div>
-
-                <div>
-                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-3 border-b pb-2">
-                    {t('defending')}
-                  </h4>
-                  <ul className="space-y-3">
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('tackles')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.tacklesPer90?.toFixed(2) ?? '—'}
-                      </span>
-                    </li>
-                    <li className="flex justify-between items-center text-sm">
-                      <span>{metric('interceptions')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.interceptions?.toFixed(2) ?? '—'}
-                      </span>
-                    </li>
-                    <li className="flex justify-between items-center text-sm text-red-500">
-                      <span>{t('cards')}</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.yellowCards ?? '—'} / {stats.redCards ?? '—'}
-                      </span>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
