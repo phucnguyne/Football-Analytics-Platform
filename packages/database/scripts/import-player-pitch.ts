@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { PrismaClient, type Prisma } from '@prisma/client'
-import { nameKey, providerNumber, splitCsvRow, teamKey, uniqueMatch } from './player-import-identity'
+import { nameKey, parsePlayerCsv, playerByNameAndBirthDate, providerNumber, teamKey, uniqueMatch } from './player-import-identity'
 
 const arg = (key: string) => process.argv.find((value) => value.startsWith(`--${key}=`))?.slice(key.length + 3)
 const source = arg('source')
@@ -16,14 +16,7 @@ function input(key: string) {
 }
 
 function csv(key: string, required: string[]) {
-  const [header, ...rows] = input(key).replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/)
-  const fields = splitCsvRow(header)
-  if (!required.every((column) => fields.includes(column))) throw new Error(`Missing required columns in --${key}`)
-  return rows.map((row) => {
-    const values = splitCsvRow(row)
-    if (values.length !== fields.length) throw new Error(`Invalid CSV row in --${key}`)
-    return Object.fromEntries(fields.map((field, index) => [field, values[index]]))
-  })
+  return parsePlayerCsv(input(key), `--${key}`, required)
 }
 
 function roster() {
@@ -31,12 +24,6 @@ function roster() {
     where: { dateOfBirth: { not: null }, ...(onlyPlayer ? { id: Number(onlyPlayer) } : {}) },
     select: { id: true, name: true, dateOfBirth: true },
   })
-}
-
-function matchingPlayer(players: Awaited<ReturnType<typeof roster>>, birthDate: string, names: (string | undefined)[]) {
-  const keys = new Set(names.map(nameKey).filter(Boolean))
-  if (!/^\d{4}-\d\d-\d\d$/.test(birthDate)) return undefined
-  return uniqueMatch(players, (player) => player.dateOfBirth?.toISOString().slice(0, 10) === birthDate && keys.has(nameKey(player.name)))
 }
 
 async function wyscout() {
@@ -48,7 +35,7 @@ async function wyscout() {
     JSON.parse(input('events'))
 
   const ids = new Map(externalPlayers.flatMap((player) => {
-    const local = matchingPlayer(players, player.birthDate, [player.shortName, `${player.firstName ?? ''} ${player.lastName ?? ''}`])
+    const local = playerByNameAndBirthDate(players, player.birthDate, [player.shortName, `${player.firstName ?? ''} ${player.lastName ?? ''}`])
     return local ? [[player.wyId, local.id] as const] : []
   }))
   const matches = new Map(externalMatches.flatMap((match) => {
@@ -83,7 +70,7 @@ async function shots() {
   const [players, matches] = await Promise.all([
     roster(),
     db.match.findMany({
-      where: { leagueId: 2021, status: 'FINISHED', season: { year } },
+      where: { league: { name: 'Premier League' }, status: 'FINISHED', season: { year } },
       select: { id: true, utcDate: true,
         homeTeam: { select: { name: true, shortName: true } }, awayTeam: { select: { name: true, shortName: true } } },
     }),
@@ -97,7 +84,7 @@ async function shots() {
     return match ? [[fixture.fixture_id, match] as const] : []
   }))
   const byId = new Map(people.map((person) => [person.player_id, {
-    local: matchingPlayer(players, person.date_of_birth || person.dob_tm, [
+    local: playerByNameAndBirthDate(players, person.date_of_birth || person.dob_tm, [
       person.web_name, person.full_name, person.known_name, `${person.first_name} ${person.second_name}`,
     ]),
     names: [person.web_name, person.full_name, person.known_name, person.second_name,

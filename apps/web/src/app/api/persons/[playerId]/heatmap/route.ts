@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import { buildStatsBombHeatmap, readStatsBombEvents } from '@/lib/statsbomb'
+import { buildStatsBombHeatmap, buildStatsBombShotMap, readStatsBombEvents } from '@/lib/statsbomb'
+import { isHistoricalEventMatch } from '@app/database/src/match-coverage'
+import { statsBombCoverage } from '@/lib/statsbomb-match-coverage'
+
+const cache = { headers: { 'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600' } }
 
 export async function GET(request: Request, { params }: { params: Promise<{ playerId: string }> }) {
   const playerId = Number((await params).playerId)
@@ -27,11 +31,33 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
       season: latest.season, matchCount: new Set(entries.map((point) => point.externalMatchId)).size,
     }, { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } })
   }
-  if (shots) return NextResponse.json({ available: false, points: [], source: 'unavailable', matchCount: 0 })
+  if (shots) {
+    const events = await prisma.matchEvent.findMany({
+      where: {
+        playerId, analyticsSource: 'REAL', match: { status: 'FINISHED' },
+        type: { in: ['SHOT', 'GOAL', 'PENALTY_GOAL'] }, x: { gte: 0, lte: 100 }, y: { gte: 0, lte: 100 },
+      },
+      select: { matchId: true, x: true, y: true, xG: true, match: { select: { seasonId: true, season: { select: { year: true } } } } },
+      orderBy: [{ match: { utcDate: 'desc' } }, { id: 'asc' }],
+    })
+    if (events.length) {
+      const seasonId = events[0].match.seasonId
+      const selected = events.filter(({ match }) => match.seasonId === seasonId)
+      return NextResponse.json({
+        available: true, points: selected.map(({ x, y, xG }) => ({ x, y, xG, intensity: 1 })),
+        source: 'recorded-events', season: events[0].match.season?.year,
+        matchCount: new Set(selected.map(({ matchId }) => matchId)).size,
+      }, cache)
+    }
+  }
 
   const lineups = await prisma.matchLineup.findMany({
     where: { playerId, match: { status: 'FINISHED' } },
-    select: { matchId: true, teamId: true },
+    select: { matchId: true, teamId: true, match: { select: {
+      id: true, rawData: true, season: { select: { year: true } },
+      homeTeam: { select: { id: true, name: true, shortName: true } },
+      awayTeam: { select: { id: true, name: true, shortName: true } },
+    } } },
     orderBy: [{ match: { utcDate: 'desc' } }, { matchId: 'desc' }, { teamId: 'asc' }],
     distinct: ['matchId'],
     take: 20,
@@ -39,19 +65,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
 
   const coveredMatches = []
   for (let index = 0; index < lineups.length; index += 5) {
-    const batches = await Promise.all(lineups.slice(index, index + 5).map(async ({ matchId, teamId }) => {
-      const events = await readStatsBombEvents(matchId)
-      return buildStatsBombHeatmap(events.filter((event) => event.team?.id === teamId && (event.period ?? 1) <= 4), playerId)
+    const batches = await Promise.all(lineups.slice(index, index + 5).flatMap(({ matchId, teamId, match }) => {
+      if (!isHistoricalEventMatch(match.rawData)) return []
+      return [(async () => {
+        const events = await readStatsBombEvents(matchId, true)
+        if (!statsBombCoverage(match, events).statistics) return null
+        const playerEvents = events.filter((event) => event.team?.id === teamId && event.player?.id === playerId && (event.period ?? 1) <= 4)
+        const points = shots ? buildStatsBombShotMap(playerEvents, matchId)
+          .filter(({ x, y }) => x >= 0 && x <= 100 && y >= 0 && y <= 100)
+          .map(({ x, y, providerXg }) => ({ x, y, xG: providerXg, intensity: 1 }))
+          : buildStatsBombHeatmap(playerEvents, playerId)
+        return points.length ? { season: match.season?.year, points } : null
+      })()]
     }))
-    coveredMatches.push(...batches.filter((points) => points.length > 0))
+    coveredMatches.push(...batches.filter((entry) => entry !== null))
   }
 
-  const points = coveredMatches.flat()
+  const season = coveredMatches[0]?.season
+  const latestMatches = coveredMatches.filter((entry) => entry.season === season)
+  const points = latestMatches.flatMap((entry) => entry.points)
   return NextResponse.json({
     available: points.length > 0,
     points,
     source: points.length > 0 ? 'statsbomb-open-data' : 'unavailable',
-    matchCount: coveredMatches.length,
+    season, matchCount: latestMatches.length,
   }, {
     headers: { 'Cache-Control': points.length ? 'public, s-maxage=3600, stale-while-revalidate=86400' : 'public, s-maxage=60' },
   })

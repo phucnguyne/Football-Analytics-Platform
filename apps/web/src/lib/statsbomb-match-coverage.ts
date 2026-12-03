@@ -11,7 +11,7 @@ function person(player?: StatsBombEvent['player']): CoveragePlayer | null {
   return player?.id && player.name ? { id: player.id, name: player.name } : null
 }
 
-export function statsBombCoverage(match: CoverageFixture, events: StatsBombEvent[]): MatchCoverage {
+export function statsBombCoverage(match: Pick<CoverageFixture, 'homeTeam' | 'awayTeam'>, events: StatsBombEvent[]): MatchCoverage {
   const home = match.homeTeam
   const away = match.awayTeam
   const teams = new Map([[home.id, home], [away.id, away]])

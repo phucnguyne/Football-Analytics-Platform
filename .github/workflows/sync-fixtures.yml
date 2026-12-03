@@ -26,18 +26,21 @@ jobs:
           node-version: '22'
           cache: pnpm
       - name: Install and import configured competitions
-        if: vars.FIXTURE_SYNC_COMPETITIONS != ''
         env:
           DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
           FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
           FIXTURE_COMPETITIONS: ${{ vars.FIXTURE_SYNC_COMPETITIONS }}
         run: |
+          read -ra competitions <<< "$FIXTURE_COMPETITIONS"
+          if [ "${#competitions[@]}" -eq 0 ]; then
+            echo "::error::Set FIXTURE_SYNC_COMPETITIONS in the production-sync environment."
+            exit 1
+          fi
           test -n "$DATABASE_URL"
           test -n "$FOOTBALL_DATA_API_KEY"
           pnpm install --frozen-lockfile
           pnpm db:generate
           pnpm --filter @app/config build
-          read -ra competitions <<< "$FIXTURE_COMPETITIONS"
           result=0
           for competition in "${competitions[@]}"; do
             pnpm --filter @app/database run sync-current "--competition=$competition" --require-standings || result=1

@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache'
 import { env } from '@/lib/env'
 import { fetchProvider } from '@/lib/provider-timing'
 import { teamKey } from '@app/database/src/match-coverage'
+import { normalizePlayerSearchName } from '@/lib/search'
 
 type ApiFootballResponse<T> = { response?: T[] }
 
@@ -168,6 +169,7 @@ interface ApiFootballPlayerSeason {
     appearances?: number | null
     appearences?: number | null
     minutes?: number | null
+    rating?: string | null
   }
   goals?: {
     total?: number | null
@@ -176,7 +178,7 @@ interface ApiFootballPlayerSeason {
     saves?: number | null
   }
   shots?: { total?: number | null }
-  passes?: { accuracy?: number | string | null }
+  passes?: { accuracy?: number | string | null; total?: number | null }
   tackles?: { total?: number | null; interceptions?: number | null }
   dribbles?: { success?: number | null; attempts?: number | null }
 }
@@ -215,6 +217,17 @@ export interface PlayerSeasonMetrics {
   dribblesSuccess: number | null
   savesPer90: number | null
   savePercentage: number | null
+  saves?: number | null
+  goalsConceded?: number | null
+  goalsConcededPer90?: number | null
+  passesPer90?: number | null
+  averageRating?: number | null
+  tacklesTotal?: number | null
+  interceptionsTotal?: number | null
+  shotsTotal?: number | null
+  passesTotal?: number | null
+  passesCompleted?: number | null
+  keyPassesPer90?: number | null
   season?: number
   competition?: string
 }
@@ -348,15 +361,24 @@ function toSeasonMetrics(
     xG: null,
     xA: null,
     shotsPer90: per90(stats.shots?.total),
+    shotsTotal: numericValue(stats.shots?.total),
     passCompletion: numericValue(stats.passes?.accuracy),
     progressivePasses: null,
     tacklesPer90: per90(stats.tackles?.total),
+    tacklesTotal: numericValue(stats.tackles?.total),
+    interceptionsTotal: numericValue(stats.tackles?.interceptions),
     interceptions: per90(stats.tackles?.interceptions),
     dribblesSuccess:
       dribbleAttempts && dribbleSuccesses !== null
         ? Number(((dribbleSuccesses / dribbleAttempts) * 100).toFixed(2))
         : null,
     savesPer90: per90(stats.goals?.saves),
+    saves,
+    goalsConceded,
+    goalsConcededPer90: per90(goalsConceded),
+    passesPer90: per90(stats.passes?.total),
+    passesTotal: numericValue(stats.passes?.total),
+    averageRating: numericValue(stats.games?.rating),
     savePercentage:
       shotsFaced !== null && shotsFaced > 0 && saves !== null
         ? Number(((saves / shotsFaced) * 100).toFixed(2))
@@ -370,7 +392,7 @@ export async function getPlayerSeasonMetricsForTeam(
   playerName: string,
   teamName: string,
   season: number,
-  leagueId = env.API_FOOTBALL_LEAGUE_ID,
+  leagueId = getApiFootballLeagueId('PL'),
 ): Promise<PlayerSeasonMetrics | null> {
   if (!isApiFootballConfigured()) return null
   const apiTeamId = await getApiFootballTeamId(teamName, season, undefined, leagueId)
@@ -454,6 +476,23 @@ export async function getPlayerCareerTeams(playerId: number) {
 
 export function getApiFootballPlayerId(localPlayerId: number): number | null {
   return parseMap(env.API_FOOTBALL_PLAYER_MAP)[String(localPlayerId)] ?? null
+}
+
+export async function findVerifiedApiFootballPlayerId(name: string, birthDate: string) {
+  const normalized = normalizePlayerSearchName(name)
+  const surname = name.trim().split(/\s+/).at(-1) ?? ''
+  if (!normalized || surname.length < 4 || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return null
+  const profiles = await request<{ player?: {
+    id: number; name?: string; firstname?: string; lastname?: string; birth?: { date?: string }
+  } }>('players/profiles', { search: surname }, 86400)
+  const matches = new Set(profiles.flatMap(({ player }) => {
+    if (!player || !Number.isSafeInteger(player.id) || player.id <= 0 || player.birth?.date !== birthDate) return []
+    const names = [player.name ?? '', `${player.firstname ?? ''} ${player.lastname ?? ''}`]
+    const sameName = names.some((candidate) => normalizePlayerSearchName(candidate) === normalized) ||
+      apiFootballPlayerNameMatches(player.name ?? '', name)
+    return sameName ? [player.id] : []
+  }))
+  return matches.size === 1 ? [...matches][0] : null
 }
 
 export async function resolveApiFootballPlayerId(localPlayerId: number, playerName: string, apiFootballId?: number | null): Promise<number | null> {

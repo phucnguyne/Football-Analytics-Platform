@@ -335,7 +335,18 @@ function runPostgresChecks() {
             cwd, timeout: 15_000, env: { ...process.env, FOOTBALL_DATA_API_KEY: 'smoke-only',
               FOOTBALL_DATA_API_URL: `http://127.0.0.1:${provider.address().port}` },
           })
+        expect(await prisma.match.findUnique({ where: { id: newFixtureId } })).toBeNull()
         await runImport()
+
+        const response = await matches.GET(new NextRequest(`${app}/api/competitions/BL1/matches?seasonId=${season.id}`), {
+          params: Promise.resolve({ competition: 'BL1' }),
+        })
+        expect(response.status).toBe(200)
+        expect((await response.json()).matches).toEqual(expect.arrayContaining([
+          expect.objectContaining({ id: newFixtureId, utcDate: laterKickoff }),
+          expect.objectContaining({ id: fixtureId, utcDate: laterKickoff }),
+        ]))
+
         await runImport()
         expect(await prisma.match.count({ where: { id: newFixtureId, leagueId, seasonId: season.id } })).toBe(1)
         expect(await prisma.match.findUnique({ where: { id: fixtureId } })).toMatchObject({

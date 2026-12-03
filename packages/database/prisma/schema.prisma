@@ -145,6 +145,7 @@ model Season {
   standings Standing[]
   teams     TeamSeason[]
   playerSnapshots PlayerSeasonSnapshot[]
+  playerOptaSeasons PlayerOptaSeason[]
 
   @@unique([leagueId, year])
   @@map("seasons")
@@ -168,6 +169,7 @@ model Team {
   stats        TeamStats?
   matchLineups MatchLineup[]
   playerSnapshots PlayerSeasonSnapshot[]
+  playerOptaSeasons PlayerOptaSeason[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -204,6 +206,7 @@ model Player {
   relatedEvents MatchEvent[]  @relation("eventRelated")
   lineups       MatchLineup[]
   seasonSnapshots PlayerSeasonSnapshot[]
+  optaSeasons   PlayerOptaSeason[]
   matchStats    PlayerMatchStat[]
   pitchPoints   PlayerPitchPoint[]
 
@@ -493,6 +496,22 @@ model PlayerStats {
   @@map("player_stats")
 }
 
+model PlayerOptaSeason {
+  playerId      Int
+  teamId        Int
+  seasonId      Int
+  player        Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  team          Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  season        Season  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  exportedAt    DateTime @db.Timestamptz(3)
+  matchesPlayed Int
+  minutesPlayed Int
+  metrics       Json
+
+  @@id([playerId, teamId, seasonId])
+  @@map("opta_player_seasons")
+}
+
 model PlayerSeasonSnapshot {
   playerId Int
   player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
@@ -524,6 +543,8 @@ model PlayerMatchStat {
   rating        Float?
   goals         Int?
   assists       Int?
+  saves         Int?
+  goalsConceded Int?
   xG            Float?
   xA            Float?
   shots         Int?

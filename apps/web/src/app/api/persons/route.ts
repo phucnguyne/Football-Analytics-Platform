@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchPlayers } from "@/services/player.service";
 import { getCompetition } from "@/lib/competition-seasons";
+import { MAX_SEARCH_LENGTH } from "@/lib/search";
 
 const cacheControl = {
   short: "public, s-maxage=60, stale-while-revalidate=120",
@@ -10,11 +11,12 @@ const cacheControl = {
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const query = searchParams.get("query")?.trim() || "";
+  if (query.length > MAX_SEARCH_LENGTH) return NextResponse.json({ error: "invalid search length" }, { status: 400 });
+  const teamIdParam = searchParams.get("teamId");
   const parsedLimit = Number.parseInt(searchParams.get("limit") || "25", 10);
   const limit = Number.isInteger(parsedLimit)
-    ? Math.min(50, Math.max(1, parsedLimit))
+    ? Math.min(teamIdParam ? 100 : 50, Math.max(1, parsedLimit))
     : 25;
-  const teamIdParam = searchParams.get("teamId");
   const teamId = teamIdParam ? Number.parseInt(teamIdParam, 10) : undefined;
 
   if (

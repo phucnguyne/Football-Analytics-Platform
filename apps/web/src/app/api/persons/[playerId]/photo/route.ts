@@ -1,97 +1,85 @@
 import { NextRequest, NextResponse } from 'next/server'
+import prisma from '@app/database/src/client'
+import { findVerifiedApiFootballPlayerId, getApiFootballPlayerId } from '@/lib/api-football'
+import { isPlaceholderPlayerName } from '@/lib/data-source'
+import { env } from '@/lib/env'
+import { apiFootballPlayerPhoto, playerPhotoSource } from '@/lib/player-photo'
+import { searchPlayers } from '@/services/player.service'
+import type { FootballDataPerson } from '@/types/football-data'
 
-interface WikipediaPage {
-  title: string
-  thumbnail?: { source?: string }
+type PhotoPlayer = {
+  name: string
+  photo: string | null
+  dateOfBirth?: string
+  apiFootballId: number | null
+  teamId?: number
 }
 
-function normalizeName(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-}
+const photoHosts = new Set(['media.api-sports.io', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'images.football-data.org'])
 
-function isMatchingPageTitle(pageTitle: string, playerName: string): boolean {
-  const pageTokens = normalizeName(pageTitle).split(/\s+/)
-  const playerTokens = normalizeName(playerName).split(/\s+/)
-  if (pageTokens.join(' ') === playerTokens.join(' ')) return true
-
-  return (
-    pageTokens.length >= 2 &&
-    playerTokens.length >= 2 &&
-    pageTokens[0] === playerTokens[0] &&
-    pageTokens.at(-1) === playerTokens.at(-1)
-  )
+function storedPhoto(value?: string | null) {
+  const source = playerPhotoSource(value)
+  if (!source?.startsWith('https://')) return undefined
+  return photoHosts.has(new URL(source).hostname) ? source : undefined
 }
 
 function unavailablePhoto(): NextResponse {
   const placeholder = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" fill="#e5e7eb"/><circle cx="64" cy="45" r="24" fill="#9ca3af"/><path d="M20 128c2-29 19-44 44-44s42 15 44 44" fill="#9ca3af"/></svg>`
   return new NextResponse(placeholder, {
-    status: 200,
     headers: {
       'Content-Type': 'image/svg+xml',
-      'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+      'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
     },
   })
 }
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ playerId: string }> },
-) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ playerId: string }> }) {
   const { playerId } = await params
-  if (!/^\d+$/.test(playerId)) {
+  const id = Number(playerId)
+  if (!/^[1-9]\d*$/.test(playerId) || !Number.isSafeInteger(id) || id > 2_147_483_647) {
     return NextResponse.json({ error: 'invalid player id' }, { status: 400 })
   }
 
-  const name = request.nextUrl.searchParams.get('name')?.trim()
-  if (!name) {
-    return NextResponse.json({ error: 'player name is required' }, { status: 400 })
-  }
-
   try {
-    const url = new URL('https://en.wikipedia.org/w/api.php')
-    url.searchParams.set('action', 'query')
-    url.searchParams.set('generator', 'search')
-    url.searchParams.set('gsrsearch', `${name} footballer`)
-    url.searchParams.set('gsrnamespace', '0')
-    url.searchParams.set('gsrlimit', '8')
-    url.searchParams.set('prop', 'pageimages')
-    url.searchParams.set('piprop', 'thumbnail')
-    url.searchParams.set('pithumbsize', '320')
-    url.searchParams.set('format', 'json')
-
-    const response = await fetch(url, {
-      headers: { 'User-Agent': 'FootballAnalyticsPlatform/1.0' },
-      signal: AbortSignal.timeout(5000),
-      next: { revalidate: 86400 },
+    const local = await prisma.player.findUnique({
+      where: { id }, select: {
+        name: true, photo: true, dateOfBirth: true, apiFootballId: true,
+        teams: { where: { to: null }, select: { teamId: true }, take: 1,
+          orderBy: [{ from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }] },
+      },
     })
-    if (!response.ok) {
-      return unavailablePhoto()
+    let person: PhotoPlayer | null = local && {
+      name: local.name, photo: local.photo, dateOfBirth: local.dateOfBirth?.toISOString().slice(0, 10),
+      apiFootballId: local.apiFootballId, teamId: local.teams[0]?.teamId,
     }
-
-    const data = await response.json() as {
-      query?: { pages?: Record<string, WikipediaPage> }
+    if (!person) {
+      const response = await fetch(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
+        redirect: 'error', headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+        next: { revalidate: 3600 }, signal: AbortSignal.timeout(4000),
+      })
+      if (!response.ok) return unavailablePhoto()
+      const official = await response.json() as FootballDataPerson & { currentTeam?: { id: number } }
+      if (official.id !== id || !official.name?.trim()) return unavailablePhoto()
+      person = { name: official.name, photo: official.photo ?? null, dateOfBirth: official.dateOfBirth ?? undefined,
+        apiFootballId: null, teamId: official.currentTeam?.id }
     }
-    const matchingPage = Object.values(data.query?.pages ?? {}).find((page) =>
-      isMatchingPageTitle(page.title, name),
-    )
-    const imageUrl = matchingPage?.thumbnail?.source
-    if (!imageUrl) return unavailablePhoto()
+    if (isPlaceholderPlayerName(person.name)) return unavailablePhoto()
 
-    const parsedImageUrl = new URL(imageUrl)
-    if (parsedImageUrl.protocol !== 'https:' ||
-        !['upload.wikimedia.org', 'thumb.wikimedia.org'].includes(parsedImageUrl.hostname)) {
-      return unavailablePhoto()
+    const mapped = apiFootballPlayerPhoto(person.apiFootballId ?? getApiFootballPlayerId(id))
+    let photo = mapped ?? storedPhoto(person.photo)
+    const requestedTeam = Number(request.nextUrl.searchParams.get('teamId'))
+    const teamId = Number.isSafeInteger(requestedTeam) && requestedTeam > 0 && requestedTeam <= 2_147_483_647
+      ? requestedTeam : person.teamId
+    if (!photo && teamId) {
+      const roster = await searchPlayers({ teamId, query: person.name, limit: 100 }).catch(() => null)
+      photo = storedPhoto(roster?.data.players?.find((player) => player.id === id)?.photo)
     }
-
-    return NextResponse.redirect(parsedImageUrl, {
-      headers: { 'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800' },
-    })
+    if (!photo && person.dateOfBirth) {
+      photo = apiFootballPlayerPhoto(await findVerifiedApiFootballPlayerId(person.name, person.dateOfBirth))
+    }
+    return photo ? NextResponse.redirect(photo, {
+      headers: { 'Cache-Control': 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800' },
+    }) : unavailablePhoto()
   } catch {
     return unavailablePhoto()
   }

@@ -31,7 +31,8 @@
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "db:import-player-matches": "pnpm --filter @app/database run import-player-matches",
-    "db:import-player-pitch": "pnpm --filter @app/database run import-player-pitch"
+    "db:import-player-pitch": "pnpm --filter @app/database run import-player-pitch",
+    "db:import-player-opta": "pnpm --filter @app/database run import-player-opta"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.4.2",

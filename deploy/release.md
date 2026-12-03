@@ -85,12 +85,13 @@ pooler on port 5432 for the database connection from GitHub-hosted runners. The
 fixtures and standings twice an hour. The database CLI supports
 `--competition=CODE --season=YYYY` for an explicit season.
 
-During one match round, compare kickoff changes, new fixtures and live status
-against the upstream source. Record when the provider updates, when PostgreSQL
-receives it, and when Live shows it. The minute job checks known fixtures near
-kickoff and across UTC days. The wider 15-minute job revisits older and
-postponed fixtures. Live signals a delay if the minute job stops confirming its
-provider poll.
+When the provider adds a fixture or changes a kickoff in a configured
+competition, verify that the next scheduled import writes the fixture ID and
+kickoff to PostgreSQL and that Matches shows the change. Confirm that the
+import step ran in GitHub Actions. The Live minute job checks known fixtures
+near kickoff and across UTC days. The wider 15-minute job revisits older and
+postponed fixtures. Live signals a delay if the minute job stops confirming
+its provider poll.
 
 ## Production analytics audit
 

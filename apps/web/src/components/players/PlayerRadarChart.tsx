@@ -2,6 +2,8 @@
 
 import { dataSourceFor } from '@/lib/data-source'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
+import { useTranslations } from 'next-intl'
+import { isGoalkeeper, normalizeRadarMetric, playerMetricValue, playerRadarMetrics, type PlayerMetricValues } from '@/lib/player-metrics'
 import React, { memo } from "react";
 import {
   Radar,
@@ -14,74 +16,18 @@ import {
   Legend,
 } from "recharts";
 
-interface PlayerStats {
-  xG: number | null;
-  xA: number | null;
-  shotsPer90: number | null;
-  passCompletion: number | null;
-  progressivePasses: number | null;
-  tacklesPer90: number | null;
-  interceptions: number | null;
-  dribblesSuccess: number | null;
-}
-
 interface PlayerRadarProps {
-  playerStats: (PlayerStats & { dataSource?: string | null }) | null;
-  positionalAverages: PlayerStats | null;
+  playerStats: (PlayerMetricValues & { dataSource?: string | null }) | null;
+  positionalAverages: PlayerMetricValues | null;
   playerName: string;
   position: string;
+  provider?: string;
 }
 
 interface RadarDataPoint {
   subject: string;
   originalPlayer: number;
-  originalAvg: number;
-}
-
-const LABEL_MAP: Record<string, string> = {
-  xG: "xG",
-  xA: "xA",
-  shotsPer90: "Shots/90",
-  passCompletion: "Pass %",
-  progressivePasses: "Prog Passes",
-  tacklesPer90: "Tackles/90",
-  interceptions: "Ints",
-  dribblesSuccess: "Dribble %",
-};
-
-// Function to normalize the stats relative to the positional average for the radar shape
-function normalizeStats(player: PlayerStats, avg: PlayerStats) {
-  // We'll define a max theoretical value for scaling
-  const maxValues: Record<keyof PlayerStats, number> = {
-    xG: 1.0,
-    xA: 0.6,
-    shotsPer90: 5.0,
-    passCompletion: 100,
-    progressivePasses: 10,
-    tacklesPer90: 5.0,
-    interceptions: 4.0,
-    dribblesSuccess: 100,
-  };
-
-  const keys = Object.keys(maxValues) as Array<keyof PlayerStats>;
-
-  return keys.flatMap((key) => {
-    const label = LABEL_MAP[key] || key;
-
-    const pValue = player[key];
-    const aValue = avg[key];
-    if (pValue == null || aValue == null) return [];
-    const max = maxValues[key] || 1;
-
-    return [{
-      subject: label,
-      Player: Math.min((pValue / max) * 100, 100), // scale to 0-100
-      Average: Math.min((aValue / max) * 100, 100),
-      // Keep original values for tooltip
-      originalPlayer: Number(pValue.toFixed(2)),
-      originalAvg: Number(aValue.toFixed(2)),
-    }];
-  });
+  originalAvg: number | null;
 }
 
 export const PlayerRadarChart = memo(function PlayerRadarChart({
@@ -89,15 +35,21 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
   positionalAverages,
   playerName,
   position,
+  provider,
 }: PlayerRadarProps) {
-  const data = playerStats && positionalAverages ? normalizeStats(playerStats, positionalAverages) : [];
-  if (data.length < 3) {
-    return (
-      <div className="bg-card p-6 rounded-2xl border text-center text-muted-foreground">
-        Advanced stats not available for {playerName}.
-      </div>
-    );
-  }
+  const t = useTranslations('Player')
+  const metric = useTranslations('PlayerMetrics')
+  const goalkeeper = isGoalkeeper(position)
+  const averageLabel = t('radarAverage', { position: goalkeeper ? metric('goalkeeper') : position })
+  const data = playerRadarMetrics(goalkeeper).flatMap((key) => {
+    const value = playerMetricValue(playerStats, key)
+    if (value === null) return []
+    const peer = playerMetricValue(positionalAverages, key)
+    return [{ subject: metric(key), player: normalizeRadarMetric(key, value),
+      average: peer === null ? null : normalizeRadarMetric(key, peer),
+      originalPlayer: Number(value.toFixed(2)), originalAvg: peer }]
+  }).slice(0, 8)
+  const showAverage = data.filter(({ average }) => average !== null).length >= 3
 
   const CustomTooltip = ({
     active,
@@ -114,9 +66,9 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
             <span className="text-primary font-medium">
               {playerName}: {payload[0].payload.originalPlayer}
             </span>
-            <span className="text-muted-foreground">
-              Avg {position}: {payload[0].payload.originalAvg}
-            </span>
+            {payload[0].payload.originalAvg !== null && <span className="text-muted-foreground">
+              {averageLabel}: {payload[0].payload.originalAvg}
+            </span>}
           </div>
         </div>
       );
@@ -125,12 +77,12 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
   };
 
   return (
-    <div className="bg-card p-6 rounded-2xl border h-[400px] flex flex-col">
+    <div className="bg-card p-6 rounded-2xl border">
       <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-        <span className="text-xl">🎯</span> Radar Profile
-        <DataSourceLabel kind={dataSourceFor([playerStats?.dataSource])} />
+        {t('radarTitle')}
+        <DataSourceLabel kind={dataSourceFor([playerStats?.dataSource])} detail={provider} />
       </h3>
-      <div className="flex-1 w-full relative -ml-4">
+      {data.length >= 3 ? <div className="h-[340px] w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart cx="50%" cy="50%" outerRadius="70%" data={data}>
             <PolarGrid stroke="currentColor" className="text-border" />
@@ -147,24 +99,31 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
             />
             <Radar
               name={playerName}
-              dataKey="Player"
-              stroke="hsl(var(--primary))"
-              fill="hsl(var(--primary))"
+              dataKey="player"
+              stroke="var(--color-primary)"
+              fill="var(--color-primary)"
               fillOpacity={0.4}
+              dot={{ r: 3, fill: 'var(--color-primary)' }}
             />
-            <Radar
-              name={`Avg ${position}`}
-              dataKey="Average"
-              stroke="hsl(var(--muted-foreground))"
-              fill="hsl(var(--muted-foreground))"
-              fillOpacity={0.1}
+            {showAverage && <Radar
+              name={averageLabel}
+              dataKey="average"
+              stroke="var(--color-muted-foreground)"
+              fill="none"
+              connectNulls
               strokeDasharray="3 3"
-            />
+            />}
             <Tooltip content={<CustomTooltip />} />
             <Legend wrapperStyle={{ fontSize: "12px" }} />
           </RadarChart>
         </ResponsiveContainer>
-      </div>
+      </div> : <p className="text-sm text-muted-foreground">{t('radarUnavailable')}</p>}
+      {data.length > 0 && <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2 text-sm sm:grid-cols-3">
+        {data.map(({ subject, originalPlayer }) => <div key={subject} className="flex justify-between gap-2 border-t pt-2">
+          <dt className="text-muted-foreground">{subject}</dt>
+          <dd className="font-semibold tabular-nums">{originalPlayer}</dd>
+        </div>)}
+      </dl>}
     </div>
   );
 });

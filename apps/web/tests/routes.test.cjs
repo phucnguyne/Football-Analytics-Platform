@@ -1,8 +1,10 @@
 const { NextRequest } = require('next/server')
 
+jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
   default: {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     player: { findUnique: jest.fn() },
     playerSeasonSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
     playerMatchStat: {
@@ -64,12 +66,17 @@ test('player profile and similarities use the imported historical season and a s
     .mockResolvedValueOnce({ ...target, teams: [{ teamId: 30 }], stats: null })
   prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([snapshot]).mockResolvedValueOnce(peers)
     .mockResolvedValueOnce([snapshot]).mockResolvedValueOnce(peers)
+  prisma.$queryRaw.mockResolvedValueOnce([{
+    exportedAt: new Date('2026-11-30T10:13:16Z'), matchesPlayed: 11, minutesPlayed: 917,
+    team: 'Current Club', season: 2026, metrics: { blocks: 5, recoveries: 45 },
+  }])
   const context = { params: Promise.resolve({ playerId: '1' }) }
 
   const result = await profile.GET(request('/api/persons/1'), context)
   expect(await result.json()).toMatchObject({
     statsSource: 'api-football', statsSeason: 2024, statsTeam: 'Prior Club',
     stats: { minutesPlayed: 900, dataSource: 'REAL' },
+    optaSeason: { team: 'Current Club', season: 2026, matchesPlayed: 11, metrics: { blocks: 5, recoveries: 45 } },
     positionalAverages: { shotsPer90: 3, xG: null },
   })
   const comparison = await similar.GET(request('/api/persons/1/similar'), context)
@@ -187,11 +194,11 @@ test('comparison uses the latest shared recorded season without calling a provid
   prisma.player.findUnique
     .mockResolvedValueOnce({ id: 1, name: 'First', teams: [{ team: { id: 10, name: 'Club A' } }], stats: null })
     .mockResolvedValueOnce({ id: 2, name: 'Second', teams: [{ team: { id: 20, name: 'Club B' } }], stats: null })
+  const league = { name: 'Premier League' }
   prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([
-    { playerId: 1, seasonId: 8, season: { year: 2025 }, metrics: { matchesPlayed: 24 } },
-    { playerId: 1, seasonId: 7, season: { year: 2024 }, metrics: { matchesPlayed: 22 } },
-    { playerId: 2, seasonId: 7, season: { year: 2024 }, metrics: { matchesPlayed: 28 } },
-  ])
+    { season: { year: 2025, league }, metrics: { matchesPlayed: 24 } },
+    { season: { year: 2024, league }, metrics: { matchesPlayed: 22 } },
+  ]).mockResolvedValueOnce([{ season: { year: 2024, league }, metrics: { matchesPlayed: 28 } }])
   const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1TeamId=10&p2TeamId=20'))
   expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
   expect(prisma.team.findUnique).not.toHaveBeenCalled()
@@ -199,6 +206,52 @@ test('comparison uses the latest shared recorded season without calling a provid
     statsSeason: 2024, statsSource: 'API-Football',
     player1: { stats: { matchesPlayed: 22 } },
     player2: { stats: { matchesPlayed: 28 } },
+  })
+})
+
+test('comparison uses recorded appearances for a legacy league ID and retains one-sided statistics', async () => {
+  const first = { id: 1, name: 'First', teams: [{ team: { id: 10, name: 'Club A' } }] }
+  const second = { id: 2, name: 'Second', teams: [{ team: { id: 20, name: 'Club B' } }] }
+  const season = { id: 1, year: 2026, league: { name: 'Premier League' } }
+  const appearance = { source: 'HIGHLIGHTLY', match: { season }, minutes: 90, goals: 0, assists: 1, shots: 3, passes: 40, passesCompleted: 30 }
+  const path = '/api/persons/compare?p1=1&p2=2&p1Competition=PL&p2Competition=PL'
+  prisma.player.findUnique.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+  prisma.playerMatchStat.findMany.mockResolvedValueOnce([appearance]).mockResolvedValueOnce([appearance])
+  const shared = await compare.GET(request(path))
+  expect(await shared.json()).toMatchObject({
+    comparable: true, statsSource: 'Highlightly', statsSeason: 2026,
+    player1: { stats: { matchesPlayed: 1, goals: 0, shotsPer90: 3, passCompletion: 75 } },
+  })
+  expect(prisma.playerMatchStat.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+    match: { status: 'FINISHED', season: { is: { league: { OR: [{ id: 2021 }, { name: 'Premier League' }] } } } },
+  }) }))
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
+
+  prisma.player.findUnique.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+  prisma.playerMatchStat.findMany.mockResolvedValueOnce([appearance]).mockResolvedValueOnce([])
+  const partial = await compare.GET(request(path))
+  expect(await partial.json()).toMatchObject({
+    comparable: false, verdict: null,
+    player1: { stats: { assists: 1 }, statsContext: { source: 'Highlightly', coverage: 'matches' } },
+    player2: { stats: null, statsContext: null },
+  })
+})
+
+test('comparison aggregates recorded goalkeeper saves and keeps missing keeper stats null', async () => {
+  prisma.player.findUnique
+    .mockResolvedValueOnce({ id: 1, name: 'First', position: 'GOALKEEPER', teams: [{ team: { id: 10 } }] })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'GOALKEEPER', teams: [{ team: { id: 20 } }] })
+  const match = { season: { id: 1, year: 2026, league: { name: 'Premier League' } } }
+  const row = { source: 'HIGHLIGHTLY', match, minutes: 90, passes: 40, passesCompleted: 30, rating: 7.5 }
+  prisma.playerMatchStat.findMany
+    .mockResolvedValueOnce([{ ...row, saves: 3, goalsConceded: 0 }, { ...row, saves: 5, goalsConceded: 2 }])
+    .mockResolvedValueOnce([{ ...row, saves: null, goalsConceded: null }])
+
+  const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2'))
+  expect(await response.json()).toMatchObject({
+    comparable: true, verdict: null,
+    player1: { stats: { saves: 8, savesPer90: 4, savePercentage: 80, goalsConcededPer90: 1, passesPer90: 40, averageRating: 7.5 } },
+    player2: { stats: { saves: null, savesPer90: null, savePercentage: null } },
   })
 })
 

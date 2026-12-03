@@ -25,24 +25,33 @@ interface PlayerHeatmapCardProps {
   }
 }
 
-export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
-  const t = useTranslations('Player')
-  const [view, setView] = useState<'heatmap' | 'shots'>('heatmap')
-  const { data, isPending } = useQuery<{
+type MapView = 'heatmap' | 'shots'
+
+function usePlayerPitchMap(playerId: number, view: MapView) {
+  return useQuery<{
     available: boolean
     points: (HeatPoint & { xG?: number | null })[]
     source: string
     season?: number
     matchCount: number
   }>({
-    queryKey: ['player-heatmap', player.id, view],
+    queryKey: ['player-heatmap', playerId, view],
     queryFn: async () => {
-      const response = await fetch(`/api/persons/${player.id}/heatmap?view=${view}`)
+      const response = await fetch(`/api/persons/${playerId}/heatmap?view=${view}`)
       if (!response.ok) throw new Error('Failed to fetch player heatmap')
       return response.json()
     },
     staleTime: 60 * 60 * 1000,
   })
+}
+
+export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
+  const t = useTranslations('Player')
+  const [selected, setView] = useState<MapView | null>(null)
+  const heatmap = usePlayerPitchMap(player.id, 'heatmap')
+  const shots = usePlayerPitchMap(player.id, 'shots')
+  const view = selected ?? (!heatmap.isPending && !heatmap.data?.available && shots.data?.available ? 'shots' : 'heatmap')
+  const { data, isPending, isError } = view === 'shots' ? shots : heatmap
 
   const { points, zones } = useMemo(() => {
     const points = data?.points ?? []
@@ -80,8 +89,10 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
   }
 
   const season = data?.season ? `${data.season}/${String(data.season + 1).slice(-2)}` : null
-  const provider = view === 'shots' ? 'Understat via pl-catalogue'
-    : data?.source === 'wyscout-open-data' ? 'Wyscout Open Data' : 'StatsBomb Open Data'
+  const providers: Record<string, string> = {
+    'understat-shots': 'Understat via pl-catalogue', 'wyscout-open-data': 'Wyscout Open Data',
+    'statsbomb-open-data': 'StatsBomb Open Data', 'recorded-events': t('recordedEvents'),
+  }
   return (
     <div className="bg-card p-6 rounded-2xl border space-y-4">
       <div className="flex flex-wrap gap-3 items-center justify-between border-b pb-4">
@@ -89,7 +100,7 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-6 bg-rose-500 rounded-full" />
             <h3 className="text-lg font-bold">{t(view === 'shots' ? 'shotMap' : 'heatmap')}{season ? ` · ${season}` : ''}</h3>
-            {data?.available && <DataSourceLabel kind="real" detail={provider} />}
+            {data?.available && <DataSourceLabel kind="real" detail={providers[data.source]} />}
           </div>
           {data?.available && (
             <p className="text-xs text-muted-foreground mt-0.5">{t('mapCoverage', { count: data.matchCount })}</p>
@@ -105,7 +116,9 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
         </div>
       </div>
 
-      {isPending ? <ChartSkeleton className="h-[480px]" /> : !data?.available ? (
+      {isPending ? <ChartSkeleton className="h-[480px]" /> : isError ? (
+        <p role="alert" className="py-3 text-center text-sm text-muted-foreground">{t('mapLoadError')}</p>
+      ) : !data?.available ? (
         <p className="py-3 text-center text-sm text-muted-foreground">
           {t(view === 'shots' ? 'shotMapUnavailable' : 'heatmapUnavailable')}
         </p>
@@ -118,7 +131,8 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
           ))}
         </PitchCanvas>
       ) : (
-        <PlayerHeatmap teamPoints={points} playersData={playerData} singlePlayerMode selectedPlayerId={player.id} />
+        <PlayerHeatmap teamPoints={points} playersData={playerData} singlePlayerMode selectedPlayerId={player.id}
+          actionCounts={{ total: t('mapActions', { count: zones.totalTouches }), box: t('mapBoxActions', { count: zones.boxTouches }) }} />
       )}
       {data?.available && data.source === 'wyscout-open-data' && (
         <p className="text-xs text-muted-foreground">
@@ -127,6 +141,9 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
       )}
       {data?.available && data.source === 'understat-shots' && (
         <a className="text-xs text-muted-foreground underline" href="https://github.com/oladeeayo/pl-catalogue">pl-catalogue</a>
+      )}
+      {data?.available && data.source === 'statsbomb-open-data' && (
+        <a className="text-xs text-muted-foreground underline" href="https://github.com/hudl/open-data">StatsBomb Open Data</a>
       )}
     </div>
   )
