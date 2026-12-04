@@ -32,6 +32,7 @@ test('the provider result replaces the matching historical fixture for fitting',
 
 test('season simulations use the same historical model and keep recorded points', async () => {
   jest.useFakeTimers({ now: new Date('2026-11-26T14:00:00Z') })
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0)
   const arsenal = { id: 57, name: 'Arsenal FC' }
   const chelsea = { id: 61, name: 'Chelsea FC' }
   const provider = jest.spyOn(global, 'fetch')
@@ -40,17 +41,24 @@ test('season simulations use the same historical model and keep recorded points'
       { utcDate: '2026-10-01T19:00Z', status: 'FINISHED', homeTeam: arsenal, awayTeam: chelsea,
         score: { fullTime: { home: 2, away: 1 } } },
       { utcDate: '2026-12-01T19:00Z', status: 'TIMED', homeTeam: chelsea, awayTeam: arsenal },
+      { utcDate: '2026-11-24T19:00Z', status: 'TIMED', homeTeam: arsenal, awayTeam: chelsea },
+      { utcDate: '2026-11-20T19:00Z', status: 'POSTPONED', homeTeam: chelsea, awayTeam: arsenal },
+      { utcDate: '2026-12-10T19:00Z', status: 'SCHEDULED', homeTeam: arsenal, awayTeam: chelsea },
+      { utcDate: '2026-11-21T19:00Z', status: 'CANCELLED', homeTeam: chelsea, awayTeam: arsenal },
     ] }))
   try {
     const result = await getSeasonPrediction()
     expect(result.data).toMatchObject({
-      season: 2026, matchesPlayed: 1, matchesRemaining: 1,
+      season: 2026, matchesPlayed: 1, matchesRemaining: 4,
       formHalfLifeDays: 365, strengthPriorMatches: 6,
-      teams: [{ name: 'Arsenal FC', currentPoints: 3 }, { name: 'Chelsea FC', currentPoints: 0 }],
+      teams: [
+        { name: 'Arsenal FC', currentPlayed: 1, currentPoints: 3, avgPoints: 7 },
+        { name: 'Chelsea FC', currentPlayed: 1, currentPoints: 0, avgPoints: 4 },
+      ],
     })
     expect(result.data.source).toContain('OpenFootball')
-    expect(result.data.teams[0].avgPoints).toBeGreaterThanOrEqual(3)
   } finally {
+    random.mockRestore()
     provider.mockRestore()
     jest.useRealTimers()
   }
