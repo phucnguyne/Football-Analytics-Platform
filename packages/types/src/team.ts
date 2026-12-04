@@ -5,6 +5,7 @@ export interface Team {
   crest?: string
   founded?: number
   venue?: string
+  homeStadium?: { name: string; image: string }
   clubColors?: string
   address?: string
   website?: string

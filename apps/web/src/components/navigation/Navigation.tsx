@@ -2,6 +2,7 @@
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { ChevronDown } from 'lucide-react'
+import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -33,8 +34,11 @@ const tabClass = 'nav-tab focus-visible:outline-2 focus-visible:-outline-offset-
 export function Navigation() {
   const t = useTranslations('Navigation')
   const pathname = usePathname()
-  const current = links.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`))
-  const menuActive = menuLinks.some(({ href }) => href === current?.href)
+  const { data: session } = useSession()
+  const adminLink = session?.adminPath ? { href: session.adminPath, label: 'admin' as const } : undefined
+  const visibleLinks = adminLink ? [adminLink, ...links] : links
+  const current = visibleLinks.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`))
+  const menuActive = current?.label === 'admin' || menuLinks.some(({ href }) => href === current?.href)
 
   return (
     <nav aria-label={t('primary')} className="col-span-2 row-start-2 min-w-0 border-t md:col-span-1 md:col-start-2 md:row-start-1 md:flex md:items-center md:border-t-0">
@@ -67,9 +71,9 @@ export function Navigation() {
                     <DropdownMenu.Label className="broadcast-label px-3 pt-2 pb-1 text-primary">
                       {t(label)}
                     </DropdownMenu.Label>
-                    {links.map(({ href, label }) => (
+                    {(label === 'personal' && adminLink ? [...links, adminLink] : links).map(({ href, label }) => (
                       <DropdownMenu.Item asChild key={href}>
-                        <Link href={href}
+                        <Link href={href} prefetch={label === 'admin' ? false : undefined}
                           aria-current={current?.href === href ? (pathname === href ? 'page' : 'location') : undefined}
                           className={cn(
                             'flex min-h-10 items-center rounded-md px-3 py-2 text-sm outline-none data-highlighted:bg-muted',

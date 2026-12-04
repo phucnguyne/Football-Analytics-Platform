@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
-import { openapi } from '@/lib/openapi'
+import { publicOpenapi } from '@/lib/openapi'
 
 export function GET() {
-  return NextResponse.json(openapi)
+  return NextResponse.json(publicOpenapi)
 }

@@ -24,12 +24,12 @@ export interface LiveMatchUpdate {
   matchday: number | null;
 }
 
+type LiveFeedStatus = "connecting" | "ready" | "delayed" | "unverified" | "feedError";
+
 interface LiveStoreState {
   liveMatches: Record<number, LiveMatchUpdate>;
   isConnected: boolean;
-  isInitializing: boolean;
-  hasSnapshot: boolean;
-  refreshFailed: boolean;
+  status: LiveFeedStatus;
   checkedAt: number | null;
   connect: (matchId?: number) => Promise<void>;
   disconnect: (matchId?: number) => void;
@@ -40,14 +40,16 @@ const POLL_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const REALTIME_REFRESH_DELAY_MS = 1200;
+const MAX_SNAPSHOT_AGE_MS = 150_000;
 
 async function fetchLiveMatches(signal: AbortSignal) {
   const response = await fetch("/api/matches?status=IN_PLAY,PAUSED&recentResults=true", { signal });
   if (!response.ok)
     throw new Error(`Failed to load live matches (${response.status})`);
 
-  const data = await response.json() as { matches?: FootballDataMatch[]; providerCheckedAt?: string | null };
-  const matches = (data.matches ?? []).reduce(
+  const data = await response.json() as { matches?: FootballDataMatch[]; providerCheckedAt?: string | null } | null;
+  if (!Array.isArray(data?.matches)) throw new Error("Invalid live matches response");
+  const matches = data.matches.reduce(
     (matches: Record<number, LiveMatchUpdate>, match) => {
       matches[match.id] = {
         matchId: match.id,
@@ -88,6 +90,11 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
 
   const canRefresh = () => consumers > 0 && document.visibilityState !== "hidden" && navigator.onLine;
 
+  const markRefreshFailed = () => {
+    const { checkedAt, liveMatches } = get();
+    set({ status: checkedAt !== null || Object.keys(liveMatches).length ? "delayed" : "feedError" });
+  };
+
   const refresh = async () => {
     if (!canRefresh()) return;
     if (request) {
@@ -99,9 +106,14 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
       const { matches: nextMatches, checkedAt } = await fetchLiveMatches(controller.signal);
-      if (request !== controller || consumers === 0) return;
+      if (request !== controller || consumers === 0 || !navigator.onLine) return;
 
-      const previousMatches = get().liveMatches;
+      const { liveMatches: previousMatches, checkedAt: previousCheck } = get();
+      if (previousCheck !== null && (checkedAt === null || checkedAt < previousCheck)) {
+        set({ status: "delayed" });
+        return;
+      }
+
       for (const next of Object.values(nextMatches)) {
         const previous = previousMatches[next.matchId];
         if (!previous || next.homeGoals == null || next.awayGoals == null) continue;
@@ -120,15 +132,16 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
           );
         }
       }
-      const delayed = checkedAt === null || Date.now() - checkedAt > 150_000;
-      set({ liveMatches: nextMatches, hasSnapshot: true, refreshFailed: delayed, checkedAt });
+      const status = checkedAt === null
+        ? (Object.keys(nextMatches).length ? "delayed" : "unverified")
+        : Date.now() - checkedAt > MAX_SNAPSHOT_AGE_MS ? "delayed" : "ready";
+      set({ liveMatches: nextMatches, status, checkedAt });
     } catch {
-      if (request === controller) set({ refreshFailed: true });
+      if (request === controller) markRefreshFailed();
     } finally {
       clearTimeout(timeout);
       if (request === controller) {
         request = undefined;
-        set({ isInitializing: false });
         if (refreshQueued) {
           refreshQueued = false;
           void refresh();
@@ -184,15 +197,15 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
     channel = undefined;
     if (subscription) void supabase.removeChannel(subscription);
     clearTimeout(reconnectTimer);
-    set({ isConnected: false, refreshFailed: true, isInitializing: false });
+    request?.abort();
+    set({ isConnected: false });
+    markRefreshFailed();
   };
 
   return {
     liveMatches: {},
     isConnected: false,
-    isInitializing: true,
-    hasSnapshot: false,
-    refreshFailed: false,
+    status: "connecting",
     checkedAt: null,
     refresh,
 
@@ -234,8 +247,7 @@ export const useLiveStore = create<LiveStoreState>((set, get) => {
       if (subscription) void supabase.removeChannel(subscription);
       reconnectAttempts = 0;
       set({
-        liveMatches: {}, isConnected: false, isInitializing: true, hasSnapshot: false,
-        refreshFailed: false, checkedAt: null,
+        liveMatches: {}, isConnected: false, status: "connecting", checkedAt: null,
       });
     },
   };

@@ -187,3 +187,18 @@ test('resolves the club by name for squad numbers without querying season-restri
   expect(String(global.fetch.mock.calls[0][0])).toBe('https://squad.example/teams?search=Arsenal')
   expect(String(global.fetch.mock.calls[1][0])).toBe('https://squad.example/players/squads?team=42')
 })
+
+test('uses the matched club venue from the cached team lookup even when its squad is unavailable', async () => {
+  const { getApiFootballTeamAndSquad } = jest.requireActual('@/lib/api-football')
+  const stadium = { name: 'Emirates Stadium', image: 'https://media.api-sports.io/football/venues/494.png' }
+  global.fetch
+    .mockResolvedValueOnce(Response.json({ response: [
+      { team: { id: 4403, name: 'Arsenal', country: 'Guadeloupe' }, venue: { ...stadium, name: 'Other stadium' } },
+      { team: { id: 42, name: 'Arsenal', country: 'England' }, venue: stadium },
+    ] }))
+    .mockRejectedValueOnce(new Error('Squad feed unavailable'))
+
+  await expect(getApiFootballTeamAndSquad('Arsenal FC', undefined, 39)).resolves.toEqual({ players: null, stadium })
+  expect(global.fetch).toHaveBeenCalledTimes(2)
+  expect(global.fetch.mock.calls[0][1].next).toEqual({ revalidate: 86400 })
+})

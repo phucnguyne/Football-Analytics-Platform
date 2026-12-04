@@ -44,8 +44,15 @@ function runPostgresChecks() {
     const favorite = require('@/app/api/favorites/[teamId]/route')
     const dashboard = require('@/app/api/dashboard/route')
     const stats = require('@/app/api/platform-stats/route')
+    const administration = require('@/app/api/admin/route')
+    const accountAction = require('@/app/api/admin/users/[userId]/route')
     const push = require('@/app/api/push/subscription/route')
+    const transportPath = require.resolve('web-push', { paths: [resolve(__dirname, '../../../packages/database')] })
+    jest.doMock(transportPath, () => ({ sendNotification: jest.fn() }))
+    const { sendNotification } = require(transportPath)
+    const dispatcher = require('@/app/api/internal/push/route')
     const compare = require('@/app/api/persons/compare/route')
+    const scouting = require('@/app/api/teams/[teamId]/scouting/route')
     const matches = require('@/app/api/competitions/[competition]/matches/route')
     const teams = require('@/app/api/competitions/[competition]/teams/route')
     const standings = require('@/app/api/competitions/[competition]/standings/route')
@@ -57,11 +64,16 @@ function runPostgresChecks() {
     const away = 1_990_411
     const fixtureId = 1_990_412
     const newFixtureId = 1_990_415
+    const oldFixtureId = 1_990_416
+    const pushFixtureId = 1_990_419
     const firstPlayer = 1_990_413
     const secondPlayer = 1_990_414
+    const ambiguousPlayer = 1_990_417
+    const optaPlayer = 1_990_418
     const pushEndpoint = 'https://fcm.googleapis.com/fcm/send/test-smoke'
     const teamContext = { params: Promise.resolve({ teamId: String(home) }) }
     let season
+    let oldSeason
     let legacyId
     let legacyEmail
 
@@ -154,10 +166,11 @@ function runPostgresChecks() {
       try {
         await prisma.user.deleteMany({ where: { email: { endsWith: '@example.com', mode: 'insensitive' } } })
         await prisma.authToken.deleteMany({ where: { email: { endsWith: '@example.com' } } })
-        await prisma.match.deleteMany({ where: { id: { in: [fixtureId, newFixtureId] } } })
+        await prisma.match.deleteMany({ where: { id: { in: [fixtureId, newFixtureId, oldFixtureId, pushFixtureId] } } })
         await prisma.standing.deleteMany({ where: { teamId: { in: [home, away] } } })
         await prisma.teamSeason.deleteMany({ where: { teamId: { in: [home, away] } } })
-        await prisma.player.deleteMany({ where: { id: { in: [firstPlayer, secondPlayer] } } })
+        await prisma.player.deleteMany({ where: { id: { in: [firstPlayer, secondPlayer, ambiguousPlayer, optaPlayer] } } })
+        if (oldSeason) await prisma.season.delete({ where: { id: oldSeason.id } })
         await prisma.team.deleteMany({ where: { id: { in: [home, away] } } })
       } finally {
         await prisma.$disconnect()
@@ -224,6 +237,192 @@ function runPostgresChecks() {
       expect(await credentials(address)).toBeNull()
       expect((await credentials(address, nextPassword)).id).toBe(user.id)
     }, 25_000)
+
+    test('administration rejects unauthorized users, revokes accounts, and preserves an administrator in concurrent writes', async () => {
+      async function createAccount(label, role) {
+        const address = email(label)
+        return prisma.user.create({ data: { email: address, normalizedEmail: address, emailVerified: new Date(), role } })
+      }
+      const admin = await createAccount('manage-admin', 'ADMIN')
+      const account = await createAccount('manage-user', 'USER')
+      const adminToken = await issue(admin)
+      const accountToken = await issue(account)
+      const list = (suffix) => administration.GET(new NextRequest(`${app}/api/admin?${suffix}`))
+      const change = (id, body) => accountAction.PATCH(new Request(app, {
+        method: 'PATCH', headers: origin, body: JSON.stringify(body),
+      }), { params: Promise.resolve({ userId: id }) })
+      const promote = { action: 'role', expectedRole: 'USER', role: 'ADMIN' }
+      const demote = { action: 'role', expectedRole: 'ADMIN', role: 'USER' }
+
+      await viewer(null)
+      const guest = await list('view=users')
+      expect(guest.status).toBe(404)
+      expect(await guest.json()).toEqual({ error: 'Not found' })
+      const initialSession = await viewer(accountToken)
+      expect(initialSession.adminPath).toBeUndefined()
+      expect((await list('view=users')).status).toBe(404)
+      expect((await change(account.id, promote)).status).toBe(404)
+      const endpoint = 'https://fcm.googleapis.com/fcm/send/smoke-admin-session'
+      expect((await push.PUT(new Request(app, {
+        method: 'PUT', headers: origin,
+        body: JSON.stringify({ endpoint, keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) }, locale: 'en' }),
+      }))).status).toBe(200)
+
+      const adminSession = await viewer(adminToken)
+      expect(adminSession.adminPath).toBe('/admin')
+      const response = await list(`view=users&role=USER&q=${encodeURIComponent(account.email)}`)
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
+      expect(await response.json()).toEqual({
+        rows: [{ id: account.id, email: account.email, role: 'USER', username: null, verified: true,
+          createdAt: account.createdAt.toISOString(), activeSessions: 1 }], hasMore: false,
+      })
+      expect((await list('view=users&page=-1')).status).toBe(400)
+      expect((await change(admin.id, demote)).status).toBe(409)
+      expect((await change(account.id, demote)).status).toBe(409)
+      expect((await change(account.id, promote)).status).toBe(204)
+      expect(await prisma.session.findUnique({ where: { id: initialSession.sessionId } })).toBeNull()
+      expect(await prisma.pushSubscription.findUnique({ where: { endpoint } })).toBeNull()
+
+      const promoted = await prisma.user.findUniqueOrThrow({ where: { id: account.id } })
+      expect(promoted.role).toBe('ADMIN')
+      const firstAdminToken = await issue(promoted)
+      const firstSession = await viewer(firstAdminToken)
+      await viewer(adminToken)
+      expect((await change(account.id, { action: 'revoke-sessions' })).status).toBe(204)
+      expect(await prisma.session.findUnique({ where: { id: firstSession.sessionId } })).toBeNull()
+
+      const secondAdminToken = await issue(promoted)
+      const secondSession = await viewer(secondAdminToken)
+      nextAuth.getServerSession.mockResolvedValueOnce(adminSession).mockResolvedValueOnce(secondSession)
+      const outcomes = await Promise.all([change(account.id, demote), change(admin.id, demote)])
+      expect(outcomes.map((item) => item.status).sort()).toEqual([204, 404])
+      expect(await prisma.user.count({ where: { id: { in: [admin.id, account.id] }, role: 'ADMIN' } })).toBe(1)
+    })
+
+    const dispatchSecret = 'test-only-push-dispatch-key-for-postgres-smoke'
+    const vapidDetails = { subject: 'mailto:push@example.test', publicKey: 'test-public-key', privateKey: 'test-private-key' }
+    function useTestDispatcher() {
+      sendNotification.mockReset().mockResolvedValue({ statusCode: 201 })
+      return jest.replaceProperty(process, 'env', {
+        ...process.env, PUSH_DISPATCH_SECRET: dispatchSecret,
+        VAPID_SUBJECT: vapidDetails.subject, VAPID_PUBLIC_KEY: vapidDetails.publicKey, VAPID_PRIVATE_KEY: vapidDetails.privateKey,
+      })
+    }
+    function dispatch(secret = dispatchSecret) {
+      return dispatcher.POST(new Request(app + '/api/internal/push', {
+        method: 'POST', headers: { 'x-push-secret': secret },
+      }))
+    }
+    async function pushDevice(label, expires, locale = 'en') {
+      const user = await prisma.user.create({ data: { email: email(label) } })
+      const session = await prisma.session.create({ data: { userId: user.id, sessionToken: randomUUID(), expires } })
+      return prisma.pushSubscription.create({ data: {
+        userId: user.id, sessionId: session.id, endpoint: `https://push.example.test/${label}`,
+        p256dh: 'test-key', auth: 'test-auth', locale,
+      } })
+    }
+
+    test('dispatcher sends goal and final alerts once to followers and retries temporary failures', async () => {
+      const config = useTestDispatcher()
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const expires = new Date(Date.now() + 3600_000)
+        const follower = await pushDevice('push-follower', expires, 'vi')
+        await pushDevice('push-bystander', expires)
+        await prisma.favorite.create({ data: { userId: follower.userId, entityType: 'TEAM', entityId: String(home) } })
+        await prisma.match.create({ data: {
+          id: pushFixtureId, utcDate: new Date(Date.now() - 60_000), status: 'IN_PLAY', leagueId,
+          homeTeamId: home, awayTeamId: away,
+        } })
+        const score = { homeTeamGoals: 1, awayTeamGoals: 0, winner: 'HOME' }
+        await prisma.matchScore.create({ data: { matchId: pushFixtureId, ...score } })
+        await prisma.matchScore.update({ where: { matchId: pushFixtureId }, data: score })
+        await prisma.match.update({ where: { id: pushFixtureId }, data: { status: 'FINISHED' } })
+        await prisma.matchScore.update({ where: { matchId: pushFixtureId }, data: score })
+        await prisma.matchScore.update({ where: { matchId: pushFixtureId }, data: score })
+        const queued = await prisma.pushDelivery.findMany({ where: { matchId: pushFixtureId }, orderBy: { kind: 'desc' } })
+        expect(queued.map(({ kind, subscriptionId }) => [kind, subscriptionId])).toEqual([
+          ['GOAL', follower.id], ['FINAL', follower.id],
+        ])
+        const countByTitle = (title) => sendNotification.mock.calls.filter(([, payload]) => JSON.parse(payload).title === title).length
+        sendNotification.mockImplementation(async (_subscription, payload) => {
+          if (JSON.parse(payload).title === 'Bàn thắng' && countByTitle('Bàn thắng') === 1) {
+            throw Object.assign(new Error('Temporary provider failure'), { statusCode: 503 })
+          }
+          return { statusCode: 201 }
+        })
+        expect((await dispatch('wrong-key')).status).toBe(401)
+        expect(sendNotification).not.toHaveBeenCalled()
+        const started = Date.now()
+        const responses = await Promise.all([dispatch(), dispatch()])
+        const results = await Promise.all(responses.map((response) => response.json()))
+        expect(results.reduce((sum, { sent }) => sum + sent, 0)).toBe(1)
+        expect(countByTitle('Bàn thắng')).toBe(1)
+        expect(countByTitle('Kết quả chung cuộc')).toBe(1)
+        expect(sendNotification).toHaveBeenCalledWith(
+          { endpoint: follower.endpoint, keys: { p256dh: follower.p256dh, auth: follower.auth } },
+          expect.stringContaining(`"subscriptionId":"${follower.id}"`),
+          expect.objectContaining({ TTL: 300, timeout: 5000, vapidDetails }),
+        )
+        const goalKey = { subscriptionId: follower.id, eventKey: queued[0].eventKey }
+        const goal = await prisma.pushDelivery.findUniqueOrThrow({ where: { subscriptionId_eventKey: goalKey } })
+        expect(goal).toMatchObject({ sentAt: null, attempts: 1 })
+        expect(goal.availableAt.getTime()).toBeGreaterThanOrEqual(started + 60_000)
+        expect(goal.availableAt.getTime()).toBeLessThanOrEqual(Date.now() + 60_000)
+        expect(await (await dispatch()).json()).toEqual({ sent: 0 })
+        await prisma.pushDelivery.update({
+          where: { subscriptionId_eventKey: goalKey }, data: { availableAt: new Date(0) },
+        })
+        expect(await (await dispatch()).json()).toEqual({ sent: 1 })
+        expect(await (await dispatch()).json()).toEqual({ sent: 0 })
+        expect(countByTitle('Bàn thắng')).toBe(2)
+        expect(countByTitle('Kết quả chung cuộc')).toBe(1)
+        expect(await prisma.pushDelivery.findUniqueOrThrow({ where: { subscriptionId_eventKey: goalKey } }))
+          .toMatchObject({ sentAt: expect.any(Date), attempts: 2 })
+      } finally {
+        warn.mockRestore()
+        config.restore()
+      }
+    })
+
+    test('dispatcher drains a queue across batches and skips aged deliveries and expired sessions', async () => {
+      const config = useTestDispatcher()
+      try {
+        const now = Date.now()
+        const active = await pushDevice('push-backlog', new Date(now + 3600_000))
+        const expired = await pushDevice('push-expired', new Date(now - 3600_000))
+        const revoked = await pushDevice('push-provider-gone', new Date(now + 3600_000))
+        const fixture = { matchId: fixtureId, kind: 'GOAL', homeTeam: 'Smoke Home', awayTeam: 'Smoke Away', homeScore: 1, awayScore: 0 }
+        await prisma.pushDelivery.createMany({ data: [
+          ...Array.from({ length: 103 }, (_, index) => ({
+            ...fixture, subscriptionId: active.id, eventKey: `backlog-${index}`, createdAt: new Date(now - 60_000 + index),
+          })),
+          { ...fixture, subscriptionId: active.id, eventKey: 'aged-delivery', createdAt: new Date(now - 11 * 60_000) },
+          { ...fixture, subscriptionId: expired.id, eventKey: 'expired-session' },
+          { ...fixture, subscriptionId: revoked.id, eventKey: 'provider-gone' },
+        ] })
+        sendNotification.mockImplementation(async (subscription) => {
+          if (subscription.endpoint === revoked.endpoint) throw Object.assign(new Error('Expired subscription'), { statusCode: 410 })
+          return { statusCode: 201 }
+        })
+        expect(await (await dispatch()).json()).toEqual({ sent: 100 })
+        const sentTags = () => sendNotification.mock.calls.map(([, payload]) => JSON.parse(payload).tag)
+        expect(sentTags()).toHaveLength(100)
+        expect(sentTags()).not.toContain('backlog-100')
+        expect(await (await dispatch()).json()).toEqual({ sent: 3 })
+        expect(await (await dispatch()).json()).toEqual({ sent: 0 })
+        expect(sentTags()).toHaveLength(104)
+        expect(new Set(sentTags()).size).toBe(104)
+        expect(sentTags()).not.toContain('aged-delivery')
+        expect(sentTags()).not.toContain('expired-session')
+        expect(await prisma.pushSubscription.count({ where: { id: { in: [expired.id, revoked.id] } } })).toBe(0)
+        expect(await prisma.pushDelivery.findFirstOrThrow({
+          where: { subscriptionId: active.id, eventKey: 'aged-delivery' },
+        })).toMatchObject({ sentAt: null, attempts: 0 })
+      } finally {
+        config.restore()
+      }
+    })
 
     test('legacy verification preserves ownership and expired codes are rejected', async () => {
       const expiredEmail = email('expired')
@@ -368,6 +567,74 @@ function runPostgresChecks() {
       ] })
       response = await compare.GET(request)
       expect(await response.json()).toMatchObject({ metricsAvailable: true, statsSeason: season.year })
+    })
+
+    test('Scouting attributes a transferred player to each club using that club’s current-season data', async () => {
+      const transfer = new Date('2026-10-01')
+      await prisma.season.update({ where: { id: season.id }, data: { isCurrent: true } })
+      oldSeason = await prisma.season.create({ data: {
+        leagueId, year: 2025, startDate: new Date('2025-07-01'), endDate: new Date('2026-06-01'),
+      } })
+      await prisma.player.createMany({ data: [
+        { id: ambiguousPlayer, name: 'Smoke Player Three', position: 'FORWARD' },
+        { id: optaPlayer, name: 'Smoke Player Opta', position: 'FORWARD' },
+      ] })
+      await prisma.playerTeam.updateMany({ where: { playerId: firstPlayer, teamId: home }, data: { to: transfer } })
+      await prisma.playerTeam.createMany({ data: [
+        { playerId: firstPlayer, teamId: away, from: transfer },
+        { playerId: secondPlayer, teamId: home, to: new Date('2026-06-01') },
+        { playerId: ambiguousPlayer, teamId: home, to: transfer },
+        { playerId: ambiguousPlayer, teamId: away, from: transfer },
+      ] })
+      await prisma.playerStats.createMany({ data: [
+        { playerId: secondPlayer, seasonId: season.id, dataSource: 'REAL', matchesPlayed: 3, goals: 1 },
+        { playerId: ambiguousPlayer, seasonId: season.id, dataSource: 'REAL', matchesPlayed: 9, goals: 99 },
+      ] })
+      await prisma.playerSeasonSnapshot.createMany({ data: [
+        { playerId: firstPlayer, teamId: away, seasonId: season.id, metrics: { matchesPlayed: 4, goals: 3, assists: 0 } },
+        { playerId: secondPlayer, teamId: home, seasonId: oldSeason.id, metrics: { matchesPlayed: 6, goals: 20 } },
+      ] })
+      await prisma.playerOptaSeason.create({ data: {
+        playerId: optaPlayer, teamId: home, seasonId: season.id, exportedAt: transfer,
+        matchesPlayed: 4, minutesPlayed: 330, metrics: { goals: 0, assists: 2 },
+      } })
+      const score = { homeTeamGoals: 2, awayTeamGoals: 0 }
+      await prisma.match.update({
+        where: { id: fixtureId }, data: {
+          status: 'FINISHED', utcDate: new Date('2026-09-20'),
+          score: { upsert: { update: score, create: score } },
+        },
+      })
+      await prisma.match.create({ data: {
+        id: oldFixtureId, utcDate: new Date('2026-05-20'), status: 'FINISHED', leagueId,
+        seasonId: oldSeason.id, homeTeamId: home, awayTeamId: away, score: { create: score },
+      } })
+      await prisma.playerMatchStat.createMany({ data: [
+        { playerId: firstPlayer, teamId: home, matchId: fixtureId, source: 'HIGHLIGHTLY', minutes: 90, goals: 2 },
+        { playerId: firstPlayer, teamId: home, matchId: fixtureId, source: 'API_FOOTBALL', minutes: 90, goals: 2 },
+        { playerId: firstPlayer, teamId: home, matchId: oldFixtureId, source: 'HIGHLIGHTLY', minutes: 90, goals: 12 },
+      ] })
+
+      const report = async (teamId) => {
+        const response = await scouting.GET(new Request(app), { params: Promise.resolve({ teamId: String(teamId) }) })
+        expect(response.status).toBe(200)
+        return response.json()
+      }
+      const [homeReport, awayReport] = await Promise.all([report(home), report(away)])
+      expect(homeReport.playerStatsSeason).toBe(2026)
+      expect(homeReport.playerStatsSource).toBe('multiple')
+      expect(homeReport.recentForm.map(({ id }) => id)).toEqual([fixtureId])
+      expect(homeReport.keyPlayers).toEqual([
+        expect.objectContaining({ id: firstPlayer, matchesPlayed: 1, goals: 2, assists: null, source: 'highlightly', coverage: 'matches' }),
+        expect.objectContaining({ id: optaPlayer, matchesPlayed: 4, goals: 0, assists: 2, source: 'opta' }),
+      ])
+      expect(awayReport.playerStatsSeason).toBe(2026)
+      expect(awayReport.keyPlayers).toEqual([
+        expect.objectContaining({ id: firstPlayer, matchesPlayed: 4, goals: 3, assists: 0, source: 'api-football', coverage: 'season' }),
+        expect.objectContaining({ id: secondPlayer, matchesPlayed: 3, goals: 1, source: 'database' }),
+      ])
+      await prisma.season.update({ where: { id: season.id }, data: { isCurrent: false } })
+      expect(await report(home)).toMatchObject({ keyPlayers: [], recentForm: [], playerStatsSeason: null, playerStatsSource: null })
     })
   })
 }

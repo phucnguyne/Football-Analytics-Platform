@@ -7,6 +7,7 @@ export interface FootballDataTeam {
   crest?: string | null
   founded?: number | null
   venue?: string | null
+  homeStadium?: { name: string; image: string }
   clubColors?: string | null
   address?: string | null
   website?: string | null

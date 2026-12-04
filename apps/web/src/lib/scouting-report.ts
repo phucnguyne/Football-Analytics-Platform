@@ -1,3 +1,5 @@
+export type ScoutingPlayerSource = 'api-football' | 'database' | 'highlightly' | 'opta'
+
 export interface ScoutingReportData {
   id: number
   teamName: string
@@ -27,7 +29,15 @@ export interface ScoutingReportData {
     goalsAgainst: number
     result: 'W' | 'D' | 'L'
   }[]
-  keyPlayers: { id: number; name: string; goals: number | null; assists: number | null; matchesPlayed: number | null }[]
+  keyPlayers: {
+    id: number
+    name: string
+    goals: number | null
+    assists: number | null
+    matchesPlayed: number
+    source: ScoutingPlayerSource
+    coverage: 'season' | 'matches'
+  }[]
   playerStatsSeason: number | null
-  playerStatsSource?: 'api-football' | 'database'
+  playerStatsSource: ScoutingPlayerSource | 'multiple' | null
 }

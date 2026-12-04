@@ -1,6 +1,7 @@
 const { readdirSync, readFileSync } = require('node:fs')
 const { resolve } = require('node:path')
 const { openapi } = require('@/lib/openapi')
+const { GET: publicDocs } = require('@/app/api/openapi/route')
 
 test('every explicit App Router API operation is present in OpenAPI', () => {
   const dir = resolve(__dirname, '../src/app/api')
@@ -21,4 +22,11 @@ test('security and request contracts describe comments, predictions and legacy w
   expect(openapi.paths['/api/matches/{id}/comments'].post.security).toEqual([{ sessionCookie: [] }])
   expect(openapi.paths['/api/predictions/matches/{matchId}'].put.requestBody.required).toBe(true)
   expect(openapi.paths['/api/live-scores/{id}'].patch.security).toEqual([{ scoreWriter: [] }])
+})
+
+test('public OpenAPI omits operations reserved for administrators', async () => {
+  const { paths } = await publicDocs().json()
+  expect(paths['/api/matches']).toBeDefined()
+  expect(paths['/api/platform-stats']).toBeUndefined()
+  expect(Object.keys(paths).some((path) => path.startsWith('/api/admin'))).toBe(false)
 })

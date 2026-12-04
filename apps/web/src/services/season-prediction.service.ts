@@ -6,6 +6,7 @@ const SIMULATIONS = 10_000;
 const TOP_FOUR_PLACES = 4;
 const RELEGATION_PLACES = 3;
 const COMPETITION_CODE = "PL";
+const REMAINING_STATUSES = new Set(["SCHEDULED", "TIMED", "POSTPONED"]);
 
 interface ProviderTeam {
   id: number;
@@ -149,10 +150,9 @@ export async function getSeasonPrediction() {
 
   const model = fitPremierLeaguePoisson(completed, new Date(now));
   if (!model) return { data: { error: "Prediction history is unavailable" }, status: 503 };
-  const remaining = matches.filter(
-    (match) => (match.status === "SCHEDULED" || match.status === "TIMED") &&
-      new Date(match.utcDate).getTime() >= now,
-  ).map((match) => ({ ...match, expected: model.expectedGoals(match.homeTeam.name, match.awayTeam.name) }));
+  // A postponed or unconfirmed fixture can still carry its original kickoff.
+  const remaining = matches.filter((match) => REMAINING_STATUSES.has(match.status))
+    .map((match) => ({ ...match, expected: model.expectedGoals(match.homeTeam.name, match.awayTeam.name) }));
   const { leagueAvgHome, leagueAvgAway } = model;
   const teamList = [...stats.values()];
   const currentRank = new Map(

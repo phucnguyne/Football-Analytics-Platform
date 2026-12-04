@@ -2,12 +2,13 @@ import { randomBytes } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 
 const safeMethods = new Set(['GET', 'HEAD'])
-const privatePage = /^\/(?:dashboard|login|register|forgot-password|verify-email|reset-password|account)(?:\/|$)/
+const adminPage = /^\/admin(?:\/|$)/
+const privatePage = /^\/(?:admin|dashboard|login|register|forgot-password|verify-email|reset-password|account)(?:\/|$)/
 const tokenPage = /^\/(?:verify-email|reset-password)(?:\/|$)/
 const privateMatchApi = /^\/api\/matches\/[^/]+\/(?:comments|insights)(?:\/|$)/
-const privateApi = /^\/api\/(?:auth|dashboard|favorites|push|internal|platform-stats|predictions)(?:\/|$)/
+const privateApi = /^\/api\/(?:admin|auth|dashboard|favorites|push|internal|platform-stats|predictions)(?:\/|$)/
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname
   const hasToken = [...request.nextUrl.searchParams.keys()].some((key) => key.toLowerCase() === 'token')
   if (path === '/api' || path.startsWith('/api/')) {
@@ -48,7 +49,12 @@ export function proxy(request: NextRequest) {
 
   const headers = new Headers(request.headers)
   headers.set('Content-Security-Policy', csp)
-  const response = NextResponse.next({ request: { headers } })
+  // Resolve access before the root loading boundary can commit a streamed 200.
+  const denyAdmin = adminPage.test(path) &&
+    !await import('@/lib/auth-session').then(({ canOpenAdmin }) => canOpenAdmin(request))
+  const response = denyAdmin
+    ? NextResponse.rewrite(new URL('/404', request.url), { status: 404, request: { headers } })
+    : NextResponse.next({ request: { headers } })
   response.headers.set('Content-Security-Policy', csp)
   if (privatePage.test(path) || hasToken) {
     response.headers.set('Cache-Control', 'private, no-store')

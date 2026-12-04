@@ -6,7 +6,8 @@ import { env } from '@/lib/env'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import {
   apiFootballPlayerNameMatches,
-  getApiFootballTeamSquad,
+  getApiFootballLeagueId,
+  getApiFootballTeamAndSquad,
 } from '@/lib/api-football'
 import type { FootballDataPerson, FootballDataTeamDetail } from '@/types/TypesBarrel'
 
@@ -65,7 +66,13 @@ export async function GET(
 
     const externalSquad: FootballDataPerson[] = externalData?.squad ?? externalData?.players ?? []
     const playerPhotos = new Map(dbPlayers.map((player) => [player.id, player.photo]))
-    const apiSquad = await getApiFootballTeamSquad(team.name).catch(() => null)
+    const domesticCode = externalData?.runningCompetitions?.find(({ code }) =>
+      code && code !== 'CL' && code !== 'WC' && getApiFootballLeagueId(code),
+    )?.code
+    const apiTeam = await getApiFootballTeamAndSquad(
+      team.name, undefined, domesticCode ? getApiFootballLeagueId(domesticCode) : undefined,
+    ).catch(() => null)
+    const apiSquad = apiTeam?.players
     const externalSquadWithPhotos = externalSquad.map((player) => {
       const apiPlayer = apiSquad?.find((candidate) =>
         apiFootballPlayerNameMatches(candidate.name, player.name),
@@ -98,8 +105,10 @@ export async function GET(
 
     return NextResponse.json({
       ...toTeamResponse(team),
+      crest: team.crest ?? externalData?.crest ?? null,
       coach: externalData?.coach ?? null,
       clubColors: externalData?.clubColors ?? null,
+      homeStadium: apiTeam?.stadium,
       squad: externalSquadWithPhotos.length > 0 ? externalSquadWithPhotos : dbSquad,
     })
   } catch (error) {

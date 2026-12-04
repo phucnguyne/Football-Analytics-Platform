@@ -794,6 +794,10 @@ To enable goal and final-score push notifications:
 Keep the same VAPID key pair across releases. Push is bound to the browser's signed-in
 session. Enable it again after signing in or when moving an existing subscription to a
 new session. Sign-out and password reset revoke subscriptions for the affected sessions.
+Signing out from the dashboard also clears score notifications already shown on
+that browser. The service worker checks the active session before displaying a
+score notification or opening its match. Score notifications received while the
+browser is offline are skipped.
 Legacy analytics without recorded provenance display an unverified source label.
 New imports may use `PlayerStats.dataSource` and `MatchEvent.analyticsSource` to
 record `REAL` or `GENERATED` when the source is known.

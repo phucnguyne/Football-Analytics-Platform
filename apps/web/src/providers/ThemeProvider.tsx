@@ -1,7 +1,8 @@
 'use client'
 
-import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
-import { teamAccents, type TeamTheme } from '@/lib/team-theme'
+import { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { clubThemeColors, parseTeamTheme } from '@/lib/club-stadiums'
+import type { TeamTheme } from '@/lib/team-theme'
 
 type Theme = 'dark' | 'light' | 'system'
 type ResolvedTheme = 'dark' | 'light'
@@ -27,25 +28,38 @@ function subscribeToPreferences(onChange: () => void) {
   }
 }
 
-function readPreference(key: string) {
+function readPreferenceCookie(key: string) {
   try {
-    return window.localStorage.getItem(key)
+    const entry = document.cookie.split('; ').find((cookie) => cookie.startsWith(`${key}=`))
+    return entry ? decodeURIComponent(entry.slice(key.length + 1)) : null
   } catch {
     return null
   }
 }
 
-function parseTeamTheme(value: string | null): TeamTheme | null {
+function readPreference(key: string) {
   try {
-    const saved = JSON.parse(value ?? 'null') as Partial<TeamTheme> | null
-    if (typeof saved?.name === 'string' &&
-        typeof saved.accent === 'string' && Object.hasOwn(teamAccents, saved.accent)) {
-      return { name: saved.name, accent: saved.accent }
-    }
+    return window.localStorage.getItem(key) ?? readPreferenceCookie(key)
   } catch {
-    // Invalid preferences fall back to the default accent.
+    return readPreferenceCookie(key)
   }
-  return null
+}
+
+function writePreferenceCookie(key: string, value: string | null) {
+  if (readPreferenceCookie(key) === value) return
+  const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+  document.cookie = `${key}=${encodeURIComponent(value ?? '')}; Path=/; Max-Age=${value === null ? 0 : 31536000}; SameSite=Lax${secure}`
+}
+
+function savePreference(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // The cookie still stores the preference when local storage is blocked.
+  }
+  writePreferenceCookie(key, value)
+  window.dispatchEvent(new Event(preferencesChanged))
 }
 
 function subscribeToSystemTheme(onChange: () => void) {
@@ -55,17 +69,19 @@ function subscribeToSystemTheme(onChange: () => void) {
 }
 
 const getSystemTheme = (): ResolvedTheme => window.matchMedia(systemThemeQuery).matches ? 'dark' : 'light'
-const getServerPreference = () => null
 const subscribeToNothing = () => () => {}
+const clubColorProperties = ['--color-primary', '--color-ring', '--color-primary-foreground', '--color-action', '--color-action-foreground', '--club-surface'] as const
 
-export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 'theme' }: {
+export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 'theme', initialMode = null, initialClub = null }: {
   children: React.ReactNode
   defaultTheme?: Theme
   storageKey?: string
+  initialMode?: string | null
+  initialClub?: string | null
 }) {
   const clubStorageKey = `${storageKey}-team`
-  const storedTheme = useSyncExternalStore(subscribeToPreferences, () => readPreference(storageKey), getServerPreference)
-  const storedTeam = useSyncExternalStore(subscribeToPreferences, () => readPreference(clubStorageKey), getServerPreference)
+  const storedTheme = useSyncExternalStore(subscribeToPreferences, () => readPreference(storageKey), () => initialMode)
+  const storedTeam = useSyncExternalStore(subscribeToPreferences, () => readPreference(clubStorageKey), () => initialClub)
   const theme = storedTheme === 'system' || storedTheme === 'dark' || storedTheme === 'light'
     ? storedTheme
     : defaultTheme
@@ -76,43 +92,35 @@ export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 
   )
   const teamTheme = useMemo(() => parseTeamTheme(storedTeam), [storedTeam])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
     root.classList.remove('light', 'dark')
     root.classList.add(resolvedTheme)
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolvedTheme === 'dark' ? '#060a13' : '#eef1f6')
   }, [resolvedTheme])
 
-  useEffect(() => {
-    const style = document.documentElement.style
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const style = root.style
+    root.toggleAttribute('data-club-theme', Boolean(teamTheme))
     if (teamTheme) {
-      const accent = teamAccents[teamTheme.accent][resolvedTheme]
-      style.setProperty('--color-primary', accent)
-      style.setProperty('--color-ring', accent)
-      style.setProperty('--color-primary-foreground', resolvedTheme === 'dark' ? '#0b1220' : '#ffffff')
-      style.setProperty('--color-action', accent)
-      style.setProperty('--color-action-foreground', resolvedTheme === 'dark' ? '#060a13' : '#ffffff')
+      const colors = clubThemeColors(teamTheme, resolvedTheme)
+      for (const property of clubColorProperties) style.setProperty(property, colors[property])
     } else {
-      style.removeProperty('--color-primary')
-      style.removeProperty('--color-ring')
-      style.removeProperty('--color-primary-foreground')
-      style.removeProperty('--color-action')
-      style.removeProperty('--color-action-foreground')
+      for (const property of clubColorProperties) style.removeProperty(property)
     }
   }, [resolvedTheme, teamTheme])
+
+  useLayoutEffect(() => {
+    const legacy = readPreference(clubStorageKey)
+    if (legacy && parseTeamTheme(legacy)) writePreferenceCookie(clubStorageKey, legacy)
+  }, [clubStorageKey, storedTeam])
 
   return (
     <ThemeContext.Provider value={{
       theme, resolvedTheme, teamTheme,
-      setTheme: (next) => {
-        localStorage.setItem(storageKey, next)
-        window.dispatchEvent(new Event(preferencesChanged))
-      },
-      setTeamTheme: (next) => {
-        if (next) localStorage.setItem(clubStorageKey, JSON.stringify(next))
-        else localStorage.removeItem(clubStorageKey)
-        window.dispatchEvent(new Event(preferencesChanged))
-      },
+      setTheme: (next) => savePreference(storageKey, next),
+      setTeamTheme: (next) => savePreference(clubStorageKey, next ? JSON.stringify(next) : null),
     }}>
       {children}
     </ThemeContext.Provider>

@@ -4,6 +4,7 @@
  * Free tier: 100 requests/day. The API key stays on the server; requests use
  * the app's API routes as a proxy.
  */
+import { getClubBrand } from './club-stadiums'
 import type {
   FootballDataMatch,
   FootballDataMatchDetail,
@@ -64,7 +65,7 @@ export async function getTeams(competitionCode: string, seasonId?: string): Prom
   return cached(`teams:${competitionCode}:${seasonId ?? 'current'}`, async () => {
     const query = seasonId ? `?seasonYear=${encodeURIComponent(seasonId)}` : ''
     const data = await fdFetch<{ teams: FootballDataTeam[] }>(`/competitions/${competitionCode}/teams${query}`)
-    return (data.teams ?? []).map(normalizeTeam)
+    return (data.teams ?? []).map(normalizeTeamProfile)
   })
 }
 
@@ -81,7 +82,7 @@ export async function getTeams(competitionCode: string, seasonId?: string): Prom
 export async function getTeam(teamId: string): Promise<Team | null> {
   return cached(`team:${teamId}`, async () => {
     const t = await fdFetch<FootballDataTeam>(`/teams/${teamId}`)
-    return t ? normalizeTeam(t) : null
+    return t ? normalizeTeamProfile(t) : null
   })
 }
 
@@ -207,6 +208,7 @@ function normalizeTeam(t: FootballDataTeam): Team {
     crest:     t.crest ?? undefined,
     founded:   t.founded ?? undefined,
     venue:     t.venue ?? undefined,
+    homeStadium: t.homeStadium,
     clubColors: t.clubColors ?? undefined,
     address:   t.address ?? undefined,
     website:   t.website ?? undefined,
@@ -220,6 +222,12 @@ function normalizeTeam(t: FootballDataTeam): Team {
       nationality: t.coach.nationality ?? undefined,
     } : undefined
   }
+}
+
+function normalizeTeamProfile(data: FootballDataTeam): Team {
+  const team = normalizeTeam(data)
+  const stadium = getClubBrand(team.id, team.name)?.stadium
+  return stadium ? { ...team, venue: stadium.name } : team
 }
 
 function normalizePlayer(p: FootballDataPerson, teamId: string): Player {

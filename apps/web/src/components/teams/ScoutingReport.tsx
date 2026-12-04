@@ -14,6 +14,8 @@ export function ScoutingReport({ report }: { report: ScoutingReportData }) {
   const common = useTranslations('Common')
   const format = useFormatter()
   const { standing, recentForm, keyPlayers } = report
+  const sources = { 'api-football': 'API-Football', highlightly: 'Highlightly', opta: 'Opta', database: t('databaseSource') }
+  const source = report.playerStatsSource
 
   return (
     <article className="space-y-6 print:space-y-4">
@@ -70,7 +72,8 @@ export function ScoutingReport({ report }: { report: ScoutingReportData }) {
       <section className="space-y-3 rounded-2xl border bg-card p-6">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-bold">{t('keyPlayers')}{report.playerStatsSeason ? ` · ${report.playerStatsSeason}` : ''}</h2>
-          <DataSourceLabel kind={keyPlayers.length ? 'real' : 'unavailable'} detail={report.playerStatsSource === 'api-football' ? 'API-Football' : undefined} />
+          <DataSourceLabel kind={keyPlayers.length ? 'real' : 'unavailable'}
+            detail={source === 'multiple' ? t('multipleSources') : source ? sources[source] : undefined} />
         </div>
         {keyPlayers.length ? (
           <div className="overflow-x-auto">
@@ -88,8 +91,13 @@ export function ScoutingReport({ report }: { report: ScoutingReportData }) {
                   <tr key={player.id}>
                     <th scope="row" className="py-2 pr-4 text-left font-medium">
                       <Link href={`/players/${player.id}`} className="hover:underline">{player.name}</Link>
+                      {(source === 'multiple' || player.coverage === 'matches') && (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          {player.coverage === 'matches' ? t('matchCoverage', { source: sources[player.source] }) : sources[player.source]}
+                        </span>
+                      )}
                     </th>
-                    <td className="px-2 text-right tabular-nums">{player.matchesPlayed ?? '—'}</td>
+                    <td className="px-2 text-right tabular-nums">{player.matchesPlayed}</td>
                     <td className="px-2 text-right tabular-nums">{player.goals ?? '—'}</td>
                     <td className="pl-2 text-right tabular-nums">{player.assists ?? '—'}</td>
                   </tr>

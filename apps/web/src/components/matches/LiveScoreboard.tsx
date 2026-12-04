@@ -9,16 +9,17 @@ import { CardGridSkeleton } from '@/components/ui/Skeleton'
 import { Container } from '@/components/ui/grid'
 import { cn } from '@/lib/utils'
 
+const emptyDetails = { ready: 'auto', delayed: 'staleEmpty', unverified: 'waitingForSnapshot', feedError: 'loadFailed' } as const
+
 export function LiveScoreboard() {
   const t = useTranslations('Live')
   const design = useTranslations('HomeDesign')
   const format = useFormatter()
-  const { liveMatchesArray, isConnected, isInitializing, hasSnapshot, refreshFailed, checkedAt, refresh } = useMatchLive()
-  const connection = refreshFailed ? 'delayed' : (isInitializing || !hasSnapshot)
-    ? 'connecting' : isConnected ? 'connected' : 'polling'
+  const { liveMatchesArray, isConnected, status, checkedAt, refresh } = useMatchLive()
+  const connection = status === 'ready' ? (isConnected ? 'connected' : 'polling') : status
   const matches = liveMatchesArray.map(designMatchFromLive)
     .filter((match) => isDesignMatchLive(match) || match.status === 'FINISHED').sort((left, right) => left.home.name.localeCompare(right.home.name))
-  const Icon = refreshFailed ? WifiOff : Wifi
+  const Icon = status === 'feedError' || status === 'delayed' ? WifiOff : Wifi
 
   return (
     <div className="design-reference bg-design-bg text-design-fg">
@@ -36,7 +37,7 @@ export function LiveScoreboard() {
             </div>
             <div className="border border-design-line bg-design-panel px-3 py-2 font-mono text-xs font-bold">
               <p role="status" className={cn('flex items-center gap-2', connection === 'connected' ? 'text-design-accent-text'
-                : connection === 'delayed' || connection === 'connecting' ? 'text-design-warn' : 'text-design-info')}>
+                : connection === 'polling' ? 'text-design-info' : 'text-design-warn')}>
                 <Icon className="size-4" aria-hidden="true" />{t(connection)}
               </p>
               {checkedAt !== null && (
@@ -54,16 +55,16 @@ export function LiveScoreboard() {
       </div>
 
       <Container className="space-y-6 py-10">
-        {refreshFailed && matches.length > 0 && (
-          <p role="alert" className="flex flex-wrap items-center justify-between gap-3 border border-design-warn/40 bg-design-warn/5 p-4 text-sm">
+        {status === 'delayed' && matches.length > 0 && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 border border-design-warn/40 bg-design-warn/5 p-4 text-sm">
             <span className="flex items-center gap-2"><WifiOff className="size-4 text-design-warn" aria-hidden="true" />{design('staleScores')}</span>
             <button type="button" onClick={() => void refresh()} className={designButton('outline', 'md')}>{t('retry')}</button>
-          </p>
+          </div>
         )}
-        {isInitializing ? (
+        {status === 'connecting' ? (
           <CardGridSkeleton />
         ) : matches.length ? (
-          <div data-reveal-grid className={cn('grid gap-3 sm:grid-cols-2 lg:grid-cols-3', refreshFailed && 'opacity-70')}>
+          <div data-reveal-grid className={cn('grid gap-3 sm:grid-cols-2 lg:grid-cols-3', status === 'delayed' && 'opacity-70')}>
             {matches.map((match) => <DesignScoreCard key={match.id} match={match} />)}
           </div>
         ) : (
@@ -71,9 +72,9 @@ export function LiveScoreboard() {
             <div className="pointer-events-none absolute inset-0 -z-10 bg-[repeating-linear-gradient(-45deg,var(--line)_0_1px,transparent_1px_16px)] opacity-40" aria-hidden="true" />
             <div className="mx-auto max-w-lg bg-design-panel p-4">
               <Icon className="mx-auto mb-3 size-6 text-design-accent-text" aria-hidden="true" />
-              <h2 className="text-xl font-black uppercase italic">{refreshFailed ? design('liveUnavailable') : t('empty')}</h2>
-              <p className="mt-2 text-sm text-design-mute">{refreshFailed ? t('loadFailed') : t('auto')}</p>
-              {refreshFailed ? (
+              <h2 className="text-xl font-black uppercase italic">{t(status === 'ready' ? 'empty' : status)}</h2>
+              <p className="mt-2 text-sm text-design-mute">{t(emptyDetails[status])}</p>
+              {status !== 'ready' ? (
                 <button type="button" onClick={() => void refresh()} className={cn(designButton('outline', 'md'), 'mt-5')}>{t('retry')}</button>
               ) : (
                 <Link href="/matches/upcoming" className={cn(designButton('primary', 'md'), 'mt-5')}>{t('schedule')}</Link>

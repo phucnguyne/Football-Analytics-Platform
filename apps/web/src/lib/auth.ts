@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { getServerSession, type NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import prisma from "@app/database/src/client";
@@ -10,13 +10,10 @@ import { hashPassword, isBcrypt, verifyPassword } from '@/lib/account/password';
 import { accountLoginErrors, safeCallbackPath } from '@/lib/login-link';
 import { env } from "@/lib/env";
 import { reserveAccountAttempt, reserveLoginAttempt, resetLoginAttempts } from "@/lib/login-rate-limit";
+import { findActiveSession, secureSessionCookies, sessionKey } from '@/lib/auth-session';
 
 const IDLE_SECONDS = 8 * 60 * 60;
 const ABSOLUTE_SECONDS = 7 * 24 * 60 * 60;
-
-function sessionKey(sid: string) {
-  return createHash("sha256").update(sid).digest("hex");
-}
 
 export const authOptions: NextAuthOptions = {
   secret: env.NEXTAUTH_SECRET,
@@ -75,7 +72,7 @@ export const authOptions: NextAuthOptions = {
       }
     })
   ],
-  useSecureCookies: new URL(env.NEXTAUTH_URL).protocol === "https:",
+  useSecureCookies: secureSessionCookies,
   session: {
     strategy: "jwt",
     maxAge: IDLE_SECONDS,
@@ -106,19 +103,8 @@ export const authOptions: NextAuthOptions = {
         return { sub: user.id, sid };
       }
 
-      if (!token.sid || !token.sub) throw new Error("Invalid session");
-      const active = await prisma.session.findUnique({
-        where: { sessionToken: sessionKey(token.sid) },
-        select: {
-          id: true, expires: true,
-          user: { select: { id: true, email: true, username: true, avatar: true, role: true,
-            emailVerified: true, normalizedEmail: true } },
-        },
-      });
-      if (!active || active.user.id !== token.sub || active.expires.getTime() <= Date.now() ||
-          (emailVerificationRequired() && (!active.user.emailVerified || !active.user.normalizedEmail))) {
-        throw new Error("Invalid session");
-      }
+      const active = await findActiveSession(token.sid, token.sub);
+      if (!active) throw new Error("Invalid session");
 
       return {
         sub: active.user.id,
@@ -136,6 +122,7 @@ export const authOptions: NextAuthOptions = {
         expires: new Date(Math.min(Date.parse(session.expires), token.absoluteExpires!)).toISOString(),
         sessionId: token.sessionId!,
         user: { id: token.sub!, email: token.email, name: token.name, image: token.picture, role: token.role! },
+        ...(token.role === 'ADMIN' ? { adminPath: '/admin' as const } : {}),
       };
     },
   },
