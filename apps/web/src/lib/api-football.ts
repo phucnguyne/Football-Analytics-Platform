@@ -4,6 +4,7 @@ import { env } from '@/lib/env'
 import { fetchProvider } from '@/lib/provider-timing'
 import { teamKey } from '@app/database/src/match-coverage'
 import { normalizePlayerSearchName } from '@/lib/search'
+import { apiFootballStadium } from '@/lib/team-theme'
 
 type ApiFootballResponse<T> = { response?: T[] }
 
@@ -268,47 +269,57 @@ export function apiFootballPlayerNameMatches(
   return providerTokens.length === 1 && requestedTokens.includes(providerFirst)
 }
 
-async function getApiFootballTeamId(
+interface ApiFootballTeam {
+  team?: { id?: number; name?: string; country?: string }
+  venue?: { name?: string; image?: string }
+}
+
+async function getApiFootballLeagueTeam(
   teamName: string,
   season: number,
   signal?: AbortSignal,
   leagueId = env.API_FOOTBALL_LEAGUE_ID,
-): Promise<number | null> {
-  if (!leagueId) return null
-  const teams = await request<{ team?: { id?: number; name?: string } }>('teams', {
+) {
+  if (!leagueId) return undefined
+  const teams = await request<ApiFootballTeam>('teams', {
     league: leagueId,
     season,
   }, 86400, signal)
   const targetName = normalizeTeamName(teamName)
   return teams.find((entry) =>
-    normalizeTeamName(entry.team?.name ?? '') === targetName,
-  )?.team?.id ?? null
+    entry.team?.id && normalizeTeamName(entry.team.name ?? '') === targetName,
+  )
 }
 
-export async function getApiFootballTeamSquad(
+export async function getApiFootballTeamAndSquad(
   teamName: string,
   signal?: AbortSignal,
   leagueId = env.API_FOOTBALL_LEAGUE_ID,
-): Promise<ApiFootballSquadPlayer[] | null> {
+) {
   if (!isApiFootballConfigured()) return null
 
   // The squad endpoint has no season restriction. Resolve the club by name
   // first so a subscription's limits on historical/active seasons do not
   // prevent access to the roster.
   const searchName = teamName.replace(/\b(?:football club|afc|fc|cf)\b/gi, '').trim()
-  const candidates = await request<{ team?: { id?: number; name?: string; country?: string } }>('teams', {
+  const candidates = await request<ApiFootballTeam>('teams', {
     search: searchName,
   }, 86400, signal)
   const target = normalizeTeamName(teamName)
   const exact = candidates.filter(({ team }) => team?.name && normalizeTeamName(team.name) === target)
   const country = leagueId ? leagueCountries.get(leagueId) : undefined
   const domestic = country ? exact.filter(({ team }) => team?.country === country) : []
-  const match = domestic.length === 1 ? domestic[0] : exact.length === 1 ? exact[0] : undefined
   const season = apiFootballSeasonYear()
+  const candidate = domestic.length === 1 ? domestic[0] : exact.length === 1 ? exact[0] : undefined
+  const match = candidate?.team?.id ? candidate
+    : await getApiFootballLeagueTeam(teamName, season, signal, leagueId)
+    ?? await getApiFootballLeagueTeam(teamName, season - 1, signal, leagueId)
   const apiTeamId = match?.team?.id
-    ?? await getApiFootballTeamId(teamName, season, signal, leagueId)
-    ?? await getApiFootballTeamId(teamName, season - 1, signal, leagueId)
   if (!apiTeamId) return null
+  const venue = match.venue
+  const stadium = venue?.name && venue.image
+    ? apiFootballStadium({ name: venue.name, image: venue.image })
+    : undefined
 
   const squads = await request<{
     team?: { id?: number }
@@ -319,7 +330,7 @@ export async function getApiFootballTeamSquad(
       number?: number | null
       photo?: string | null
     }[]
-  }>('players/squads', { team: apiTeamId }, 86400, signal)
+  }>('players/squads', { team: apiTeamId }, 86400, signal).catch(() => [])
   const squad = squads.find((entry) => String(entry.team?.id) === String(apiTeamId))
   const players = (squad?.players ?? []).flatMap((player) =>
     player.id && player.name
@@ -332,7 +343,16 @@ export async function getApiFootballTeamSquad(
         }]
       : [],
   )
-  return players.length ? players : null
+  return { players: players.length ? players : null, stadium }
+}
+
+export async function getApiFootballTeamSquad(
+  teamName: string,
+  signal?: AbortSignal,
+  leagueId = env.API_FOOTBALL_LEAGUE_ID,
+): Promise<ApiFootballSquadPlayer[] | null> {
+  const result = await getApiFootballTeamAndSquad(teamName, signal, leagueId)
+  return result?.players ?? null
 }
 
 function toSeasonMetrics(
@@ -395,7 +415,7 @@ export async function getPlayerSeasonMetricsForTeam(
   leagueId = getApiFootballLeagueId('PL'),
 ): Promise<PlayerSeasonMetrics | null> {
   if (!isApiFootballConfigured()) return null
-  const apiTeamId = await getApiFootballTeamId(teamName, season, undefined, leagueId)
+  const apiTeamId = (await getApiFootballLeagueTeam(teamName, season, undefined, leagueId))?.team?.id
   if (!apiTeamId) return null
 
   const currentSquads = await request<{

@@ -66,7 +66,7 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="broadcast-title">{team.name}</h1>
             <FollowTeamButton teamId={Number(teamId)} />
-            <TeamThemeButton name={team.name} colors={team.clubColors} />
+            <TeamThemeButton team={team} />
           </div>
           <p className="text-xl text-muted-foreground">{team.shortName}</p>
         </div>

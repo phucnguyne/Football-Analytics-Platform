@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
+import { cookies } from 'next/headers'
 import { NextIntlClientProvider } from 'next-intl'
-import { getLocale, getTranslations } from 'next-intl/server'
+import { getLocale, getMessages, getTranslations } from 'next-intl/server'
 import { Inter, JetBrains_Mono } from 'next/font/google'
 import Script from 'next/script'
 import '@/styles/app.css'
@@ -8,6 +9,7 @@ import { Providers } from './providers'
 import { Header } from '@/components/navigation/Header'
 import { Footer } from '@/components/navigation/Footer'
 import { cn } from '@/lib/utils'
+import { appearanceKey, clubAppearanceKey, clubThemeColors, parseTeamTheme } from '@/lib/club-stadiums'
 import QueryProvider from '@/providers/query-provider'
 import { Toaster } from 'react-hot-toast'
 
@@ -44,10 +46,16 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [locale, t] = await Promise.all([getLocale(), getTranslations('Navigation')])
+  const [locale, t, jar, messages] = await Promise.all([getLocale(), getTranslations('Navigation'), cookies(), getMessages()])
+  const publicMessages = Object.fromEntries(Object.entries(messages).filter(([namespace]) => namespace !== 'Admin'))
+  const initialMode = jar.get(appearanceKey)?.value ?? null
+  const savedClub = parseTeamTheme(jar.get(clubAppearanceKey)?.value)
+  const initialClub = savedClub ? JSON.stringify(savedClub) : null
+  const mode = initialMode === 'dark' ? 'dark' : 'light'
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} className={mode} data-club-theme={savedClub ? '' : undefined}
+      style={savedClub ? clubThemeColors(savedClub, mode) as React.CSSProperties : undefined} suppressHydrationWarning>
       <body
         className={cn(
           'min-h-screen bg-background font-sans antialiased selection:bg-primary/20 selection:text-primary',
@@ -55,8 +63,8 @@ export default async function RootLayout({
           mono.variable,
         )}
       >
-        <NextIntlClientProvider>
-          <Providers>
+        <NextIntlClientProvider messages={publicMessages}>
+          <Providers initialMode={initialMode} initialClub={initialClub}>
             <QueryProvider>
               <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-foreground">
                 {t('skip')}

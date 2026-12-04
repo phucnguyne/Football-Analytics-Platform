@@ -14,9 +14,9 @@ export function BrandWatermark() {
           <feComposite in="outline" in2="SourceAlpha" operator="out" />
         </filter>
         <linearGradient id="fa-brand-light-face" x2="0" y2="100%">
-          <stop stopColor="#f3ffdb" />
-          <stop offset=".48" stopColor="#c9ed91" />
-          <stop offset="1" stopColor="#8fca55" />
+          <stop stopColor="var(--brand-face-light)" />
+          <stop offset=".48" stopColor="var(--brand-face-mid)" />
+          <stop offset="1" stopColor="var(--brand-face-shade)" />
         </linearGradient>
       </svg>
       <div className="brand-watermark-stage pointer-events-none absolute inset-0 grid place-items-center">

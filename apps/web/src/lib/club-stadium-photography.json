@@ -1,0 +1,559 @@
+{
+  "anfield": {
+    "name": "Anfield",
+    "image": "/stadiums/anfield.webp",
+    "credit": {
+      "author": "Ruaraidh Gillies",
+      "source": "https://commons.wikimedia.org/wiki/File:Panorama_of_Anfield_with_new_main_stand_(29676137824).jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0/"
+      }
+    }
+  },
+  "etihad": {
+    "name": "Etihad Stadium",
+    "image": "/stadiums/etihad.webp",
+    "credit": {
+      "author": "Sarmad Yaseen",
+      "source": "https://commons.wikimedia.org/wiki/File:Etihad_Stadium_in_Manchester.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "57% 56%"
+  },
+  "emirates": {
+    "name": "Emirates Stadium",
+    "image": "/stadiums/emirates.webp",
+    "credit": {
+      "author": "Ank kumar",
+      "source": "https://commons.wikimedia.org/wiki/File:Emirates_Stadium,_Arsenal_FC(Ank_Kumar)_12.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "52% 51%"
+  },
+  "old-trafford": {
+    "name": "Old Trafford",
+    "image": "/stadiums/old-trafford.webp",
+    "credit": {
+      "author": "Steve Collis from Melbourne, Australia",
+      "source": "https://commons.wikimedia.org/wiki/File:Manchester_United_Panorama_(8051523746).jpg",
+      "license": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0"
+      }
+    },
+    "position": "60% 58%"
+  },
+  "gtech": {
+    "name": "Gtech Community Stadium",
+    "image": "/stadiums/gtech.webp",
+    "credit": {
+      "author": "Jim Linwood",
+      "source": "https://commons.wikimedia.org/wiki/File:Line-up_at_the_Brentford_v_Nottingham_Forest_football_match_on_21_December_2024_at_Brentford_Community_Stadium.jpg",
+      "license": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0"
+      }
+    },
+    "position": "53% 53%"
+  },
+  "stamford-bridge": {
+    "name": "Stamford Bridge",
+    "image": "/stadiums/stamford-bridge.webp",
+    "credit": {
+      "author": "Boaventuravinicius",
+      "source": "https://commons.wikimedia.org/wiki/File:Stamford_Bridge_Stadium_2026.jpg",
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0"
+      }
+    },
+    "position": "58% 61%"
+  },
+  "tottenham": {
+    "name": "Tottenham Hotspur Stadium",
+    "image": "/stadiums/tottenham.webp",
+    "credit": {
+      "author": "Hzh",
+      "source": "https://commons.wikimedia.org/wiki/File:South_stand_of_Tottenham_Hotspur_Stadium,_December_2020.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "60% 62%"
+  },
+  "hill-dickinson": {
+    "name": "Hill Dickinson Stadium",
+    "image": "/stadiums/hill-dickinson.webp",
+    "credit": {
+      "author": "Tomsk Toffee",
+      "source": "https://commons.wikimedia.org/wiki/File:Hill_Dickinson_Stadium_Everton_v_Ipswich_Town_2026_3.jpg",
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0"
+      }
+    },
+    "position": "57% 54%"
+  },
+  "vitality": {
+    "name": "Vitality Stadium",
+    "image": "/stadiums/vitality.webp",
+    "credit": {
+      "author": "Mr Ignavy",
+      "source": "https://commons.wikimedia.org/wiki/File:Before_kick-off_-_The_Vitality_Stadium_-_geograph.org.uk_-_7675184.jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "position": "53% 55%"
+  },
+  "villa-park": {
+    "name": "Villa Park",
+    "image": "/stadiums/villa-park.webp",
+    "credit": {
+      "author": "Richard Humphrey",
+      "source": "https://commons.wikimedia.org/wiki/File:Aston_Villa_1_-_3_Peterborough_United,_Villa_Park_2018_-_geograph.org.uk_-_5645185.jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "position": "53% 56%"
+  },
+  "amex": {
+    "name": "American Express Stadium",
+    "image": "/stadiums/amex.webp",
+    "credit": {
+      "author": "Julian P Guffogg",
+      "source": "https://commons.wikimedia.org/wiki/File:Amex_Stadium_Pitch_panorama_-_geograph.org.uk_-_2859086.jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "position": "54% 53%"
+  },
+  "selhurst": {
+    "name": "Selhurst Park",
+    "image": "/stadiums/selhurst.webp",
+    "credit": {
+      "author": "ChristalPalace",
+      "source": "https://commons.wikimedia.org/wiki/File:Selhurst_Park.jpg",
+      "license": {
+        "name": "CC BY-SA 3.0",
+        "url": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "position": "52% 55%"
+  },
+  "craven-cottage": {
+    "name": "Craven Cottage",
+    "image": "/stadiums/craven-cottage.webp",
+    "credit": {
+      "author": "Quintin Soloviev",
+      "source": "https://commons.wikimedia.org/wiki/File:Craven_Cottage_(Fulham).jpg",
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0"
+      }
+    },
+    "position": "53% 55%"
+  },
+  "elland-road": {
+    "name": "Elland Road",
+    "image": "/stadiums/elland-road.webp",
+    "credit": {
+      "author": "Flickr user: Auz",
+      "source": "https://commons.wikimedia.org/wiki/File:Elland_Road_panarama.jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "position": "53% 55%"
+  },
+  "st-james-park": {
+    "name": "St James’ Park",
+    "image": "/stadiums/st-james-park.webp",
+    "credit": {
+      "author": "Les Hull",
+      "source": "https://commons.wikimedia.org/wiki/File:St_James%27_Park,_Newcastle_-_geograph.org.uk_-_1760436.jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "position": "57% 59%"
+  },
+  "city-ground": {
+    "name": "The City Ground",
+    "image": "/stadiums/city-ground.webp",
+    "credit": {
+      "author": "Awuachumele",
+      "source": "https://commons.wikimedia.org/wiki/File:The_City_Ground.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "59% 59%"
+  },
+  "stadium-of-light": {
+    "name": "Stadium of Light",
+    "image": "/stadiums/stadium-of-light.webp",
+    "credit": {
+      "author": "Quintin Soloviev",
+      "source": "https://commons.wikimedia.org/wiki/File:Stadium_of_Light_(Sunderland).jpg",
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0"
+      }
+    },
+    "position": "53% 58%"
+  },
+  "london-stadium": {
+    "name": "London Stadium",
+    "image": "/stadiums/london-stadium.webp",
+    "credit": {
+      "author": "Hammersfan",
+      "source": "https://commons.wikimedia.org/wiki/File:East_stand_London_Stadium.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "54% 51%"
+  },
+  "molineux": {
+    "name": "Molineux Stadium",
+    "image": "/stadiums/molineux.webp",
+    "credit": {
+      "author": "Bex.Walton",
+      "source": "https://commons.wikimedia.org/wiki/File:Back_in_position_in_the_Billy_Wright_stand_-_54726219571.jpg",
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0"
+      }
+    },
+    "position": "58% 64%"
+  },
+  "turf-moor": {
+    "name": "Turf Moor",
+    "image": "/stadiums/turf-moor.webp",
+    "credit": {
+      "author": "Colin Smith",
+      "source": "https://commons.wikimedia.org/wiki/File:Burnley_F.C._-_Turf_Moor_-_geograph.org.uk_-_7285331.jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "position": "52% 60%"
+  },
+  "portman-road": {
+    "name": "Portman Road",
+    "image": "/stadiums/portman-road.webp",
+    "credit": {
+      "author": "John Fielding from Norwich, UK",
+      "source": "https://commons.wikimedia.org/wiki/File:Portman_Road_aerial.jpg",
+      "license": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0"
+      }
+    },
+    "position": "56% 52%"
+  },
+  "mkm-stadium": {
+    "name": "MKM Stadium",
+    "image": "/stadiums/mkm-stadium.webp",
+    "credit": {
+      "author": "Andy Beecroft",
+      "source": "https://commons.wikimedia.org/wiki/File:Sunset_at_the_MKM_-_geograph.org.uk_-_7563193.jpg",
+      "license": {
+        "name": "CC BY-SA 2.0",
+        "url": "https://creativecommons.org/licenses/by-sa/2.0"
+      }
+    },
+    "position": "55% 52%"
+  },
+  "coventry-arena": {
+    "name": "Coventry Building Society Arena",
+    "image": "/stadiums/coventry-arena.webp",
+    "credit": {
+      "author": "Officially_Mr_X ( talk ) ( Uploads )",
+      "source": "https://commons.wikimedia.org/wiki/File:Ricoh_Arena_Olympic_football_2012.JPG",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "58% 56%"
+  },
+  "king-power": {
+    "name": "King Power Stadium",
+    "image": "/stadiums/king-power.webp",
+    "credit": {
+      "author": "Pottercomuneo",
+      "source": "https://commons.wikimedia.org/wiki/File:King_Power_Stadium_wide_view.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "57% 54%"
+  },
+  "allianz-arena": {
+    "name": "Allianz Arena",
+    "image": "/stadiums/allianz-arena.webp",
+    "credit": {
+      "author": "HerrAdams",
+      "source": "https://commons.wikimedia.org/wiki/File:M%C3%BCnchen,_Allianz_Arena,_innen_2019-11_(3).jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "60% 54%"
+  },
+  "bernabeu": {
+    "name": "Santiago Bernabéu",
+    "image": "/stadiums/bernabeu.webp",
+    "credit": {
+      "author": "Badefa",
+      "source": "https://commons.wikimedia.org/wiki/File:Estadio_Santiago_Bernab%C3%A9u_-_Real_Madrid-Real_Sociedad.jpg",
+      "license": {
+        "name": "CC0",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+      }
+    },
+    "position": "59% 88%",
+    "archiveYear": 2026
+  },
+  "camp-nou": {
+    "name": "Spotify Camp Nou",
+    "image": "/stadiums/camp-nou.webp",
+    "credit": {
+      "author": "Boaventuravinicius",
+      "source": "https://commons.wikimedia.org/wiki/File:Est%C3%A1dio_Camp_Nou,_Barcelona_2022_(40586).jpg",
+      "license": {
+        "name": "CC BY-SA 3.0",
+        "url": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "position": "60% 60%",
+    "archiveYear": 2022
+  },
+  "metropolitano": {
+    "name": "Riyadh Air Metropolitano",
+    "image": "/stadiums/metropolitano.webp",
+    "credit": {
+      "author": "Fabian Vidal",
+      "source": "https://commons.wikimedia.org/wiki/File:Estadio_Metropolitano_de_Madrid.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "60% 65%"
+  },
+  "san-mames": {
+    "name": "San Mamés",
+    "image": "/stadiums/san-mames.webp",
+    "credit": {
+      "author": "EinfachFrankfurt1955",
+      "source": "https://commons.wikimedia.org/wiki/File:Panoramic_view_of_San_Mames,_football_stadium,_home_of_Athletic_club_Bilbao.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "57% 60%"
+  },
+  "parc-des-princes": {
+    "name": "Parc des Princes",
+    "image": "/stadiums/parc-des-princes.webp",
+    "credit": {
+      "author": "Clara Cartier",
+      "source": "https://commons.wikimedia.org/wiki/File:2012-PSG-Nancy1.JPG",
+      "license": {
+        "name": "CC BY-SA 3.0",
+        "url": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "position": "59% 63%"
+  },
+  "velodrome": {
+    "name": "Stade Vélodrome",
+    "image": "/stadiums/velodrome.webp",
+    "credit": {
+      "author": "Hombrey",
+      "source": "https://commons.wikimedia.org/wiki/File:Stade_V%C3%A9lodrome_(20150405).jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "61% 60%"
+  },
+  "signal-iduna": {
+    "name": "Signal Iduna Park",
+    "image": "/stadiums/signal-iduna.webp",
+    "credit": {
+      "author": "DerHans04",
+      "source": "https://commons.wikimedia.org/wiki/File:Signal_Iduna_Park_Panorama.jpg",
+      "license": {
+        "name": "CC BY-SA 3.0 de",
+        "url": "https://creativecommons.org/licenses/by-sa/3.0/de/deed.en"
+      }
+    },
+    "position": "59% 59%"
+  },
+  "bayarena": {
+    "name": "BayArena",
+    "image": "/stadiums/bayarena.webp",
+    "credit": {
+      "author": "Валерий Дед",
+      "source": "https://commons.wikimedia.org/wiki/File:Leverkusen_BayArena_4.jpg",
+      "license": {
+        "name": "CC BY 3.0",
+        "url": "https://creativecommons.org/licenses/by/3.0"
+      }
+    },
+    "position": "54% 58%"
+  },
+  "san-siro": {
+    "name": "San Siro",
+    "image": "/stadiums/san-siro.webp",
+    "credit": {
+      "author": "Vasil Evlogiev",
+      "source": "https://commons.wikimedia.org/wiki/File:San_Siro_Panorama_Milan_Liverpool.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "59% 57%"
+  },
+  "juventus-stadium": {
+    "name": "Allianz Stadium",
+    "image": "/stadiums/juventus-stadium.webp",
+    "credit": {
+      "author": "Gianluca Scarfò",
+      "source": "https://commons.wikimedia.org/wiki/File:Inside_Juventus_Stadium_(2).jpg"
+    },
+    "position": "60% 60%"
+  },
+  "olimpico": {
+    "name": "Stadio Olimpico",
+    "image": "/stadiums/olimpico.webp",
+    "credit": {
+      "author": "DoubleJack92",
+      "source": "https://commons.wikimedia.org/wiki/File:Panoramica_dello_Stadio_Olimpico_(Roma).jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "55% 55%"
+  },
+  "maradona": {
+    "name": "Stadio Diego Armando Maradona",
+    "image": "/stadiums/maradona.webp",
+    "credit": {
+      "author": "Gaetano Capaldo",
+      "source": "https://commons.wikimedia.org/wiki/File:Stadio_Maradona_Serie_A.jpg",
+      "license": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0"
+      }
+    },
+    "position": "61% 60%"
+  },
+  "estadio-da-luz": {
+    "name": "Estádio da Luz",
+    "image": "/stadiums/estadio-da-luz.webp",
+    "credit": {
+      "author": "Erik Cleves Kristensen",
+      "source": "https://commons.wikimedia.org/wiki/File:Benfica-Braga_LigaZonSagres2010-11.jpg",
+      "license": {
+        "name": "CC BY 2.0",
+        "url": "https://creativecommons.org/licenses/by/2.0"
+      }
+    },
+    "position": "59% 60%"
+  },
+  "dragao": {
+    "name": "Estádio do Dragão",
+    "image": "/stadiums/dragao.webp",
+    "credit": {
+      "author": "JonnyJonny",
+      "source": "https://commons.wikimedia.org/wiki/File:Estadio_do_Dragao_en_Porto.jpg"
+    },
+    "position": "56% 55%"
+  },
+  "alvalade": {
+    "name": "Estádio José Alvalade",
+    "image": "/stadiums/alvalade.webp",
+    "credit": {
+      "author": "Sacavem (attributed)",
+      "source": "https://commons.wikimedia.org/wiki/File:Est%C3%A1dio_Sporting_interior.jpg"
+    },
+    "position": "58% 57%"
+  },
+  "johan-cruijff": {
+    "name": "Johan Cruijff ArenA",
+    "image": "/stadiums/johan-cruijff.webp",
+    "credit": {
+      "author": "Scottbrl90",
+      "source": "https://commons.wikimedia.org/wiki/File:Johan_Cruijff_Arena.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "60% 59%"
+  },
+  "de-kuip": {
+    "name": "De Kuip",
+    "image": "/stadiums/de-kuip.webp",
+    "credit": {
+      "author": "Vincenzo.togni",
+      "source": "https://commons.wikimedia.org/wiki/File:Feyenoord_Rotterdam%27s_De_Kuip_stadium_in_2022_before_a_match_against_FC_Emmen.jpg",
+      "license": {
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0"
+      }
+    },
+    "position": "58% 63%"
+  },
+  "philips": {
+    "name": "Philips Stadion",
+    "image": "/stadiums/philips.webp",
+    "credit": {
+      "author": "Dmitriy Zhukov",
+      "source": "https://commons.wikimedia.org/wiki/File:Philips_Stadion_after_group_game_of_the_Champions_League._PSV_Eindhoven_-_FC_Rostov.jpg"
+    },
+    "position": "55% 58%"
+  },
+  "st-marys": {
+    "name": "St Mary’s Stadium",
+    "image": "/stadiums/st-marys.webp",
+    "credit": {
+      "author": "DommoMC",
+      "source": "https://commons.wikimedia.org/wiki/File:St_Mary%27s_Stadium_Panorama.JPG",
+      "license": {
+        "name": "CC BY-SA 3.0",
+        "url": "https://creativecommons.org/licenses/by-sa/3.0"
+      }
+    },
+    "position": "55% 56%"
+  }
+}

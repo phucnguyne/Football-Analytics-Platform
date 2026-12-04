@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useSession } from 'next-auth/react'
 import { useFormatter, useTranslations } from 'next-intl'
 import Image from 'next/image'
@@ -16,6 +16,8 @@ import { Container } from '@/components/ui/grid'
 import { useSeasonForecast } from '@/hooks/useSeasonForecast'
 import { useStandings } from '@/hooks/useStandings'
 import { defaultCompetition } from '@/lib/competition-seasons'
+import { getClubBrand } from '@/lib/club-stadiums'
+import { useTheme } from '@/providers/ThemeProvider'
 import type { HomeReview } from '@/services/home-review.service'
 import { cn } from '@/lib/utils'
 
@@ -42,7 +44,7 @@ function Feature({ number, kicker, title, body, action, href, children, flip }: 
   )
 }
 
-function Ticker({ live, empty }: { live: DesignMatch[]; empty: string }) {
+function Ticker({ live, empty, warning }: { live: DesignMatch[]; empty: string; warning?: string }) {
   const t = useTranslations('HomeDesign')
   const items = live.length === 0 ? [] : Array.from({ length: Math.max(4, Math.ceil(12 / live.length / 2) * 2) }, () => live).flat()
 
@@ -51,6 +53,9 @@ function Ticker({ live, empty }: { live: DesignMatch[]; empty: string }) {
       <Link href="/live" className="design-slant z-10 flex shrink-0 items-center gap-2 bg-design-live px-4 text-xs font-bold tracking-widest text-white uppercase">
         <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" /> {t('live')}
       </Link>
+      {items.length > 0 && warning && (
+        <span className="shrink-0 self-center pl-4 text-xs text-design-warn">{warning}</span>
+      )}
       {items.length ? (
         <div className="min-w-0 overflow-x-auto [scrollbar-width:none]">
           <div className="design-ticker-items flex w-max animate-[design-ticker_32s_linear_infinite] gap-10 py-3 pl-6 whitespace-nowrap">
@@ -79,7 +84,25 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
   const matchText = useTranslations('Match')
   const exportText = useTranslations('Export')
   const format = useFormatter()
-  const { live, upcoming, summary, checkedAt, hasSnapshot, refreshFailed, isConnected } = useHomeScores()
+  const { teamTheme } = useTheme()
+  const [failedLocalImage, setFailedLocalImage] = useState<string>()
+  const [remoteImage, setRemoteImage] = useState<{ src: string; ready: boolean }>()
+  const localStadium = teamTheme && getClubBrand(teamTheme.teamId, teamTheme.name)?.stadium
+  const localPhoto = localStadium && localStadium.image !== failedLocalImage ? localStadium : undefined
+  const providerPhoto = !localPhoto ? teamTheme?.stadium : undefined
+  const providerStatus = remoteImage?.src === providerPhoto?.image ? remoteImage?.ready : undefined
+  const clubStadium = localPhoto ?? (providerStatus ? providerPhoto : undefined)
+  const credit = localPhoto?.credit
+
+  function inspectProviderPhoto(image: HTMLImageElement) {
+    if (!providerPhoto || providerStatus !== undefined) return
+    setRemoteImage({
+      src: providerPhoto.image,
+      ready: image.naturalWidth >= 960 && image.naturalHeight > 0 && image.naturalWidth >= image.naturalHeight * 1.3,
+    })
+  }
+
+  const { live, upcoming, summary, checkedAt, status: feedStatus, isConnected } = useHomeScores()
   const { data: session } = useSession()
   const { data: forecast, isPlaceholderData: previousForecast } = useSeasonForecast(session?.user.id)
   const { data: standings, isPlaceholderData: previousStandings } = useStandings(defaultCompetition.code)
@@ -89,10 +112,10 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
       .slice(0, 5).map(({ teamId, titleProb, ...team }) => ({ id: teamId, team, value: titleProb }))
     : (previousStandings ? [] : standings ?? []).slice(0, 5).map(({ team, points }) => ({ id: team.id, team, value: points }))
   const scale = currentForecast ? 100 : Math.max(1, ...ranking.map(({ value }) => value))
-  const emptyLive = refreshFailed ? liveText('delayed') : hasSnapshot ? liveText('empty') : liveText('connecting')
-  const status = refreshFailed ? liveText('delayed')
-    : checkedAt == null ? liveText('connecting')
-      : `${liveText(isConnected ? 'connected' : 'polling')} · ${liveText('checkedAt', { time: format.dateTime(new Date(checkedAt), {
+  const emptyLive = liveText(feedStatus === 'ready' ? 'empty' : feedStatus)
+  const connection = liveText(feedStatus === 'ready' ? (isConnected ? 'connected' : 'polling') : feedStatus)
+  const status = checkedAt === null ? connection
+    : `${connection} · ${liveText('checkedAt', { time: format.dateTime(new Date(checkedAt), {
         timeStyle: 'short', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }) })}`
   const explore = [
@@ -102,11 +125,22 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
   ]
 
   return (
-    <div className="design-reference bg-design-bg text-design-fg">
+    <div className="design-reference home-design bg-design-bg text-design-fg">
       <section data-no-reveal className="relative isolate flex min-h-[var(--viewport-content-height)] flex-col overflow-hidden">
-        <Image src={stadium} alt="" fill preload unoptimized sizes="100vw" data-motion-parallax
-          className="-z-10 h-full w-full object-cover object-[65%_45%] will-change-transform" />
-        <div className="absolute inset-0 -z-10 bg-[linear-gradient(100deg,var(--bg)_20%,color-mix(in_srgb,var(--bg)_55%,transparent)_58%,color-mix(in_srgb,var(--bg)_15%,transparent)),linear-gradient(0deg,var(--bg),transparent_45%)]" />
+        <div className="pointer-events-none absolute inset-0 -z-10 will-change-transform" data-motion-parallax>
+          <Image src={localPhoto?.image ?? stadium} alt="" fill preload unoptimized sizes="100vw"
+            onError={() => { if (localPhoto) setFailedLocalImage(localPhoto.image) }}
+            style={{ objectPosition: localPhoto?.position }}
+            className="object-cover object-[65%_52%]" />
+          {providerPhoto && providerStatus !== false && (
+            <Image key={providerPhoto.image} src={providerPhoto.image} alt="" fill unoptimized sizes="100vw"
+              className={cn('object-cover object-center motion-safe:transition-opacity', !providerStatus && 'opacity-0')}
+              ref={(image) => { if (image?.complete) inspectProviderPhoto(image) }}
+              onError={() => setRemoteImage({ src: providerPhoto.image, ready: false })}
+              onLoad={({ currentTarget: image }) => inspectProviderPhoto(image)} />
+          )}
+        </div>
+        <div className="home-hero-shade absolute inset-0 -z-10" />
         <Container className="flex flex-1 items-center py-[clamp(1.25rem,5svh,4.5rem)]">
           <div className="min-w-0 max-w-2xl">
             <h1 className="text-[clamp(2rem,min(10vw,10svh),5.75rem)] leading-[.92] font-black tracking-[-.03em] uppercase italic">
@@ -122,7 +156,24 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
             </div>
           </div>
         </Container>
-        <Ticker live={live} empty={emptyLive} />
+        {(localStadium || teamTheme?.stadium) && (
+          <div className="flex min-h-10 items-end justify-end px-4 pb-2 sm:px-6">
+            {clubStadium && (
+              <p className="flex flex-wrap items-center justify-end gap-x-2 rounded-sm bg-design-panel/95 px-2.5 py-1.5 text-xs text-design-fg">
+                <span className="font-semibold">{clubStadium.name}</span>
+                {credit && (
+                  <>
+                    <a className="underline underline-offset-2 hover:text-design-accent-text" href={credit.source}>{credit.author}</a>
+                    {credit.license && <a className="underline underline-offset-2 hover:text-design-accent-text" href={credit.license.url}>{credit.license.name}</a>}
+                    {localPhoto?.archiveYear && <span className="text-design-mute">{t('stadiumArchivePhoto', { year: String(localPhoto.archiveYear) })}</span>}
+                    <span className="text-design-mute">{t('stadiumPhotoTreatment')}</span>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        )}
+        <Ticker live={live} empty={emptyLive} warning={feedStatus === 'delayed' ? connection : undefined} />
       </section>
       <BrandWatermark />
 
@@ -151,7 +202,7 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
             {(live.length ? live : upcoming).map((match) => <DesignScoreCard key={match.id} match={match} compact />)}
             {!live.length && <p className="text-sm text-design-mute">{emptyLive}</p>}
             <p className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-widest text-design-mute uppercase">
-              <span className="flex items-center gap-2"><span className={cn('size-1.5 rounded-full', refreshFailed ? 'bg-design-warn' : 'bg-design-accent')} aria-hidden="true" />{status}</span>
+              <span className="flex items-center gap-2"><span className={cn('size-1.5 rounded-full', feedStatus === 'ready' ? 'bg-design-accent' : 'bg-design-warn')} aria-hidden="true" />{status}</span>
             </p>
           </div>
         </Feature>

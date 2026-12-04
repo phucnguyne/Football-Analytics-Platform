@@ -3,6 +3,7 @@ const { dataSourceFor } = require('@/lib/data-source')
 const { escapeSearchTerm, searchPlayerNames, splitFixtureQuery } = require('@/lib/search')
 const { computeMatchProbabilities, poisson } = require('@/lib/poisson')
 const { parseSeasonIdentifier } = require('@/lib/competition-seasons')
+const { getTeam, getTeams } = require('@/lib/api')
 const { getMatchdays, getUpcomingFixtures } = require('@/lib/match-schedule')
 const { endpointSchema, subscriptionSchema } = require('@/lib/push-subscription')
 const { isGoalkeeper, normalizeRadarMetric, playerMetricValue, playerRadarMetrics, playerTableMetrics } = require('@/lib/player-metrics')
@@ -66,6 +67,22 @@ test('season identifiers only accept positive decimal integers', () => {
   expect(parseSeasonIdentifier('2025')).toBe(2025)
   expect(parseSeasonIdentifier('2e3')).toBeUndefined()
   expect(parseSeasonIdentifier('2147483648')).toBeUndefined()
+})
+
+test('team profiles and the team directory show the same current home venues as the club theme', async () => {
+  const brentford = { id: 402, name: 'Brentford FC', venue: 'Griffin Park' }
+  const everton = { id: 62, name: 'Everton FC', venue: 'Goodison Park' }
+  const otherClub = { id: 90001, name: 'Other FC', venue: 'Provider Stadium' }
+  const fetch = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce(Response.json({ teams: [brentford, everton, otherClub] }))
+    .mockResolvedValueOnce(Response.json(brentford))
+  try {
+    const teams = await getTeams('PL', '2026')
+    expect(teams.map(({ venue }) => venue)).toEqual(['Gtech Community Stadium', 'Hill Dickinson Stadium', 'Provider Stadium'])
+    expect(await getTeam('402')).toMatchObject({ id: '402', venue: teams[0].venue })
+  } finally {
+    fetch.mockRestore()
+  }
 })
 
 test('orders the newest matchdays first and keeps future fixtures in kickoff order', () => {
