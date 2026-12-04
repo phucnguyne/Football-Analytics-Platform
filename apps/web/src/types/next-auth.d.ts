@@ -8,6 +8,7 @@ declare module 'next-auth' {
   }
   interface Session {
     sessionId: string
+    adminPath?: '/admin'
     user: {
       id: string
       role: AccountRole

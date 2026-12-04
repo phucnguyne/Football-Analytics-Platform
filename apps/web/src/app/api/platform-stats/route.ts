@@ -5,15 +5,15 @@ import prisma from '@app/database/src/client'
 const privateHeaders = { 'Cache-Control': 'private, no-store' }
 
 export async function GET() {
-  const user = await getCurrentUser()
-  if (!user || user.role !== 'ADMIN') {
-    return NextResponse.json({ error: user ? 'Forbidden' : 'Unauthorized' }, {
-      status: user ? 403 : 401,
-      headers: privateHeaders,
-    })
-  }
-
   try {
+    const user = await getCurrentUser()
+    if (!user || user.role !== 'ADMIN') {
+      return NextResponse.json({ error: user ? 'Forbidden' : 'Unauthorized' }, {
+        status: user ? 403 : 401,
+        headers: privateHeaders,
+      })
+    }
+
     const [matchCount, playerCount, finishedCount, leagueCount] = await Promise.all([
       prisma.match.count(),
       prisma.player.count(),

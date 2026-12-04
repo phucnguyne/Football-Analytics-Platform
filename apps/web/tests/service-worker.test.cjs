@@ -34,7 +34,7 @@ test('a delivered push shows a localized score and opens its match on click', as
 test('the worker leaves authenticated APIs and write requests to the network', () => {
   const { handlers } = loadWorker()
   const respondWith = jest.fn()
-  for (const [method, pathname] of [['GET', '/api/dashboard'], ['GET', '/api/platform-stats'], ['GET', '/api/predictions/season'], ['GET', '/api/auth/session'], ['GET', '/api/matches?status=IN_PLAY'], ['PUT', '/api/favorites/42']]) {
+  for (const [method, pathname] of [['GET', '/api/dashboard'], ['GET', '/api/admin?view=users'], ['GET', '/api/platform-stats'], ['GET', '/api/predictions/season'], ['GET', '/api/auth/session'], ['GET', '/api/matches?status=IN_PLAY'], ['PUT', '/api/favorites/42']]) {
     handlers.fetch({ request: { method, url: 'https://football.example' + pathname }, respondWith })
   }
   expect(respondWith).not.toHaveBeenCalled()
@@ -59,6 +59,8 @@ test('HTML marked private or no-store and token URLs do not enter the offline ca
 
   fetch.mockRejectedValueOnce(new Error('offline'))
   await expect(navigate('/dashboard')).resolves.toBe('offline')
+  fetch.mockRejectedValueOnce(new Error('offline'))
+  await expect(navigate('/admin?view=users')).resolves.toBe('offline')
 })
 
 test('push is suppressed offline and after the active session changes', async () => {

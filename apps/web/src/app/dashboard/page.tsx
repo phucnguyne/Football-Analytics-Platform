@@ -18,6 +18,7 @@ import { loginLink } from '@/lib/login-link'
 export default function DashboardPage() {
   const t = useTranslations('Dashboard')
   const common = useTranslations('Common')
+  const nav = useTranslations('Navigation')
   const search = useTranslations('Search')
   const format = useFormatter()
   const { data: session, status } = useSession()
@@ -35,6 +36,9 @@ export default function DashboardPage() {
   if (status === 'loading' || (userId && dashboard.isPending)) return <PageSkeleton />
 
   const title = t('title')
+  const adminLink = session?.adminPath && (
+    <Button asChild variant="outline"><Link href={session.adminPath} prefetch={false}>{nav('admin')}</Link></Button>
+  )
   if (!userId) {
     return (
       <PageHeader title={title} description={t('signInPrompt')}
@@ -45,7 +49,7 @@ export default function DashboardPage() {
   if (dashboard.isError || !dashboard.data) {
     return (
       <>
-        <PageHeader title={title} />
+        <PageHeader title={title} actions={adminLink || undefined} />
         <Container className="space-y-4 py-7">
           <ErrorMessage message={common('error')} onRetry={dashboard.refetch} />
           <PlatformOverview />
@@ -58,10 +62,13 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeader title={title} actions={
-        <Button variant="outline" onClick={() => {
-          navigator.serviceWorker?.controller?.postMessage({ type: 'close-match-notifications' })
-          void signOut({ callbackUrl: '/dashboard' })
-        }}>{common('signOut')}</Button>
+        <div className="flex flex-wrap gap-2">
+          {adminLink}
+          <Button variant="outline" onClick={() => {
+            navigator.serviceWorker?.controller?.postMessage({ type: 'close-match-notifications' })
+            void signOut({ callbackUrl: '/dashboard' })
+          }}>{common('signOut')}</Button>
+        </div>
       } />
       <Container className="space-y-6 py-7">
         <div className="grid items-start gap-4 lg:grid-cols-2">

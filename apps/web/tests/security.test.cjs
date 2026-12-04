@@ -3,6 +3,7 @@ const { proxy } = require('@/proxy')
 const { isSupabasePublicKey } = require('@/lib/supabase-public-key')
 
 jest.mock('@/lib/auth', () => ({ getCurrentUser: jest.fn(), getUserId: jest.fn() }))
+jest.mock('@/lib/auth-session', () => ({ canOpenAdmin: jest.fn() }))
 
 jest.mock('@/services/season-prediction.service', () => ({
   getSeasonPrediction: jest.fn(),
@@ -14,6 +15,7 @@ jest.mock('@app/database/src/client', () => ({
 }))
 
 const { getCurrentUser, getUserId } = require('@/lib/auth')
+const { canOpenAdmin } = require('@/lib/auth-session')
 const { getSeasonPrediction } = require('@/services/season-prediction.service')
 const prisma = require('@app/database/src/client').default
 const forecast = require('@/app/api/predictions/season/route')
@@ -27,8 +29,8 @@ function request(path, init) {
 beforeEach(() => { process.env.NEXTAUTH_URL = origin })
 afterAll(() => { delete process.env.NEXTAUTH_URL })
 
-test('web proxy accepts a same-origin protected write without opening CORS', () => {
-  const response = proxy(request('/api/favorites/1', { method: 'PUT', headers: { origin } }))
+test('web proxy accepts a same-origin protected write without opening CORS', async () => {
+  const response = await proxy(request('/api/favorites/1', { method: 'PUT', headers: { origin } }))
   expect(response.status).toBe(200)
   expect(response.headers.get('cache-control')).toBe('private, no-store')
   expect(response.headers.has('access-control-allow-origin')).toBe(false)
@@ -39,23 +41,42 @@ test.each([
   { host: 'null', method: 'POST' },
   { host: 'https://other.example', method: 'OPTIONS' },
   { host: undefined, method: 'PUT' },
-])('web proxy rejects cross-origin or originless browser writes and preflights %j', ({ host, method }) => {
-  const response = proxy(request('/api/favorites/1', { method, headers: host ? { origin: host } : {} }))
+])('web proxy rejects cross-origin or originless browser writes and preflights %j', async ({ host, method }) => {
+  const response = await proxy(request('/api/favorites/1', { method, headers: host ? { origin: host } : {} }))
   expect(response.status).toBe(403)
   expect(response.headers.get('cache-control')).toBe('no-store')
 })
 
-test('public reads and service calls reach their respective handlers without a browser origin', () => {
-  expect(proxy(request('/api/matches')).status).toBe(200)
-  expect(proxy(request('/api/internal/push', { method: 'POST' })).status).toBe(200)
+test('public reads and service calls reach their respective handlers without a browser origin', async () => {
+  expect((await proxy(request('/api/matches'))).status).toBe(200)
+  expect((await proxy(request('/api/internal/push', { method: 'POST' }))).status).toBe(200)
+  expect(canOpenAdmin).not.toHaveBeenCalled()
 })
 
-test('HTML navigation gets a fresh CSP nonce for every request', () => {
-  const csp = () => proxy(request('/login')).headers.get('content-security-policy')
-  const first = csp()
+test('HTML navigation gets a fresh CSP nonce for every request', async () => {
+  const csp = async () => (await proxy(request('/login'))).headers.get('content-security-policy')
+  const first = await csp()
   expect(first).toContain("frame-ancestors 'none'")
   expect(first).toMatch(/'nonce-[a-zA-Z0-9+/]+'/)
-  expect(csp()).not.toBe(first)
+  expect(await csp()).not.toBe(first)
+})
+
+test('admin navigations conceal the page before rendering, and admin writes require the same origin', async () => {
+  canOpenAdmin.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  const path = '/admin?view=users'
+  const denied = await proxy(request(path))
+  expect(denied.status).toBe(404)
+  expect(denied.headers.get('location')).toBeNull()
+  expect(denied.headers.get('x-middleware-rewrite')).toBe(origin + '/404')
+  const allowed = await proxy(request(path))
+  expect(allowed.status).toBe(200)
+  expect(allowed.headers.get('x-middleware-rewrite')).toBeNull()
+  for (const response of [denied, allowed, await proxy(request('/api/admin?view=users'))]) {
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+  }
+  const api = '/api/admin/users/example'
+  expect((await proxy(request(api, { method: 'PATCH', headers: { origin } }))).status).toBe(200)
+  expect((await proxy(request(api, { method: 'PATCH', headers: { origin: 'https://other.example' } }))).status).toBe(403)
 })
 
 test('forecast requires a session before provider calls and returns private responses', async () => {
@@ -73,10 +94,25 @@ test('operational stats require the currently assigned ADMIN role', async () => 
   expect((await stats.GET()).status).toBe(401)
   expect((await stats.GET()).status).toBe(403)
   expect(prisma.match.count).not.toHaveBeenCalled()
+  prisma.match.count.mockResolvedValue(0)
+  prisma.player.count.mockResolvedValue(0)
+  prisma.league.count.mockResolvedValue(0)
   const response = await stats.GET()
   expect(prisma.match.count).toHaveBeenCalledTimes(2)
   expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ matchCount: 0, playerCount: 0, finishedCount: 0, leagueCount: 0 })
   expect(response.headers.get('cache-control')).toBe('private, no-store')
+})
+
+test('operational stats report service failure when the database cannot be read', async () => {
+  getCurrentUser.mockRejectedValueOnce(new Error('session lookup failed')).mockResolvedValueOnce({ role: 'ADMIN' })
+  prisma.match.count.mockRejectedValueOnce(new Error('query failed'))
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await stats.GET()
+    expect(response.status).toBe(503)
+    expect(await response.json()).toEqual({ error: 'Platform totals are unavailable' })
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+  }
 })
 
 test('Supabase public key validation rejects secret and service role keys', () => {

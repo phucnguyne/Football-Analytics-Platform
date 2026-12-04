@@ -43,6 +43,7 @@ const errors: Record<number, string> = {
 }
 
 const paths: Record<string, Record<string, unknown>> = {}
+const publicPaths: typeof paths = {}
 function add(path: string, method: Method, summary: string, options: {
   tag?: string
   access?: Access
@@ -54,6 +55,7 @@ function add(path: string, method: Method, summary: string, options: {
   success?: 200 | 201 | 202 | 204 | 302
   extraResponses?: Record<number, unknown>
   failures?: number[]
+  concealAccess?: boolean
   servers?: { url: string; description?: string; variables?: Record<string, { default: string }> }[]
   description?: string
 } = {}) {
@@ -61,9 +63,10 @@ function add(path: string, method: Method, summary: string, options: {
   const code = options.success ?? 200
   const params = Array.from(path.matchAll(/\{([^}]+)\}/g), ([, name]) => ({
     name, in: 'path', required: true,
-    schema: name === 'competition' || name === 'asset' || name === 'action' ? text : id,
+    schema: name === 'competition' || name === 'asset' || name === 'action' || name === 'userId' ? text : id,
   }))
-  const statusCodes = new Set([...(options.failures ?? []), ...(access === 'public' ? [] : [401]), ...(access === 'admin' ? [403] : [])])
+  const authFailures = options.concealAccess ? [404] : access === 'admin' ? [401, 403] : access === 'public' ? [] : [401]
+  const statusCodes = new Set([...(options.failures ?? []), ...authFailures])
   const needsOrigin = method !== 'get' && path.startsWith('/api/') && !options.servers && !path.startsWith('/api/internal/')
   const contentType = options.form ? 'application/x-www-form-urlencoded' : 'application/json'
   const success = code === 204 || code === 302 ? { description: code === 204 ? 'No content' : 'Redirect' }
@@ -87,6 +90,10 @@ function add(path: string, method: Method, summary: string, options: {
       ])),
     },
   }
+  if (access !== 'admin') {
+    publicPaths[path] ??= {}
+    publicPaths[path][method] = paths[path][method]
+  }
 }
 
 const listMatches = object({ matches: list(ref('Match')) })
@@ -108,6 +115,24 @@ add('/api/search', 'get', 'Search players, clubs and fixtures', {
 })
 add('/api/platform-stats', 'get', 'Platform totals', {
   access: 'admin', failures: [503], schema: object({ matchCount: integer, playerCount: integer, finishedCount: integer, leagueCount: integer }),
+})
+const adminRole = { ...text, enum: ['USER', 'ADMIN'] }
+add('/api/admin', 'get', 'Administration overview and directories', {
+  tag: 'Administration', access: 'admin', concealAccess: true, failures: [400, 503],
+  params: [
+    query('view', { ...text, enum: ['overview', 'users', 'comments'] }, 'Directory or operational overview'),
+    query('page', { ...integer, minimum: 1, maximum: 10000 }, 'Directory page'),
+    query('q', { ...text, maxLength: 100 }, 'Directory search'),
+    query('role', adminRole, 'Filter accounts by role'),
+  ],
+})
+add('/api/admin/users/{userId}', 'patch', 'Change an account role or revoke its sessions', {
+  tag: 'Administration', access: 'admin', concealAccess: true, success: 204, failures: [400, 503],
+  extraResponses: { 409: { description: 'Conflicting role or action targeting your own account', content: json(ref('Error')) } },
+  body: { oneOf: [
+    object({ action: { ...text, const: 'role' }, role: adminRole, expectedRole: adminRole }),
+    object({ action: { ...text, const: 'revoke-sessions' } }),
+  ] },
 })
 add('/api/dashboard', 'get', 'Personal dashboard', {
   access: 'session', schema: object({
@@ -316,3 +341,5 @@ export const openapi = {
     },
   },
 }
+
+export const publicOpenapi = { ...openapi, paths: publicPaths }

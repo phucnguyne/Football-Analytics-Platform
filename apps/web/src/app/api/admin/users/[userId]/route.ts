@@ -1,0 +1,48 @@
+import { z } from 'zod'
+import prisma from '@app/database/src/client'
+import { adminRoles } from '@/lib/admin'
+import { adminHeaders, adminJson, adminResponse } from '@/lib/admin-response'
+
+const userIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/)
+const actionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('role'), role: z.enum(adminRoles), expectedRole: z.enum(adminRoles) }),
+  z.object({ action: z.literal('revoke-sessions') }),
+])
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ userId: string }> }) {
+  return adminResponse(async (session) => {
+    const { userId } = await params
+    const parsed = actionSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success || !userIdSchema.safeParse(userId).success) return adminJson({ error: 'Invalid action' }, 400)
+    if (userId === session.user.id) return adminJson({ error: 'Cannot manage your own account here' }, 409)
+    const change = parsed.data
+
+    const result = await prisma.$transaction(async (tx) => {
+      // Serialize account administration so two admins cannot revoke each other's authority.
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${'admin:accounts'}, 0))`
+      const actor = await tx.session.findFirst({
+        where: { id: session.sessionId, userId: session.user.id, user: { role: 'ADMIN' }, expires: { gt: new Date() } },
+        select: { id: true },
+      })
+      if (!actor) return { status: 404, error: 'Not found' }
+
+      const [target] = await tx.$queryRaw<{ role: 'USER' | 'ADMIN' }[]>`
+        SELECT role FROM public.users WHERE id = ${userId} FOR UPDATE
+      `
+      if (!target) return { status: 404, error: 'Account not found' }
+      if (change.action === 'role') {
+        if (target.role !== change.expectedRole) return { status: 409, error: 'Account role changed' }
+        if (target.role === change.role) return { status: 204, revoked: 0 }
+        await tx.user.update({ where: { id: userId }, data: { role: change.role } })
+      }
+
+      const { count } = await tx.session.deleteMany({ where: { userId } })
+      return { status: 204, revoked: count }
+    })
+    if (result.error) return adminJson({ error: result.error }, result.status)
+    console.info(JSON.stringify({
+      event: 'admin_account_action', actorId: session.user.id, userId, ...change, revokedSessions: result.revoked,
+    }))
+    return new Response(null, { status: 204, headers: adminHeaders })
+  })
+}
