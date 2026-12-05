@@ -9,7 +9,7 @@ import { Providers } from './providers'
 import { Header } from '@/components/navigation/Header'
 import { Footer } from '@/components/navigation/Footer'
 import { cn } from '@/lib/utils'
-import { appearanceKey, clubAppearanceKey, clubThemeColors, parseTeamTheme } from '@/lib/club-stadiums'
+import { appearanceKey } from '@/lib/appearance'
 import QueryProvider from '@/providers/query-provider'
 import { Toaster } from 'react-hot-toast'
 
@@ -49,13 +49,10 @@ export default async function RootLayout({
   const [locale, t, jar, messages] = await Promise.all([getLocale(), getTranslations('Navigation'), cookies(), getMessages()])
   const publicMessages = Object.fromEntries(Object.entries(messages).filter(([namespace]) => namespace !== 'Admin'))
   const initialMode = jar.get(appearanceKey)?.value ?? null
-  const savedClub = parseTeamTheme(jar.get(clubAppearanceKey)?.value)
-  const initialClub = savedClub ? JSON.stringify(savedClub) : null
   const mode = initialMode === 'dark' ? 'dark' : 'light'
 
   return (
-    <html lang={locale} className={mode} data-club-theme={savedClub ? '' : undefined}
-      style={savedClub ? clubThemeColors(savedClub, mode) as React.CSSProperties : undefined} suppressHydrationWarning>
+    <html lang={locale} className={mode} suppressHydrationWarning>
       <body
         className={cn(
           'min-h-screen bg-background font-sans antialiased selection:bg-primary/20 selection:text-primary',
@@ -64,7 +61,7 @@ export default async function RootLayout({
         )}
       >
         <NextIntlClientProvider messages={publicMessages}>
-          <Providers initialMode={initialMode} initialClub={initialClub}>
+          <Providers initialMode={initialMode}>
             <QueryProvider>
               <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-foreground">
                 {t('skip')}

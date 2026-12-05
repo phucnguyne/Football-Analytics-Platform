@@ -1,4 +1,4 @@
-import { hasMatchStats, type MatchStatValues, type StatPair } from './match-coverage'
+import { hasMatchStats, matchFixture, type CoverageFixture, type MatchStatValues, type StatPair } from './match-coverage'
 
 const divisions: Record<string, string> = {
   'premier league': 'E0', championship: 'E1', 'la liga': 'SP1', 'primera division': 'SP1',
@@ -63,6 +63,12 @@ export type ArchiveResult = {
   halfTime: StatPair
   result?: string
   statistics?: MatchStatValues
+}
+
+export function verifiedArchiveStatistics(fixture: CoverageFixture, results: ArchiveResult[]) {
+  if (!fixture.score) return
+  const matches = results.filter((result) => result.statistics && matchFixture(fixture, result, false))
+  if (matches.length === 1) return matches[0].statistics
 }
 
 export function parseFootballResultsCsv(csv: string): ArchiveResult[] {

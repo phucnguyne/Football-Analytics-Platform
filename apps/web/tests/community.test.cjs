@@ -20,7 +20,6 @@ const { getInsightSnapshot, loadMatchInsight } = require('@/services/match-insig
 const comments = require('@/app/api/matches/[id]/comments/route')
 const comment = require('@/app/api/matches/[id]/comments/[commentId]/route')
 const insight = require('@/app/api/matches/[id]/insights/route')
-const { pickTeamAccent } = require('@/lib/team-theme')
 
 const match = { params: Promise.resolve({ id: '42' }) }
 function request(path, method = 'GET', body) {
@@ -68,11 +67,4 @@ test('insights only generate for signed-in callers and use public cached reads',
   expect(loadMatchInsight).not.toHaveBeenCalled()
   expect((await insight.GET(request(path), match)).status).toBe(200)
   expect(loadMatchInsight).toHaveBeenCalledWith(42, 'vi', expect.anything(), false)
-})
-
-test('club colors map to accessible presets while unknown values give no preset', () => {
-  expect(pickTeamAccent('White / Sky Blue')).toBe('sky')
-  expect(pickTeamAccent('Claret and Blue')).toBe('claret')
-  expect(pickTeamAccent('Black & White')).toBe('neutral')
-  expect(pickTeamAccent('url(https://example.com)')).toBeNull()
 })

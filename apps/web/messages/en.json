@@ -202,8 +202,6 @@
   "HomeDesign": {
     "heroA": "Read the game",
     "heroB": "through data.",
-    "stadiumPhotoTreatment": "Resized and tinted",
-    "stadiumArchivePhoto": "Archive photo · {year}",
     "heroSub": "Live scores, shot maps and player comparisons. Every number stamped with where it came from.",
     "browseMatches": "Browse matches",
     "liveScores": "Live scores",
@@ -438,6 +436,8 @@
     "substitution": "Substitution",
     "referee": "Referee · {name}",
     "scoreCoverage": "The result is confirmed. A detailed timeline and lineups haven’t been provided for this match.",
+    "statisticsUnavailable": "Verified match statistics are not available yet.",
+    "statisticsLoadFailed": "Match statistics could not be loaded.",
     "kickoffStatusPending": "The scheduled kickoff has passed. Waiting for the next match update.",
     "refreshDelayed": "Match updates are delayed. Showing the latest saved details.",
     "liveStandings": "Live standings impact",
@@ -695,12 +695,9 @@
   },
   "Appearance": {
     "title": "Appearance",
-    "description": "Choose your display mode. Visit a team page to use its colors, crest, and home stadium.",
+    "description": "Choose your display mode.",
     "system": "System",
     "light": "Light",
-    "dark": "Dark",
-    "selected": "Club colors · {team}",
-    "reset": "Use default appearance",
-    "useClub": "Use club colors"
+    "dark": "Dark"
   }
 }

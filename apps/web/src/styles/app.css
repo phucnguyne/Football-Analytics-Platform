@@ -209,56 +209,6 @@
   --color-ring-offset: #060a13;
 }
 
-:root[data-club-theme] {
-  --color-card: color-mix(in srgb, var(--color-action) 5%, white);
-  --color-accent: color-mix(in srgb, var(--color-action) 14%, #eef1f6);
-}
-
-:root.dark[data-club-theme] {
-  --color-card: color-mix(in oklab, var(--club-surface) 19%, #0c1322);
-  --color-accent: color-mix(in oklab, var(--club-surface) 30%, #0c1322);
-}
-
-:root.dark[data-club-theme] .site-header {
-  --site-header-bg: color-mix(in oklab, var(--club-surface) 24%, #0d1726);
-  background-color: var(--site-header-bg);
-  border-color: color-mix(in oklab, var(--club-surface) 40%, #213147);
-}
-
-:root.dark[data-club-theme] .site-header .nav-tab[data-active] {
-  color: var(--color-primary);
-}
-
-:root.dark[data-club-theme] .site-header .nav-tab[data-active]::before {
-  background-color: color-mix(in oklab, var(--club-surface) 31%, var(--site-header-bg));
-  box-shadow: inset 0 -2px var(--color-action);
-}
-
-:root[data-club-theme] .design-reference {
-  --panel: var(--color-card);
-  --panel2: var(--color-accent);
-  --line: color-mix(in srgb, var(--accent-text) 19%, transparent);
-}
-
-:root[data-club-theme] .home-design {
-  --bg: color-mix(in srgb, var(--color-action) 8%, #eef1f6);
-  --line: color-mix(in srgb, var(--accent-text) 20%, transparent);
-  --panel: color-mix(in srgb, var(--color-action) 8%, white);
-  --panel2: color-mix(in srgb, var(--color-action) 14%, #e3e8f0);
-}
-
-:root.dark[data-club-theme] .home-design {
-  --bg: color-mix(in oklab, var(--club-surface) 13%, #0b1322);
-  --line: color-mix(in srgb, var(--accent-text) 24%, transparent);
-  --panel: var(--color-card);
-  --panel2: var(--color-accent);
-  --mute: #aebad0;
-}
-
-:root[data-club-theme] .design-link-edge:is(:hover, :focus-visible) {
-  background-color: color-mix(in srgb, var(--accent) 10%, var(--panel));
-}
-
 /* Base styles */
 @layer base {
   * {
@@ -338,10 +288,6 @@
   pointer-events: none;
 }
 
-@media (width < 26rem) {
-  :root[data-club-theme] header .site-brand-name { @apply sr-only; }
-}
-
 [data-motion-parallax] {
   transform: translateY(var(--parallax-y, 0px)) scale(var(--parallax-scale, 1.08));
 }
@@ -350,23 +296,6 @@
   background:
     linear-gradient(100deg, var(--bg) 20%, color-mix(in srgb, var(--bg) 55%, transparent) 58%, color-mix(in srgb, var(--bg) 15%, transparent)),
     linear-gradient(0deg, var(--bg), transparent 45%);
-}
-
-:root[data-club-theme] .home-hero-shade {
-  --hero-tint: color-mix(in srgb, var(--club-surface) 60%, #121526);
-  background:
-    linear-gradient(98deg, var(--bg) 11%, color-mix(in srgb, var(--bg) 90%, transparent) 33%, transparent 74%),
-    linear-gradient(0deg, var(--bg), transparent 45%),
-    linear-gradient(128deg, transparent 42%, color-mix(in srgb, var(--hero-tint) 48%, transparent));
-}
-
-@media (width < 48rem) {
-  :root[data-club-theme] .home-hero-shade {
-    background:
-      linear-gradient(110deg, color-mix(in srgb, var(--bg) 95%, transparent) 28%, color-mix(in srgb, var(--bg) 62%, transparent)),
-      linear-gradient(0deg, var(--bg), transparent 48%),
-      color-mix(in srgb, var(--hero-tint) 26%, transparent);
-  }
 }
 
 .home-hero-highlight {
@@ -397,28 +326,13 @@
   --brand-back: #294b3b;
   background: linear-gradient(180deg, #f5f9ed, #eaf3e8 72%, var(--bg));
   perspective: 900px;
+  touch-action: pan-y pinch-zoom;
 }
 
 .dark .brand-watermark {
   --brand-line: var(--line);
   --brand-glow: color-mix(in srgb, var(--accent) 14%, transparent);
   background: var(--bg);
-}
-
-:root[data-club-theme] .brand-watermark {
-  --brand-line: color-mix(in srgb, var(--accent-text) 19%, transparent);
-  --brand-glow: color-mix(in srgb, var(--accent) 30%, transparent);
-  --brand-face-light: color-mix(in srgb, var(--accent) 20%, white);
-  --brand-face-mid: color-mix(in srgb, var(--accent) 56%, white);
-  --brand-face-shade: var(--accent);
-  --brand-outline: color-mix(in srgb, var(--accent-text) 78%, #121526);
-  --brand-depth: color-mix(in srgb, var(--accent) 90%, #121526);
-  --brand-back: color-mix(in srgb, var(--accent) 37%, #121526);
-  background: radial-gradient(ellipse at 50% 10%, var(--panel2), var(--bg) 72%);
-}
-
-:root.dark[data-club-theme] .brand-watermark {
-  --brand-glow: color-mix(in srgb, var(--club-surface) 38%, transparent);
 }
 
 .brand-watermark-lines {
@@ -434,6 +348,10 @@
   transform-style: preserve-3d;
   transform: rotateX(var(--brand-rx, 0deg)) rotateY(var(--brand-ry, 0deg));
   transition: transform .3s ease-out;
+}
+
+.brand-watermark[data-brand-interacting] .brand-watermark-stage {
+  transition: none;
 }
 
 .brand-watermark-face {

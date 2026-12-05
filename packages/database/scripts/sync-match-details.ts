@@ -2,10 +2,10 @@ import { PrismaClient } from '@prisma/client'
 import { existsSync, readFileSync } from 'node:fs'
 import { setTimeout } from 'node:timers/promises'
 import { parse } from 'dotenv'
-import { archiveDivision, archiveUrl, parseFootballResultsCsv } from '../src/football-results-archive'
+import { archiveDivision, archiveUrl, parseFootballResultsCsv, verifiedArchiveStatistics } from '../src/football-results-archive'
 import { ApiFootballPlanError, apiFootballCoverage, apiFootballMatchClient, matchesApiFootballFixture } from '../src/api-football-match-details'
 import { highlightlyClient, highlightlyCoverage, highlightlyLeagueName, matchesHighlightlyFixture, type HighlightlyMatch } from '../src/highlightly-match-details'
-import { fixtureFingerprint, matchCoverageCounts, matchFixture, readMatchCoverage, type MatchCoverage, type HighlightlyFixtureLink } from '../src/match-coverage'
+import { fixtureFingerprint, matchCoverageCounts, readMatchCoverage, type MatchCoverage, type HighlightlyFixtureLink } from '../src/match-coverage'
 import { saveMatchCoverage } from '../src/save-match-coverage'
 
 const argument = (name: string) => process.argv.find((value) => value.startsWith(`--${name}=`))?.slice(name.length + 3)
@@ -13,6 +13,7 @@ const source = argument('source') ?? 'archive'
 const year = argument('season') ? Number(argument('season')) : undefined
 const league = argument('league')
 const matchId = argument('match') ? Number(argument('match')) : undefined
+const matchday = argument('matchday') ? Number(argument('matchday')) : undefined
 const write = process.argv.includes('--write')
 const watch = process.argv.includes('--watch')
 const budget = Number(argument('requests') ?? 80)
@@ -55,7 +56,7 @@ async function runCycle() {
   const fixtures = await db.match.findMany({
     where: { status: 'FINISHED', score: { isNot: null }, ...(league && { league: { name: { equals: league, mode: 'insensitive' } } }),
       ...(year ? { season: { year } } : watch && !matchId ? { season: { isCurrent: true } } : {}),
-      ...(matchId && { id: matchId }) },
+      ...(matchId && { id: matchId }), ...(matchday && { matchday }) },
     select: {
       id: true, utcDate: true, rawData: true, apiFootballId: true,
       league: { select: { name: true } }, season: { select: { year: true } },
@@ -131,8 +132,8 @@ async function runCycle() {
         if (!response?.ok) continue
         const results = parseFootballResultsCsv(await response.text())
         for (const fixture of rows) {
-          const matched = results.filter((result) => result.statistics && matchFixture(fixture, result, false))
-          if (matched.length === 1) await save(fixture, { statistics: { source: 'football-data.co.uk', values: matched[0].statistics! } })
+          const values = verifiedArchiveStatistics(fixture, results)
+          if (values) await save(fixture, { statistics: { source: 'football-data.co.uk', values } })
         }
       } else if (highlightly) {
         const linkFor = (fixture: Fixture) => {
@@ -156,7 +157,7 @@ async function runCycle() {
           : { leagueName: highlightlyLeagueName(group.league.name) }
         const listParams = { ...leagueFilter, season: String(season), limit: '100' }
         const dates = new Set<string>()
-        if (unresolved.length && !matchId) {
+        if (unresolved.length && !matchId && !matchday) {
           for (let offset = 0; ; offset += 100) {
             const result = await highlightly.list({ ...listParams, offset: String(offset) })
             await storeLinks(result.matches, unresolved)
@@ -272,8 +273,9 @@ async function run() {
   if (!['archive', 'highlightly', 'api-football'].includes(source) ||
     (year !== undefined && (!Number.isInteger(year) || year < 1992)) ||
     (matchId !== undefined && (!Number.isSafeInteger(matchId) || matchId < 1)) ||
+    (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1)) ||
     !Number.isInteger(budget) || budget < 1 || (watch && !write)) {
-    throw new Error('Use --source=archive|highlightly|api-football, optional --match, --league, --season, --requests, --write, --watch (with --write)')
+    throw new Error('Use --source=archive|highlightly|api-football, optional --match, --matchday, --league, --season, --requests, --write, --watch (with --write)')
   }
   do {
     let delay = HOUR

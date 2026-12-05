@@ -1,8 +1,6 @@
 'use client'
 
-import { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
-import { clubThemeColors, parseTeamTheme } from '@/lib/club-stadiums'
-import type { TeamTheme } from '@/lib/team-theme'
+import { createContext, useContext, useLayoutEffect, useSyncExternalStore } from 'react'
 
 type Theme = 'dark' | 'light' | 'system'
 type ResolvedTheme = 'dark' | 'light'
@@ -11,8 +9,6 @@ interface ThemeContextType {
   theme: Theme
   setTheme: (theme: Theme) => void
   resolvedTheme: ResolvedTheme
-  teamTheme: TeamTheme | null
-  setTeamTheme: (theme: TeamTheme | null) => void
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined)
@@ -51,10 +47,9 @@ function writePreferenceCookie(key: string, value: string | null) {
   document.cookie = `${key}=${encodeURIComponent(value ?? '')}; Path=/; Max-Age=${value === null ? 0 : 31536000}; SameSite=Lax${secure}`
 }
 
-function savePreference(key: string, value: string | null) {
+function savePreference(key: string, value: Theme) {
   try {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, value)
+    localStorage.setItem(key, value)
   } catch {
     // The cookie still stores the preference when local storage is blocked.
   }
@@ -70,18 +65,13 @@ function subscribeToSystemTheme(onChange: () => void) {
 
 const getSystemTheme = (): ResolvedTheme => window.matchMedia(systemThemeQuery).matches ? 'dark' : 'light'
 const subscribeToNothing = () => () => {}
-const clubColorProperties = ['--color-primary', '--color-ring', '--color-primary-foreground', '--color-action', '--color-action-foreground', '--club-surface'] as const
-
-export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 'theme', initialMode = null, initialClub = null }: {
+export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 'theme', initialMode = null }: {
   children: React.ReactNode
   defaultTheme?: Theme
   storageKey?: string
   initialMode?: string | null
-  initialClub?: string | null
 }) {
-  const clubStorageKey = `${storageKey}-team`
   const storedTheme = useSyncExternalStore(subscribeToPreferences, () => readPreference(storageKey), () => initialMode)
-  const storedTeam = useSyncExternalStore(subscribeToPreferences, () => readPreference(clubStorageKey), () => initialClub)
   const theme = storedTheme === 'system' || storedTheme === 'dark' || storedTheme === 'light'
     ? storedTheme
     : defaultTheme
@@ -90,7 +80,6 @@ export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 
     () => theme === 'system' ? getSystemTheme() : theme,
     () => theme === 'system' ? 'light' : theme,
   )
-  const teamTheme = useMemo(() => parseTeamTheme(storedTeam), [storedTeam])
 
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -100,27 +89,19 @@ export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 
   }, [resolvedTheme])
 
   useLayoutEffect(() => {
-    const root = document.documentElement
-    const style = root.style
-    root.toggleAttribute('data-club-theme', Boolean(teamTheme))
-    if (teamTheme) {
-      const colors = clubThemeColors(teamTheme, resolvedTheme)
-      for (const property of clubColorProperties) style.setProperty(property, colors[property])
-    } else {
-      for (const property of clubColorProperties) style.removeProperty(property)
+    const legacyKey = `${storageKey}-team`
+    try {
+      localStorage.removeItem(legacyKey)
+    } catch {
+      // The cookie can still be removed when browser storage is blocked.
     }
-  }, [resolvedTheme, teamTheme])
-
-  useLayoutEffect(() => {
-    const legacy = readPreference(clubStorageKey)
-    if (legacy && parseTeamTheme(legacy)) writePreferenceCookie(clubStorageKey, legacy)
-  }, [clubStorageKey, storedTeam])
+    writePreferenceCookie(legacyKey, null)
+  }, [storageKey])
 
   return (
     <ThemeContext.Provider value={{
-      theme, resolvedTheme, teamTheme,
+      theme, resolvedTheme,
       setTheme: (next) => savePreference(storageKey, next),
-      setTeamTheme: (next) => savePreference(clubStorageKey, next ? JSON.stringify(next) : null),
     }}>
       {children}
     </ThemeContext.Provider>

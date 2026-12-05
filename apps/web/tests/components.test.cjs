@@ -17,8 +17,6 @@ jest.mock('next-auth/react', () => ({
 const { DataSourceLabel } = require('@/components/ui/DataSourceLabel')
 const { PageSkeleton } = require('@/components/ui/Skeleton')
 const { GlobalSearch } = require('@/components/navigation/GlobalSearch')
-const { ClubNavBadge } = require('@/components/navigation/ClubNavBadge')
-const { TeamThemeButton } = require('@/components/teams/TeamThemeButton')
 const { PlayerPhoto } = require('@/components/players/PlayerPhoto')
 const { PlatformOverview } = require('@/components/dashboard/PlatformOverview')
 const { PushSettings } = require('@/components/dashboard/PushSettings')
@@ -115,7 +113,7 @@ test('player photos fall back to the API, then initials, and retry when the sour
   expect(fallback.src).toBe(fallbackUrl)
 })
 
-test('the saved club accent follows the system theme until a fixed theme is selected', () => {
+test('display mode follows the system and clears old club color preferences', () => {
   const root = document.documentElement
   const storageKey = 'test-theme'
   const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia')
@@ -126,7 +124,9 @@ test('the saved club accent follows the system theme until a fixed theme is sele
     removeEventListener: (_, listener) => listeners.delete(listener),
   }
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => media })
-  localStorage.setItem(`${storageKey}-team`, JSON.stringify({ name: 'Example FC', accent: 'red' }))
+  const legacyClub = JSON.stringify({ name: 'Example FC', accent: 'red' })
+  localStorage.setItem(`${storageKey}-team`, legacyClub)
+  document.cookie = `${storageKey}-team=${encodeURIComponent(legacyClub)}; Path=/`
 
   function ThemeControl() {
     const { setTheme } = useTheme()
@@ -136,24 +136,18 @@ test('the saved club accent follows the system theme until a fixed theme is sele
   const view = render(React.createElement(ThemeProvider, { storageKey }, React.createElement(ThemeControl)))
   try {
     expect(root).toHaveClass('light')
-    expect(root.style.getPropertyValue('--color-primary')).toBe('#a61d31')
-    expect(root).toHaveAttribute('data-club-theme')
-    expect(root.style.getPropertyValue('--color-action')).toBe('#c8102e')
-    expect(root.style.getPropertyValue('--color-action-foreground')).toBe('#ffffff')
-    expect(document.cookie).toContain(`${storageKey}-team=`)
+    expect(root).not.toHaveAttribute('data-club-theme')
+    expect(localStorage.getItem(`${storageKey}-team`)).toBeNull()
+    expect(document.cookie).not.toContain(`${storageKey}-team=`)
 
     act(() => {
       media.matches = true
       listeners.forEach((listener) => listener())
     })
     expect(root).toHaveClass('dark')
-    expect(root.style.getPropertyValue('--color-primary')).toBe('#ffc4c9')
-    expect(root.style.getPropertyValue('--color-action')).toBe('#f17883')
-    expect(root.style.getPropertyValue('--club-surface')).toBe('#aa5a6c')
 
     fireEvent.click(screen.getByRole('button', { name: 'Use light theme' }))
     expect(root).toHaveClass('light')
-    expect(root.style.getPropertyValue('--color-action')).toBe('#c8102e')
     expect(localStorage.getItem(storageKey)).toBe('light')
     expect(document.cookie).toContain(`${storageKey}=light`)
     expect(listeners.size).toBe(0)
@@ -164,48 +158,8 @@ test('the saved club accent follows the system theme until a fixed theme is sele
     document.cookie = `${storageKey}=; Path=/; Max-Age=0`
     document.cookie = `${storageKey}-team=; Path=/; Max-Age=0`
     root.classList.remove('light', 'dark')
-    root.removeAttribute('data-club-theme')
-    for (const property of ['--color-primary', '--color-ring', '--color-primary-foreground', '--color-action', '--color-action-foreground', '--club-surface']) root.style.removeProperty(property)
     if (originalMatchMedia) Object.defineProperty(window, 'matchMedia', originalMatchMedia)
     else delete window.matchMedia
-  }
-})
-
-test('the club reset buttons clear saved branding and the header crest', () => {
-  const root = document.documentElement
-  const storageKey = 'club-reset-test'
-  const clubKey = `${storageKey}-team`
-  const view = render(React.createElement(ThemeProvider, { storageKey, defaultTheme: 'dark' },
-    React.createElement('header', null, React.createElement(ClubNavBadge)),
-    React.createElement('main', null, React.createElement(TeamThemeButton, { team: { id: '64', name: 'Liverpool FC' } })),
-  ))
-  const header = within(screen.getByRole('banner'))
-  const team = within(screen.getByRole('main'))
-
-  try {
-    for (const resetLocation of [header, team]) {
-      fireEvent.click(team.getByRole('button', { name: 'Use club colors' }))
-      expect(header.getByRole('link', { name: 'Liverpool FC' })).toHaveAttribute('href', '/teams/64')
-      expect(root).toHaveAttribute('data-club-theme')
-      expect(localStorage.getItem(clubKey)).toContain('Liverpool FC')
-      expect(document.cookie).toContain(`${clubKey}=`)
-
-      fireEvent.click(resetLocation.getByRole('button', { name: 'Use default appearance' }))
-      expect(header.queryByRole('link', { name: 'Liverpool FC' })).toBeNull()
-      expect(root).not.toHaveAttribute('data-club-theme')
-      expect(root).toHaveClass('dark')
-      expect(root.style.getPropertyValue('--color-action')).toBe('')
-      expect(root.style.getPropertyValue('--club-surface')).toBe('')
-      expect(localStorage.getItem(clubKey)).toBeNull()
-      expect(document.cookie).not.toContain(`${clubKey}=`)
-    }
-  } finally {
-    view.unmount()
-    localStorage.removeItem(clubKey)
-    document.cookie = `${clubKey}=; Path=/; Max-Age=0`
-    root.classList.remove('dark')
-    root.removeAttribute('data-club-theme')
-    for (const property of ['--color-primary', '--color-ring', '--color-primary-foreground', '--color-action', '--color-action-foreground', '--club-surface']) root.style.removeProperty(property)
   }
 })
 

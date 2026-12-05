@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useSession } from 'next-auth/react'
 import { useFormatter, useTranslations } from 'next-intl'
 import Image from 'next/image'
@@ -16,8 +16,6 @@ import { Container } from '@/components/ui/grid'
 import { useSeasonForecast } from '@/hooks/useSeasonForecast'
 import { useStandings } from '@/hooks/useStandings'
 import { defaultCompetition } from '@/lib/competition-seasons'
-import { getClubBrand } from '@/lib/club-stadiums'
-import { useTheme } from '@/providers/ThemeProvider'
 import type { HomeReview } from '@/services/home-review.service'
 import { cn } from '@/lib/utils'
 
@@ -84,24 +82,6 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
   const matchText = useTranslations('Match')
   const exportText = useTranslations('Export')
   const format = useFormatter()
-  const { teamTheme } = useTheme()
-  const [failedLocalImage, setFailedLocalImage] = useState<string>()
-  const [remoteImage, setRemoteImage] = useState<{ src: string; ready: boolean }>()
-  const localStadium = teamTheme && getClubBrand(teamTheme.teamId, teamTheme.name)?.stadium
-  const localPhoto = localStadium && localStadium.image !== failedLocalImage ? localStadium : undefined
-  const providerPhoto = !localPhoto ? teamTheme?.stadium : undefined
-  const providerStatus = remoteImage?.src === providerPhoto?.image ? remoteImage?.ready : undefined
-  const clubStadium = localPhoto ?? (providerStatus ? providerPhoto : undefined)
-  const credit = localPhoto?.credit
-
-  function inspectProviderPhoto(image: HTMLImageElement) {
-    if (!providerPhoto || providerStatus !== undefined) return
-    setRemoteImage({
-      src: providerPhoto.image,
-      ready: image.naturalWidth >= 960 && image.naturalHeight > 0 && image.naturalWidth >= image.naturalHeight * 1.3,
-    })
-  }
-
   const { live, upcoming, summary, checkedAt, status: feedStatus, isConnected } = useHomeScores()
   const { data: session } = useSession()
   const { data: forecast, isPlaceholderData: previousForecast } = useSeasonForecast(session?.user.id)
@@ -128,17 +108,7 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
     <div className="design-reference home-design bg-design-bg text-design-fg">
       <section data-no-reveal className="relative isolate flex min-h-[var(--viewport-content-height)] flex-col overflow-hidden">
         <div className="pointer-events-none absolute inset-0 -z-10 will-change-transform" data-motion-parallax>
-          <Image src={localPhoto?.image ?? stadium} alt="" fill preload unoptimized sizes="100vw"
-            onError={() => { if (localPhoto) setFailedLocalImage(localPhoto.image) }}
-            style={{ objectPosition: localPhoto?.position }}
-            className="object-cover object-[65%_52%]" />
-          {providerPhoto && providerStatus !== false && (
-            <Image key={providerPhoto.image} src={providerPhoto.image} alt="" fill unoptimized sizes="100vw"
-              className={cn('object-cover object-center motion-safe:transition-opacity', !providerStatus && 'opacity-0')}
-              ref={(image) => { if (image?.complete) inspectProviderPhoto(image) }}
-              onError={() => setRemoteImage({ src: providerPhoto.image, ready: false })}
-              onLoad={({ currentTarget: image }) => inspectProviderPhoto(image)} />
-          )}
+          <Image src={stadium} alt="" fill preload unoptimized sizes="100vw" className="object-cover object-[65%_52%]" />
         </div>
         <div className="home-hero-shade absolute inset-0 -z-10" />
         <Container className="flex flex-1 items-center py-[clamp(1.25rem,5svh,4.5rem)]">
@@ -156,23 +126,6 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
             </div>
           </div>
         </Container>
-        {(localStadium || teamTheme?.stadium) && (
-          <div className="flex min-h-10 items-end justify-end px-4 pb-2 sm:px-6">
-            {clubStadium && (
-              <p className="flex flex-wrap items-center justify-end gap-x-2 rounded-sm bg-design-panel/95 px-2.5 py-1.5 text-xs text-design-fg">
-                <span className="font-semibold">{clubStadium.name}</span>
-                {credit && (
-                  <>
-                    <a className="underline underline-offset-2 hover:text-design-accent-text" href={credit.source}>{credit.author}</a>
-                    {credit.license && <a className="underline underline-offset-2 hover:text-design-accent-text" href={credit.license.url}>{credit.license.name}</a>}
-                    {localPhoto?.archiveYear && <span className="text-design-mute">{t('stadiumArchivePhoto', { year: String(localPhoto.archiveYear) })}</span>}
-                    <span className="text-design-mute">{t('stadiumPhotoTreatment')}</span>
-                  </>
-                )}
-              </p>
-            )}
-          </div>
-        )}
         <Ticker live={live} empty={emptyLive} warning={feedStatus === 'delayed' ? connection : undefined} />
       </section>
       <BrandWatermark />

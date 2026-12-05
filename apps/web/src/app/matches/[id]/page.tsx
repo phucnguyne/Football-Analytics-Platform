@@ -24,6 +24,7 @@ import { AlgorithmicPrediction } from "@/components/matches/AlgorithmicPredictio
 import { TacticalInsights, type TacticalData } from "@/components/tactics/TacticalInsights";
 import { applyLiveSubstitutions, matchEvents } from "@/lib/match-detail";
 import { isPlaceholderPlayerName } from "@/lib/data-source";
+import { hasMatchStats } from "@app/database/src/match-coverage";
 import type { FootballDataLineupPlayer, FootballDataMatchDetail, FootballDataMatchEvent, MatchStatistics } from "@/types/football-data";
 
 const MomentumGraph = dynamic(() => import("@/components/matches/MomentumGraph").then((module) => module.MomentumGraph), { ssr: false });
@@ -92,7 +93,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
     retry: false,
     refetchInterval: playing ? 60_000 : loadSupplements && beforeKickoff ? 5 * 60_000 : false,
   });
-  const { data: stats } = useQuery({
+  const { data: stats, isFetching: loadingStats, isError: statsFailed } = useQuery({
     queryKey: ["match-stats", id],
     queryFn: ({ signal }) => matchSection<MatchStats>(id, "stats", signal),
     enabled: positiveId && hasStarted,
@@ -146,8 +147,9 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
   ];
   const hasForm = form.some(({ results }) => results.length > 0);
   const matchStatistics = stats?.available ? stats : match.statistics;
+  const hasStatistics = hasMatchStats(matchStatistics);
   const sections = [
-    { id: "match-statistics", label: t("statistics"), available: matchStatistics && Object.values(matchStatistics).some((pair) => pair?.home != null || pair?.away != null) },
+    { id: "match-statistics", label: t("statistics"), available: hasStatistics },
     { id: "match-events", label: t("events"), available: timeline.length > 0 },
     { id: "match-lineups", label: t("lineup"), available: lineups.length > 0 },
     { id: "match-form", label: t("formGuide"), available: hasForm },
@@ -237,7 +239,10 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
         <div className="min-w-0 space-y-5">
           {matchStatistics && (
-            <LiveStatsBars stats={matchStatistics} source={stats?.source ?? match.source} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+          )}
+          {hasStarted && !hasStatistics && !loadingStats && (
+            <p role="status" className="text-sm text-muted-foreground">{t(statsFailed ? "statisticsLoadFailed" : "statisticsUnavailable")}</p>
           )}
           {timeline.length > 0 && <MatchEvents events={timeline} />}
           {hasForm && <MatchForm teams={form} />}

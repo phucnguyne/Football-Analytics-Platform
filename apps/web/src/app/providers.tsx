@@ -2,15 +2,14 @@
 
 import { SessionProvider } from 'next-auth/react'
 import { ThemeProvider } from '@/providers/ThemeProvider'
-import { appearanceKey } from '@/lib/club-stadiums'
+import { appearanceKey } from '@/lib/appearance'
 
-export function Providers({ children, initialMode, initialClub }: {
+export function Providers({ children, initialMode }: {
   children: React.ReactNode
   initialMode: string | null
-  initialClub: string | null
 }) {
   return (
-    <ThemeProvider defaultTheme="system" storageKey={appearanceKey} initialMode={initialMode} initialClub={initialClub}>
+    <ThemeProvider defaultTheme="system" storageKey={appearanceKey} initialMode={initialMode}>
       <SessionProvider>{children}</SessionProvider>
     </ThemeProvider>
   )

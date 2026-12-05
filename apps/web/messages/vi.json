@@ -202,8 +202,6 @@
   "HomeDesign": {
     "heroA": "Đọc trận đấu",
     "heroB": "qua dữ liệu.",
-    "stadiumPhotoTreatment": "Đã chỉnh kích thước và phủ màu",
-    "stadiumArchivePhoto": "Ảnh lưu trữ · {year}",
     "heroSub": "Tỷ số trực tiếp, bản đồ cú sút và so sánh cầu thủ. Mỗi con số đều ghi rõ nguồn.",
     "browseMatches": "Xem lịch thi đấu",
     "liveScores": "Tỷ số trực tiếp",
@@ -438,6 +436,8 @@
     "substitution": "Thay người",
     "referee": "Trọng tài · {name}",
     "scoreCoverage": "Tỷ số đã được xác nhận. Nguồn dữ liệu chưa cung cấp diễn biến chi tiết và đội hình cho trận này.",
+    "statisticsUnavailable": "Đang chờ số liệu thống kê đã xác minh cho trận này.",
+    "statisticsLoadFailed": "Chưa tải được số liệu thống kê trận đấu.",
     "kickoffStatusPending": "Đã qua giờ bóng lăn dự kiến. Đang chờ cập nhật trạng thái trận.",
     "refreshDelayed": "Dữ liệu cập nhật bị gián đoạn. Đang hiển thị thông tin ghi nhận gần nhất.",
     "liveStandings": "Ảnh hưởng đến bảng xếp hạng",
@@ -695,12 +695,9 @@
   },
   "Appearance": {
     "title": "Giao diện",
-    "description": "Chọn chế độ hiển thị. Vào trang đội bóng để dùng màu áo, huy hiệu và ảnh sân nhà của đội.",
+    "description": "Chọn chế độ hiển thị.",
     "system": "Theo hệ thống",
     "light": "Sáng",
-    "dark": "Tối",
-    "selected": "Màu đội bóng · {team}",
-    "reset": "Dùng giao diện mặc định",
-    "useClub": "Dùng màu đội bóng"
+    "dark": "Tối"
   }
 }

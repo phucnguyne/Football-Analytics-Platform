@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 
 export function ThemeToggle() {
   const t = useTranslations('Appearance')
-  const { theme, resolvedTheme, setTheme, teamTheme, setTeamTheme } = useTheme()
+  const { theme, resolvedTheme, setTheme } = useTheme()
   const Icon = resolvedTheme === 'dark' ? Moon : Sun
 
   return (
@@ -27,12 +27,6 @@ export function ThemeToggle() {
               onClick={() => setTheme(mode)}>{t(mode)}</Button>
           ))}
         </div>
-        {teamTheme && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-            <span className="text-sm font-medium">{t('selected', { team: teamTheme.name })}</span>
-            <Button size="sm" variant="outline" onClick={() => setTeamTheme(null)}>{t('reset')}</Button>
-          </div>
-        )}
       </DialogContent>
     </Dialog>
   )
