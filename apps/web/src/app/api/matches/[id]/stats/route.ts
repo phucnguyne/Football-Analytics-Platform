@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { hasMatchStats, isHistoricalEventMatch, readMatchCoverage } from '@app/database/src/match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
+import { getVerifiedArchiveStatistics } from '@/lib/football-data-uk'
 import type { MatchStatistics } from '@/types/football-data'
 
 /** Weight of each event type when building the momentum curve */
@@ -69,6 +70,8 @@ export async function GET(
       select: {
         status: true, utcDate: true, minute: true, rawData: true,
         id: true,
+        league: { select: { name: true } },
+        season: { select: { year: true, isCurrent: true } },
         homeTeam: { select: { id: true, name: true, shortName: true } },
         awayTeam: { select: { id: true, name: true, shortName: true } },
         score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
@@ -94,12 +97,15 @@ export async function GET(
       fouls: { home: home?.fouls ?? null, away: away?.fouls ?? null },
     }
 
-    const saved = readMatchCoverage(match.rawData).statistics
+    const snapshot = readMatchCoverage(match.rawData).statistics
+    const saved = hasMatchStats(snapshot?.values) ? snapshot : undefined
     const historical = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
-    const archive = historical && !saved && !hasMatchStats(storedStats)
+    const statsBomb = historical && !saved && !hasMatchStats(storedStats)
       ? (await loadStatsBombCoverage(match)).statistics : undefined
-    const stats = saved?.values ?? archive?.values ?? storedStats
-    const source = saved?.source ?? archive?.source ?? 'database'
+    const archive = match.status === 'FINISHED' && match.season && !saved && !statsBomb && !hasMatchStats(storedStats)
+      ? await getVerifiedArchiveStatistics(match, match.league, match.season).catch(() => undefined) : undefined
+    const stats = saved?.values ?? statsBomb?.values ?? archive ?? storedStats
+    const source = saved?.source ?? statsBomb?.source ?? (archive ? 'football-data.co.uk' : 'database')
 
     // Determine the last event minute to know how far the match ran
     const verifiedEvents = match.events.filter((event) => event.analyticsSource === 'REAL')

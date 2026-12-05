@@ -1,6 +1,6 @@
 import { fetchProvider } from '@/lib/provider-timing'
-import { archiveUrl, parseFootballResultsCsv } from '@app/database/src/football-results-archive'
-import { teamKey } from '@app/database/src/match-coverage'
+import { archiveDivision, archiveUrl, parseFootballResultsCsv, verifiedArchiveStatistics } from '@app/database/src/football-results-archive'
+import { teamKey, type CoverageFixture } from '@app/database/src/match-coverage'
 import { env } from '@/lib/env'
 
 interface TeamRecord {
@@ -39,14 +39,25 @@ async function englishClubCatalog() {
   return (data.teams ?? []).filter((team) => team.name && team.shortName && team.crest)
 }
 
-export async function getFootballArchiveResults(seasonYear: number, division: string) {
+export async function getFootballArchiveResults(seasonYear: number, division: string, revalidate = 86_400) {
   const response = await fetchProvider(archiveUrl(seasonYear, division), {
     headers: { 'User-Agent': 'FootballAnalyticsPlatform/1.0' },
-    next: { revalidate: 86400 },
+    next: { revalidate },
     signal: AbortSignal.timeout(7000),
   })
   if (!response.ok) throw new Error(`Football results archive request failed (${response.status})`)
   return parseFootballResultsCsv(await response.text())
+}
+
+export async function getVerifiedArchiveStatistics(
+  fixture: CoverageFixture,
+  league: { name: string },
+  season: { year: number; isCurrent: boolean },
+) {
+  const division = archiveDivision(league.name)
+  if (!division || !fixture.score) return
+  const results = await getFootballArchiveResults(season.year, division, season.isCurrent ? 3_600 : 86_400)
+  return verifiedArchiveStatistics(fixture, results)
 }
 
 export async function getHistoricalPremierLeagueMatches(seasonYear: number, knownTeams: TeamRecord[]) {

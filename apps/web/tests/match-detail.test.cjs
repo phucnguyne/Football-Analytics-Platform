@@ -110,6 +110,26 @@ test('historical match stats keep reported zero values and leave missing columns
   })
 })
 
+test.each([
+  ['19/10/2024,Man United,Brentford,2,1,12,5,8,0', true],
+  ['19/10/2024,Man United,Brentford,1,1,12,5,8,0', false],
+  ['19/10/2024,Man United,Brentford,2,1,12,5,8,0\n19/10/2024,Man United,Brentford,2,1,14,7,9,0', false],
+])('stats fallback uses a unique verified archive match for %s', async (results, available) => {
+  prisma.match.findUnique.mockResolvedValueOnce({
+    ...match, status: 'FINISHED', rawData: { id: 42 }, statistics: [],
+    season: { year: 2024, isCurrent: true }, score: { homeTeamGoals: 2, awayTeamGoals: 1 },
+  })
+  fetchProvider.mockResolvedValueOnce(new Response('Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n' + results))
+  const response = await statsRoute.GET(new Request('https://local.example'), { params: Promise.resolve({ id: '42' }) })
+  expect(await response.json()).toMatchObject({
+    available, source: available ? 'football-data.co.uk' : 'unavailable',
+    shotsOnTarget: available ? { home: 8, away: 0 } : { home: null, away: null },
+  })
+  expect(fetchProvider).toHaveBeenCalledWith(
+    expect.stringContaining('/2425/E0.csv'), expect.objectContaining({ next: { revalidate: 3600 } }),
+  )
+})
+
 test('historical fixtures use official club crests when imported teams share the same name', async () => {
   fetchProvider.mockResolvedValueOnce(new Response('Date,HomeTeam,AwayTeam,FTHG,FTAG\n30/08/2025,Arsenal,Burnley,1,0\n'))
     .mockResolvedValueOnce(Response.json({
