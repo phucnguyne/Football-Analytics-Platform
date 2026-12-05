@@ -1,13 +1,11 @@
 (() => {
-  const main = document.querySelector('[data-scroll-root]')
-  const progress = document.querySelector('[data-scroll-progress]')
-  if (!main || !progress) return
-
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const candidates = 'section, [data-reveal], [data-reveal-grid] > *, .opblock-tag-section'
-  const seen = new WeakSet()
+  let seen = new WeakSet()
   const animations = new Set()
   let frame = 0
+  let main
+  let progress
   let brand
   let parallax
   let pointer
@@ -44,7 +42,7 @@
     frame = 0
     const height = document.documentElement.scrollHeight - innerHeight
     const amount = height > 0 ? Math.min(1, Math.max(0, scrollY / height)) : 0
-    progress.style.transform = `scaleX(${amount})`
+    if (progress) progress.style.transform = `scaleX(${amount})`
     if (reduced.matches) return
 
     if (parallax) parallax.style.setProperty('--parallax-y', `${Math.min(900, Math.max(0, scrollY)) * .3}px`)
@@ -53,8 +51,9 @@
     if (rect.bottom <= 0 || rect.top >= innerHeight || !rect.width || !rect.height) return
     const clamp = (value) => Math.max(-1, Math.min(1, value))
     const scrollTilt = clamp((rect.top + rect.height / 2 - innerHeight / 2) / (innerHeight / 2))
-    const x = pointer ? clamp((pointer[0] - rect.left) / rect.width * 2 - 1) : -scrollTilt * .35
-    const y = pointer ? clamp((pointer[1] - rect.top) / rect.height * 2 - 1) : scrollTilt * .6
+    const x = pointer ? clamp((pointer.x - rect.left) / rect.width * 2 - 1) : -scrollTilt * .35
+    const y = pointer ? clamp((pointer.y - rect.top) / rect.height * 2 - 1) : scrollTilt * .6
+    brand.toggleAttribute('data-brand-interacting', Boolean(pointer))
     brand.style.setProperty('--brand-rx', `${-y * 22}deg`)
     brand.style.setProperty('--brand-ry', `${x * 30}deg`)
     brand.style.setProperty('--brand-x', `${(x + 1) * 50}%`)
@@ -66,14 +65,24 @@
   }
 
   function findMotionElements() {
-    const next = main.querySelector('[data-motion-brand]')
+    const nextMain = document.querySelector('[data-scroll-root]')
+    if (nextMain !== main) {
+      observer?.disconnect()
+      seen = new WeakSet()
+      main = nextMain
+      scan(main)
+    }
+    progress = document.querySelector('[data-scroll-progress]')
+    const next = main?.querySelector('[data-motion-brand]')
     if (next !== brand) pointer = undefined
     brand = next
-    parallax = main.querySelector('[data-motion-parallax]')
+    parallax = main?.querySelector('[data-motion-parallax]')
   }
 
   new MutationObserver((records) => {
+    findMotionElements()
     for (const record of records) {
+      if (!main?.contains(record.target)) continue
       record.addedNodes.forEach(scan)
       for (const removed of record.removedNodes) {
         if (!(removed instanceof HTMLElement) || removed.isConnected) continue
@@ -81,35 +90,51 @@
         removed.querySelectorAll(candidates).forEach((target) => observer?.unobserve(target))
       }
     }
-    findMotionElements()
     schedule()
-  }).observe(main, { childList: true, subtree: true })
+  }).observe(document.body, { childList: true, subtree: true })
 
-  main.addEventListener('pointermove', (event) => {
-    if (reduced.matches || event.pointerType !== 'mouse' || !brand?.contains(event.target)) return
-    pointer = [event.clientX, event.clientY]
+  function trackPointer(event) {
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
     schedule()
-  })
-  main.addEventListener('pointerout', (event) => {
-    if (!pointer || brand?.contains(event.relatedTarget)) return
+  }
+
+  function releasePointer() {
     pointer = undefined
+    brand?.removeAttribute('data-brand-interacting')
     schedule()
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!reduced.matches && event.pointerType !== 'mouse' && event.isPrimary && brand?.contains(event.target)) trackPointer(event)
   })
-  main.addEventListener('focusin', (event) => {
+  document.addEventListener('pointermove', (event) => {
+    if (reduced.matches || !brand) return
+    const active = event.pointerType === 'mouse' ? brand.contains(event.target) : pointer?.id === event.pointerId
+    if (active) trackPointer(event)
+  })
+  document.addEventListener('pointerout', (event) => {
+    if (event.pointerType === 'mouse' && pointer?.id === event.pointerId &&
+        brand?.contains(event.target) && !brand.contains(event.relatedTarget)) releasePointer()
+  })
+  document.addEventListener('pointerup', (event) => {
+    if (event.pointerType !== 'mouse' && pointer?.id === event.pointerId) releasePointer()
+  })
+  document.addEventListener('pointercancel', (event) => {
+    if (pointer?.id === event.pointerId) releasePointer()
+  })
+  document.addEventListener('focusin', (event) => {
     for (const animation of animations) {
       if (animation.effect?.target?.contains(event.target)) animation.cancel()
     }
   })
   reduced.addEventListener('change', () => {
     if (reduced.matches) animations.forEach((animation) => animation.cancel())
-    pointer = undefined
-    schedule()
+    releasePointer()
   })
   addEventListener('scroll', schedule, { passive: true })
   addEventListener('resize', schedule)
   addEventListener('beforeprint', () => animations.forEach((animation) => animation.cancel()))
   if ('ResizeObserver' in window) new ResizeObserver(schedule).observe(document.body)
-  scan(main)
   findMotionElements()
   schedule()
 })()

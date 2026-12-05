@@ -804,16 +804,14 @@ record `REAL` or `GENERATED` when the source is known.
 
 ---
 
-## Match comments, AI insights, xG, and club colors
+## Match comments, AI insights, and xG
 
 Apply the database migration with `pnpm apply:dev` locally or deploy from `main`
 for production. Match
 comments are public to read. Signed-in users can post and delete their own
 comments. Administrators can also remove comments. Use **Copy prediction link**
 on the match page or dashboard to share a pick without including your account
-details. On a team page with recognized club colors, choose **Use club colors**.
-The accent is saved for the browser and can be cleared from the header's
-Appearance menu.
+details.
 
 For optional AI previews and reviews, set `MATCH_INSIGHTS_HF_TOKEN` to a token
 with Inference Providers access and set `MATCH_INSIGHTS_MODEL` to a chat model

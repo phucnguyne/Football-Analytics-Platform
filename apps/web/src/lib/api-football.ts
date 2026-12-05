@@ -4,7 +4,7 @@ import { env } from '@/lib/env'
 import { fetchProvider } from '@/lib/provider-timing'
 import { teamKey } from '@app/database/src/match-coverage'
 import { normalizePlayerSearchName } from '@/lib/search'
-import { apiFootballStadium } from '@/lib/team-theme'
+import { apiFootballStadium } from '@/lib/stadium-image'
 
 type ApiFootballResponse<T> = { response?: T[] }
 

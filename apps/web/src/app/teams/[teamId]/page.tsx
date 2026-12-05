@@ -5,7 +5,6 @@ import { useSearchParams } from 'next/navigation'
 import { Container } from '@/components/ui/grid'
 import { useQuery } from '@tanstack/react-query'
 import { getTeam, getTeamAllMatches } from '@/lib/api'
-import { TeamThemeButton } from '@/components/teams/TeamThemeButton'
 import { TeamCrest } from '@/components/teams/TeamCrest'
 import { FollowTeamButton } from '@/components/dashboard/FollowTeamButton'
 import { PageSkeleton } from '@/components/ui/Skeleton'
@@ -66,7 +65,6 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="broadcast-title">{team.name}</h1>
             <FollowTeamButton teamId={Number(teamId)} />
-            <TeamThemeButton team={team} />
           </div>
           <p className="text-xl text-muted-foreground">{team.shortName}</p>
         </div>
