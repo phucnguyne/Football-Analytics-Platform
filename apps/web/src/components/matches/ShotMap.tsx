@@ -27,6 +27,7 @@ interface ShotMapApiResponse {
   shots: ShotPoint[];
   source: string;
   matchId: number;
+  season?: number | null;
   xgModel?: { name: string; source: string } | null;
   form?: { homeMatches: number; awayMatches: number } | null;
 }
@@ -47,7 +48,7 @@ export const ShotMap = memo(function ShotMap({
 }: ShotMapProps) {
   const t = useTranslations('Match')
   // Fetch StatsBomb shot data from the new /api/matches/[id]/shots route
-  const { data: sbData } = useQuery<ShotMapApiResponse>({
+  const { data: sbData, isPending, isError } = useQuery<ShotMapApiResponse>({
     queryKey: ["match-shots", matchId],
     queryFn: async ({ signal }) => {
       const res = await fetch(`/api/matches/${matchId}/shots`, { signal });
@@ -90,14 +91,26 @@ export const ShotMap = memo(function ShotMap({
   );
 
   const shots: ShotPoint[] = sbData?.available ? sbData.shots : fallbackShots;
-  if (!shots.length) return null;
+  if (!shots.length) return isPending ? null : (
+    <section className="rounded-2xl border bg-card p-5">
+      <h3 className="text-lg font-bold">{t('shotMap')}</h3>
+      <p role={isError ? 'status' : undefined} className="mt-1 text-sm text-muted-foreground">
+        {t(isError ? 'shotMapLoadFailed' : 'unavailableShots')}
+      </p>
+    </section>
+  );
 
   const homeShots = shots.filter(({ teamId }) => teamId === homeTeam.id);
   const awayShots = shots.filter(({ teamId }) => teamId === awayTeam.id);
+  const provider = sbData?.source === 'soccer-data-shots' ? 'Soccer Data'
+    : sbData?.source === 'statsbomb-open-data' ? 'StatsBomb' : sbData?.source === 'understat-shots' ? 'Understat' : undefined
+  const primaryXg = (shot: ShotPoint) => sbData?.xgModel ? shot.xG : shot.providerXg ?? null
+  const hasXg = shots.some(shot => primaryXg(shot) !== null)
 
   const total = (points: ShotPoint[]) => {
-    const predictions = points.filter((shot) => shot.xG !== null)
-    return predictions.length === points.length && points.length ? predictions.reduce((sum, shot) => sum + (shot.xG ?? 0), 0).toFixed(2) : '—'
+    const values = points.map(primaryXg)
+    return values.length && values.every(value => value !== null)
+      ? values.reduce((sum, value) => sum + value, 0).toFixed(2) : '—'
   }
   const totalXg = { home: total(homeShots), away: total(awayShots) }
   const goalsCount = { home: homeShots.filter((shot) => shot.isGoal).length, away: awayShots.filter((shot) => shot.isGoal).length }
@@ -111,8 +124,11 @@ export const ShotMap = memo(function ShotMap({
             <h3 className="text-lg font-bold">{t('shotMap')}</h3>
             <DataSourceLabel
               kind="real"
-              detail={sbData?.source === 'statsbomb-open-data' ? 'StatsBomb Open Data' : undefined}
+              detail={provider === 'StatsBomb' ? 'StatsBomb Open Data' : provider}
             />
+            {provider === 'Understat' && (
+              <a href="https://github.com/oladeeayo/pl-catalogue" className="text-xs underline text-muted-foreground">pl-catalogue</a>
+            )}
           </div>
           {sbData?.xgModel && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -128,9 +144,8 @@ export const ShotMap = memo(function ShotMap({
             </p>
           )}
           <p className="text-xs text-muted-foreground mt-0.5">
-            {sbData?.source === 'statsbomb-open-data'
-              ? `StatsBomb open data · ${shots.length} shots`
-              : `${shots.length} shots from match events`}
+            {sbData?.season ? `${sbData.season}/${String(sbData.season + 1).slice(-2)} · ` : ''}
+            {t('recordedShotCount', { count: shots.length })}
           </p>
         </div>
 
@@ -196,12 +211,17 @@ export const ShotMap = memo(function ShotMap({
           const ny = shot.y / 100;
           const displayX = isAway ? 1 - nx : nx;
           const displayY = isAway ? 1 - ny : ny;
-          const size = Math.max(7, Math.min(28, (shot.xG ?? 0) * 40 + 7));
+          const size = Math.max(7, Math.min(28, (primaryXg(shot) ?? 0) * 40 + 7));
 
           return (
             <div
               key={i}
-              title={`${shot.minute}' · ${shot.player ?? '—'} · ${shot.outcome ?? '—'} · xG: ${shot.xG?.toFixed(3) ?? '—'}${shot.providerXg != null ? ` · StatsBomb xG: ${shot.providerXg.toFixed(3)}` : ''}${shot.technique ? ` · ${shot.technique}` : ''}`}
+              title={[
+                `${shot.minute}'`, shot.player, shot.outcome,
+                shot.xG != null ? `xG ${shot.xG.toFixed(3)}` : null,
+                shot.providerXg != null ? `${provider ? provider + ' ' : ''}xG ${shot.providerXg.toFixed(3)}` : null,
+                shot.technique,
+              ].filter(Boolean).join(' · ')}
               className={`absolute rounded-full transform -translate-x-1/2 -translate-y-1/2 transition-transform hover:scale-150 cursor-crosshair
                 ${isHome ? "bg-blue-500" : isAway ? "bg-red-500" : "bg-neutral-400"}
                 ${shot.isGoal ? "border-[3px] border-white z-10 shadow-lg" : "opacity-70 border border-black/20"}
@@ -227,12 +247,12 @@ export const ShotMap = memo(function ShotMap({
           <div className="w-3 h-3 rounded-full bg-neutral-400 border-[3px] border-white ring-1 ring-black/20" />
           <span>{t('goal')}</span>
         </div>
-        <div className="flex items-center gap-4">
+        {hasXg && <div className="flex items-center gap-4">
           <div className="w-1.5 h-1.5 rounded-full bg-neutral-400" />
           <div className="w-3 h-3 rounded-full bg-neutral-400" />
           <div className="w-5 h-5 rounded-full bg-neutral-400" />
           <span className="ml-1">{t('sizeXg')}</span>
-        </div>
+        </div>}
       </div>
     </div>
   );

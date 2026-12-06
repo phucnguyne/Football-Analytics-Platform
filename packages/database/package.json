@@ -26,7 +26,8 @@
     "db:push": "prisma db push",
     "import-player-matches": "tsx scripts/sync-current-env.ts --player-matches",
     "import-player-pitch": "tsx scripts/sync-current-env.ts --player-pitch",
-    "import-player-opta": "tsx scripts/sync-current-env.ts --player-opta"
+    "import-player-opta": "tsx scripts/sync-current-env.ts --player-opta",
+    "import-soccer-data": "tsx scripts/sync-current-env.ts --soccer-data"
   },
   "dependencies": {
     "@app/config": "workspace:*",

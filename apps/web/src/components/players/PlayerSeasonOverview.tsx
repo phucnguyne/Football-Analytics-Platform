@@ -4,7 +4,7 @@ import { useFormatter, useTranslations } from 'next-intl'
 import { DataExport } from '@/components/ui/DataExport'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import { dataSourceFor } from '@/lib/data-source'
-import type { PlayerMetric } from '@/lib/player-metrics'
+import type { PlayerMetric, PlayerMetricValues } from '@/lib/player-metrics'
 import type { OptaPlayerMetric } from '@app/database/src/opta-player-metrics'
 
 type Metric = PlayerMetric | OptaPlayerMetric | 'keyPassesPer90'
@@ -18,6 +18,7 @@ export interface OptaSeason {
   matchesPlayed: number
   minutesPlayed: number
   metrics: Partial<Record<OptaPlayerMetric, number>>
+  radar?: PlayerMetricValues & { dataSource: string }
 }
 
 const optaOutfield = [
@@ -32,9 +33,9 @@ const optaGoalkeeping = [
 ] as const satisfies readonly Group[]
 
 const recordedOutfield = [
-  ['defending', ['tacklesTotal', 'interceptionsTotal', 'tacklesPer90', 'interceptions']],
-  ['attacking', ['goals', 'assists', 'xG', 'xA', 'shotsTotal', 'shotsPer90']],
-  ['possession', ['passesTotal', 'passesCompleted', 'passCompletion', 'keyPassesPer90', 'progressivePasses', 'dribblesSuccess']],
+  ['defending', ['tacklesTotal', 'interceptionsTotal', 'tacklesPer90', 'interceptions', 'clearances', 'recoveries', 'aerialDuelsWon']],
+  ['attacking', ['goals', 'assists', 'xG', 'xA', 'shotsTotal', 'shotsOnTarget', 'shotsPer90']],
+  ['possession', ['passesTotal', 'passesCompleted', 'passCompletion', 'keyPassesPer90', 'progressivePasses', 'dribblesSuccess', 'touches']],
   ['discipline', ['yellowCards', 'redCards']],
 ] as const satisfies readonly Group[]
 
@@ -53,7 +54,10 @@ function getGroups(groups: readonly Group[], stats?: Stats | null) {
   })
 }
 
-function MetricGroups({ groups }: { groups: ReturnType<typeof getGroups> }) {
+function MetricGroups({ groups, metricMatches }: {
+  groups: ReturnType<typeof getGroups>
+  metricMatches?: Record<string, number>
+}) {
   const t = useTranslations('Player')
   const metric = useTranslations('PlayerMetrics')
   const format = useFormatter()
@@ -66,7 +70,12 @@ function MetricGroups({ groups }: { groups: ReturnType<typeof getGroups> }) {
             {entries.map(({ key, value }) => (
               <div key={key} className="flex items-baseline justify-between gap-3 py-1.5">
                 <dt className="text-muted-foreground">{metric(key)}</dt>
-                <dd className="font-semibold tabular-nums">{format.number(value, { maximumFractionDigits: 2 })}</dd>
+                <dd className="text-right font-semibold tabular-nums">
+                  {format.number(value, { maximumFractionDigits: 2 })}
+                  {metricMatches?.[key] && <small className="block font-normal text-muted-foreground">
+                    {t('mapCoverage', { count: metricMatches[key] })}
+                  </small>}
+                </dd>
               </div>
             ))}
           </dl>
@@ -81,7 +90,7 @@ export function PlayerSeasonOverview({ playerId, name, goalkeeper, opta, stats, 
   name: string
   goalkeeper: boolean
   opta?: OptaSeason | null
-  stats?: (Stats & { dataSource?: string }) | null
+  stats?: (Stats & { dataSource?: string; metricMatches?: Record<string, number> }) | null
   provider?: string
   statsSeason?: number | null
   statsCoverage?: string | null
@@ -121,11 +130,11 @@ export function PlayerSeasonOverview({ playerId, name, goalkeeper, opta, stats, 
             )}
           </div>
         </div>
-        <DataExport compact filename={`player-${playerId}-${useOpta ? 'opta' : 'statistics'}`}
+        {(useOpta || provider !== 'Soccer Data') && <DataExport compact filename={`player-${playerId}-${useOpta ? 'opta' : 'statistics'}`}
           title={download('playerStats', { name })} columns={[download('metric'), download('value')]}
-          rows={useOpta ? rows(groups, opta.matchesPlayed, opta.minutesPlayed) : rows(groups, stats?.matchesPlayed, stats?.minutesPlayed)} />
+          rows={useOpta ? rows(groups, opta.matchesPlayed, opta.minutesPlayed) : rows(groups, stats?.matchesPlayed, stats?.minutesPlayed)} />}
       </div>
-      <MetricGroups groups={groups} />
+      <MetricGroups groups={groups} metricMatches={useOpta ? undefined : stats?.metricMatches} />
       {useOpta && recorded.length > 0 && (
         <details className="mt-4 border-t pt-3">
           <summary className="cursor-pointer text-sm font-semibold">{t('otherRecordedMetrics')}</summary>
@@ -137,11 +146,11 @@ export function PlayerSeasonOverview({ playerId, name, goalkeeper, opta, stats, 
                 <span className="text-xs text-muted-foreground">{t('mapCoverage', { count: stats.matchesPlayed })}</span>
               )}
             </div>
-            <DataExport compact filename={`player-${playerId}-statistics`}
+            {provider !== 'Soccer Data' && <DataExport compact filename={`player-${playerId}-statistics`}
               title={download('playerStats', { name })} columns={[download('metric'), download('value')]}
-              rows={rows(recorded, stats?.matchesPlayed, stats?.minutesPlayed)} />
+              rows={rows(recorded, stats?.matchesPlayed, stats?.minutesPlayed)} />}
           </div>
-          <MetricGroups groups={recorded} />
+          <MetricGroups groups={recorded} metricMatches={stats?.metricMatches} />
         </details>
       )}
       {useOpta && <a className="mt-3 inline-block text-xs text-muted-foreground underline" href="https://github.com/oladeeayo/pl-catalogue">pl-catalogue</a>}

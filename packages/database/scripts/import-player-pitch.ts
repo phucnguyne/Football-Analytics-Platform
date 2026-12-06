@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { PrismaClient, type Prisma } from '@prisma/client'
 import { nameKey, parsePlayerCsv, playerByNameAndBirthDate, providerNumber, teamKey, uniqueMatch } from './player-import-identity'
+import { fixtureFingerprint, readMatchCoverage, type CoverageFixture, type CoverageShot } from '../src/match-coverage'
+import { saveMatchCoverage } from '../src/save-match-coverage'
 
 const arg = (key: string) => process.argv.find((value) => value.startsWith(`--${key}=`))?.slice(key.length + 3)
 const source = arg('source')
 const write = process.argv.includes('--write')
 const onlyPlayer = arg('player')
+const matchShotMaps = process.argv.includes('--match-shot-maps')
 const db = new PrismaClient()
 type Point = Prisma.PlayerPitchPointCreateManyInput
 
@@ -64,24 +67,32 @@ async function shots() {
   const year = Number(arg('season'))
   if (!Number.isInteger(year) || year < 1992) throw new Error('Specify --season=YYYY')
   const people = csv('players', ['player_id', 'date_of_birth', 'web_name', 'first_name', 'second_name'])
-  const fixtures = csv('fixtures', ['fixture_id', 'home_team', 'away_team', 'kickoff_time'])
+  const fixtures = csv('fixtures', ['fixture_id', 'home_team', 'away_team', 'kickoff_time',
+    ...(matchShotMaps ? ['finished', 'home_score', 'away_score', 'us_match_id'] : [])])
   const form = csv('appearances', ['fixture_id', 'element', 'was_home', 'minutes'])
-  const attempts = csv('events', ['shot_id', 'fixture_id', 'h_a', 'player', 'x', 'y', 'xg'])
+  const attempts = csv('events', ['shot_id', 'fixture_id', 'h_a', 'player', 'x', 'y', 'xg',
+    ...(matchShotMaps ? ['us_match_id', 'minute', 'result'] : [])])
   const [players, matches] = await Promise.all([
     roster(),
     db.match.findMany({
       where: { league: { name: 'Premier League' }, status: 'FINISHED', season: { year } },
-      select: { id: true, utcDate: true,
-        homeTeam: { select: { name: true, shortName: true } }, awayTeam: { select: { name: true, shortName: true } } },
+      select: { id: true, utcDate: true, rawData: true,
+        score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
+        homeTeam: { select: { id: true, name: true, shortName: true } },
+        awayTeam: { select: { id: true, name: true, shortName: true } } },
     }),
   ])
   const matchesByFixture = new Map(fixtures.flatMap((fixture) => {
     const equalClub = (external: string, club: { name: string; shortName: string }) =>
       [club.name, club.shortName].some((name) => teamKey(external) === teamKey(name))
+    const home = providerNumber(fixture.home_score, { integer: true })
+    const away = providerNumber(fixture.away_score, { integer: true })
     const match = uniqueMatch(matches, (candidate) => equalClub(fixture.home_team, candidate.homeTeam) &&
       equalClub(fixture.away_team, candidate.awayTeam) &&
+      (!matchShotMaps || (fixture.finished === '1' && home !== null && away !== null &&
+        candidate.score?.homeTeamGoals === home && candidate.score.awayTeamGoals === away)) &&
       Math.abs(Date.parse(fixture.kickoff_time) - candidate.utcDate.getTime()) <= 30 * 60_000)
-    return match ? [[fixture.fixture_id, match] as const] : []
+    return match ? [[fixture.fixture_id, { match, providerMatchId: fixture.us_match_id }] as const] : []
   }))
   const byId = new Map(people.map((person) => [person.player_id, {
     local: playerByNameAndBirthDate(players, person.date_of_birth || person.dob_tm, [
@@ -100,36 +111,68 @@ async function shots() {
     group.push(person)
     appearances.set(groupKey, group)
   }
-  return attempts.flatMap((attempt): Point[] => {
-    const match = matchesByFixture.get(attempt.fixture_id)
+  const shotMaps = new Map<number, { match: CoverageFixture & { rawData: unknown }; shots: Map<string, CoverageShot> }>()
+  const points = attempts.flatMap((attempt): Point[] => {
+    const linked = matchesByFixture.get(attempt.fixture_id)
+    if (!linked || !attempt.shot_id || !['h', 'a'].includes(attempt.h_a)) return []
+    const { match, providerMatchId } = linked
+    if (matchShotMaps && (!providerMatchId || attempt.us_match_id !== providerMatchId)) return []
     const candidates = appearances.get(`${attempt.fixture_id}:${attempt.h_a}`) ?? []
     const player = uniqueMatch(candidates, ({ names }) => names.includes(nameKey(attempt.player)))?.local
     const x = providerNumber(attempt.x, { max: 1 })
     const y = providerNumber(attempt.y, { max: 1 })
-    if (!attempt.shot_id || !match || !player || x === null || y === null) return []
+    if (x === null || y === null) return []
+    const xG = providerNumber(attempt.xg, { max: 1 })
+    if (matchShotMaps) {
+      const minute = providerNumber(attempt.minute, { integer: true, max: 130 })
+      const name = attempt.player?.trim()
+      const outcome = attempt.result?.trim()
+      if (minute !== null && name && outcome) {
+        const current = shotMaps.get(match.id) ?? { match, shots: new Map<string, CoverageShot>() }
+        current.shots.set(attempt.shot_id, {
+          id: attempt.shot_id, teamId: (attempt.h_a === 'h' ? match.homeTeam : match.awayTeam).id,
+          player: name, playerId: player?.id ?? null, minute, x: x * 100, y: y * 100, xG, outcome,
+        })
+        shotMaps.set(match.id, current)
+      }
+    }
+    if (!player) return []
     return [{
       source: 'UNDERSTAT_SHOTS', externalId: attempt.shot_id, externalMatchId: String(match.id),
       playerId: player.id, season: year, date: match.utcDate, x: x * 100, y: y * 100,
-      xG: providerNumber(attempt.xg, { max: 1 }),
+      xG,
     }]
   })
+  return { points, shotMaps }
 }
 
 async function run() {
   if (!['wyscout', 'shots'].includes(source ?? '')) throw new Error('Use --source=wyscout|shots with input file paths')
   if (onlyPlayer && (!Number.isSafeInteger(Number(onlyPlayer)) || Number(onlyPlayer) <= 0)) throw new Error('Invalid --player=ID')
-  const points = await (source === 'wyscout' ? wyscout() : shots())
+  if (matchShotMaps && (source !== 'shots' || onlyPlayer)) throw new Error('--match-shot-maps requires a complete shots file without --player')
+  const shotData = source === 'shots' ? await shots() : undefined
+  const points = shotData?.points ?? await wyscout()
   let added = 0
+  let savedShotMaps = 0
   if (write) {
     for (let start = 0; start < points.length; start += 500) {
       const result = await db.playerPitchPoint.createMany({ data: points.slice(start, start + 500), skipDuplicates: true })
       added += result.count
+    }
+    for (const { match, shots } of shotData?.shotMaps.values() ?? []) {
+      const fingerprint = fixtureFingerprint(match)
+      const existing = readMatchCoverage(match.rawData).shots
+      if (existing?.fingerprint === fingerprint && (existing.source === 'soccer-data-shots' || existing.values.length > shots.size)) continue
+      savedShotMaps += await saveMatchCoverage(db, match, {
+        shots: { source: 'understat-shots', fingerprint, values: [...shots.values()] },
+      })
     }
   }
   console.log(JSON.stringify({
     source, mode: write ? 'write' : 'dry-run', points: points.length, added,
     players: new Set(points.map((point) => point.playerId)).size,
     matches: new Set(points.map((point) => point.externalMatchId)).size,
+    matchShotMaps: shotData?.shotMaps.size ?? 0, savedShotMaps,
   }))
 }
 

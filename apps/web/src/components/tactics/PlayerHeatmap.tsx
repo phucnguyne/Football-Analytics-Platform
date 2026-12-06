@@ -18,6 +18,7 @@ interface PlayerHeatmapProps {
   singlePlayerMode?: boolean
   selectedPlayerId?: number
   actionCounts?: { total: string; box: string }
+  showZoneBreakdown?: boolean
 }
 
 export function PlayerHeatmap({
@@ -27,6 +28,7 @@ export function PlayerHeatmap({
   singlePlayerMode = false,
   selectedPlayerId: initialPlayerId,
   actionCounts,
+  showZoneBreakdown = true,
 }: PlayerHeatmapProps) {
   const [selectedId, setSelectedId] = useState<number | 'team'>(
     singlePlayerMode && initialPlayerId ? initialPlayerId : 'team'
@@ -205,7 +207,7 @@ export function PlayerHeatmap({
       </div>
 
       {/* Tactical Operating Zones Breakdown */}
-      <div className="grid sm:grid-cols-2 gap-3">
+      {showZoneBreakdown && <div className="grid sm:grid-cols-2 gap-3">
         {/* Pitch Thirds */}
         <div className="bg-card p-4 rounded-xl border space-y-2">
           <div className="flex justify-between items-center text-xs font-bold">
@@ -273,7 +275,7 @@ export function PlayerHeatmap({
             <span>Right {currentZones.rightFlank}%</span>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

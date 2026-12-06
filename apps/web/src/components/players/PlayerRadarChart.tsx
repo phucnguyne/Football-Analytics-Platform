@@ -17,11 +17,12 @@ import {
 } from "recharts";
 
 interface PlayerRadarProps {
-  playerStats: (PlayerMetricValues & { dataSource?: string | null }) | null;
+  playerStats: (PlayerMetricValues & { dataSource?: string | null; metricMatches?: Record<string, number> }) | null;
   positionalAverages: PlayerMetricValues | null;
   playerName: string;
   position: string;
   provider?: string;
+  season?: number | null;
 }
 
 interface RadarDataPoint {
@@ -36,6 +37,7 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
   playerName,
   position,
   provider,
+  season,
 }: PlayerRadarProps) {
   const t = useTranslations('Player')
   const metric = useTranslations('PlayerMetrics')
@@ -45,7 +47,7 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
     const value = playerMetricValue(playerStats, key)
     if (value === null) return []
     const peer = playerMetricValue(positionalAverages, key)
-    return [{ subject: metric(key), player: normalizeRadarMetric(key, value),
+    return [{ subject: metric(key), player: normalizeRadarMetric(key, value), matches: playerStats?.metricMatches?.[key],
       average: peer === null ? null : normalizeRadarMetric(key, peer),
       originalPlayer: Number(value.toFixed(2)), originalAvg: peer }]
   }).slice(0, 8)
@@ -82,6 +84,10 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
         {t('radarTitle')}
         <DataSourceLabel kind={dataSourceFor([playerStats?.dataSource])} detail={provider} />
       </h3>
+      {data.length > 0 && <p className="text-xs text-muted-foreground">
+        {season ? `${season}/${String(season + 1).slice(-2)} · ` : ''}
+        {typeof playerStats?.matchesPlayed === 'number' && t('mapCoverage', { count: playerStats.matchesPlayed })}
+      </p>}
       {data.length >= 3 ? <div className="h-[340px] w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <RadarChart cx="50%" cy="50%" outerRadius="70%" data={data}>
@@ -119,9 +125,11 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
         </ResponsiveContainer>
       </div> : <p className="text-sm text-muted-foreground">{t('radarUnavailable')}</p>}
       {data.length > 0 && <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2 text-sm sm:grid-cols-3">
-        {data.map(({ subject, originalPlayer }) => <div key={subject} className="flex justify-between gap-2 border-t pt-2">
+        {data.map(({ subject, originalPlayer, matches }) => <div key={subject} className="flex justify-between gap-2 border-t pt-2">
           <dt className="text-muted-foreground">{subject}</dt>
-          <dd className="font-semibold tabular-nums">{originalPlayer}</dd>
+          <dd className="text-right font-semibold tabular-nums">{originalPlayer}
+            {matches !== undefined && <small className="block font-normal text-muted-foreground">{t('mapCoverage', { count: matches })}</small>}
+          </dd>
         </div>)}
       </dl>}
     </div>

@@ -7,7 +7,11 @@ jest.mock('@/lib/env', () => ({ env: {
 jest.mock('@/lib/provider-timing', () => ({ fetchProvider: jest.fn(), timePredictionFit: (run) => run() }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
-  default: { match: { findUnique: jest.fn(), findMany: jest.fn() }, playerTeam: { findMany: jest.fn() } },
+  default: {
+    match: { findUnique: jest.fn(), findMany: jest.fn() },
+    matchEvent: { findMany: jest.fn().mockResolvedValue([]) },
+    playerTeam: { findMany: jest.fn() },
+  },
 }))
 
 const prisma = require('@app/database/src/client').default
@@ -20,6 +24,7 @@ const { applyLiveSubstitutions, matchEvents } = require('@/lib/match-detail')
 const providerEvents = require('@/app/api/matches/[id]/provider-events/route')
 const { getLineupPlayerProfile } = require('@/lib/lineup-profiles')
 const statsRoute = require('@/app/api/matches/[id]/stats/route')
+const shotsRoute = require('@/app/api/matches/[id]/shots/route')
 const { MATCH_COVERAGE_KEY, fixtureFingerprint, matchCoverageCounts, matchFixture } = require('@app/database/src/match-coverage')
 const { statsBombCoverage } = require('@/lib/statsbomb-match-coverage')
 const { highlightlyCoverage } = require('@app/database/src/highlightly-match-details')
@@ -33,6 +38,25 @@ const match = {
   homeTeam, awayTeam, score: null, league: { id: 2021, name: 'Premier League' },
   winProbHome: null, events: [], lineups: [],
 }
+
+test('verified shot coordinates keep provider xG separate and are skipped after a score correction', async () => {
+  const fixture = { ...match, status: 'FINISHED', score: { homeTeamGoals: 2, awayTeamGoals: 1 } }
+  const shot = { id: '18', teamId: homeTeam.id, player: 'Attacker', playerId: 4, minute: 18,
+    x: 92, y: 36, outcome: 'SavedShot', xG: 0 }
+  const rawData = { id: match.id, [MATCH_COVERAGE_KEY]: {
+    shots: { source: 'understat-shots', fingerprint: fixtureFingerprint(fixture), values: [shot] },
+  } }
+  prisma.match.findUnique.mockResolvedValueOnce({ ...fixture, rawData })
+    .mockResolvedValueOnce({ ...fixture, rawData, score: { homeTeamGoals: 2, awayTeamGoals: 2 } })
+  const context = { params: Promise.resolve({ id: String(match.id) }) }
+  const stored = await shotsRoute.GET(new Request('http://localhost'), context)
+  expect(await stored.json()).toMatchObject({
+    available: true, source: 'understat-shots', xgModel: null,
+    shots: [{ x: 92, y: 36, xG: null, providerXg: 0, isGoal: false }],
+  })
+  const corrected = await shotsRoute.GET(new Request('http://localhost'), context)
+  expect(await corrected.json()).toMatchObject({ available: false, shots: [] })
+})
 
 test('Home review uses the latest match with a complete verified statistic and preserves real zeroes', async () => {
   const score = { homeTeamGoals: 0, awayTeamGoals: 2 }
