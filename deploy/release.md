@@ -20,10 +20,14 @@ Variables enabled so the build identifies `main` and readiness reports the
 deployed commit in the `X-Release-Sha` header. Set `NEXTAUTH_URL` to the exact
 public web origin so sign-in, registration, and recovery accept requests from it.
 
-For a web rollback, promote the previous known-good Vercel deployment and leave
-the additive migrations in place. Check `/api/health/ready`, Credentials sign-in,
-and Dashboard. Once any Argon2id hashes are written, select a rollback deployment
-with bcrypt and Argon2id support.
+For a web rollback, record the current deployment ID and use Instant Rollback to
+select an eligible known-good deployment. Keep the additive migrations in place.
+Check that the target deployment has the required environment configuration.
+Once any Argon2id hashes are written, select a deployment with bcrypt and Argon2id
+support. Verify `X-Release-Sha` and database readiness at `/api/health/ready`,
+then test Credentials sign-in, Dashboard, and Live. Promote the intended
+deployment after recovery to resume automatic production domain assignment.
+[Vercel Instant Rollback](https://vercel.com/docs/instant-rollback)
 
 Deploy the ordered `sync-live` Edge Function through Supabase after its database
 migration has applied. The Vercel Git deployment builds the web app.

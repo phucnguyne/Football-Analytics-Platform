@@ -3,7 +3,9 @@ import { unstable_cache } from "next/cache";
 import prisma from "@app/database/src/client";
 import { toMatchDetailResponse } from "@/lib/db-helpers";
 import { computeTeamStrengths, computeMatchProbabilities } from "@/lib/poisson";
-import { fitPremierLeaguePoisson, PREMIER_LEAGUE_ID } from "@/lib/epl-poisson";
+import { fitPremierLeagueParameters, premierLeagueExpectedGoals, PREMIER_LEAGUE_ID } from "@/lib/epl-poisson";
+import { shareInFlight } from "@/lib/in-flight";
+import { timePredictionFit } from "@/lib/provider-timing";
 import { getHistoricalPremierLeagueMatchById } from "@/lib/football-data-uk";
 import { MATCH_COVERAGE_KEY, matchFixture } from "@app/database/src/match-coverage";
 import type { MatchFormResult } from "@/types/football-data";
@@ -26,15 +28,23 @@ const getRecentFinishedMatches = unstable_cache(
   { revalidate: 300 },
 );
 
-const getPremierLeagueResults = unstable_cache(
-  () => prisma.match.findMany({
-    where: { leagueId: PREMIER_LEAGUE_ID, status: "FINISHED", score: { isNot: null } },
-    select: {
-      utcDate: true, homeTeam: { select: { name: true } }, awayTeam: { select: { name: true } },
-      score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
-    },
+const pendingPremierLeagueFits = new Map<string, Promise<ReturnType<typeof fitPremierLeagueParameters>>>();
+const getPremierLeagueModel = unstable_cache(
+  (day: string) => shareInFlight(pendingPremierLeagueFits, day, async () => {
+    const cutoff = new Date(day);
+    const results = await prisma.match.findMany({
+      where: { leagueId: PREMIER_LEAGUE_ID, status: "FINISHED", utcDate: { lt: cutoff }, score: { isNot: null } },
+      select: {
+        utcDate: true, homeTeam: { select: { name: true } }, awayTeam: { select: { name: true } },
+        score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
+      },
+    });
+    return timePredictionFit(() => fitPremierLeagueParameters(results.flatMap(({ utcDate, homeTeam, awayTeam, score }) => score ? [{
+      date: utcDate, home: homeTeam.name, away: awayTeam.name,
+      homeGoals: score.homeTeamGoals, awayGoals: score.awayTeamGoals,
+    }] : []), cutoff));
   }),
-  ["premier-league-results-for-regularized-poisson"],
+  ["premier-league-prediction-model-v1"],
   { revalidate: 300 },
 );
 
@@ -257,13 +267,14 @@ async function getStoredMatchDetail(matchId: number) {
   const usePremierLeagueModel = match.league.id === PREMIER_LEAGUE_ID && upcoming;
   let premierLeaguePrediction = null;
   if (usePremierLeagueModel) {
-    const results = await getPremierLeagueResults().catch(() => []);
-    const model = fitPremierLeaguePoisson(results.flatMap(({ utcDate, homeTeam, awayTeam, score }) => score ? [{
-      date: utcDate, home: homeTeam.name, away: awayTeam.name,
-      homeGoals: score.homeTeamGoals, awayGoals: score.awayTeamGoals,
-    }] : []), new Date());
-    const goals = model?.expectedGoals(match.homeTeam.name, match.awayTeam.name);
-    premierLeaguePrediction = goals ? computeMatchProbabilities(goals.home, goals.away, 15) : null;
+    // The UTC day controls both the cache key and the fit's historical cutoff.
+    const day = new Date(now).toISOString().slice(0, 10);
+    const model = await getPremierLeagueModel(day).catch(() =>
+      timePredictionFit(() => fitPremierLeagueParameters([], new Date(day))));
+    if (model) {
+      const goals = premierLeagueExpectedGoals(model, match.homeTeam.name, match.awayTeam.name);
+      premierLeaguePrediction = computeMatchProbabilities(goals.home, goals.away, 15);
+    }
   }
 
   const prediction = !upcoming ? null : usePremierLeagueModel ? premierLeaguePrediction : result.prediction ??

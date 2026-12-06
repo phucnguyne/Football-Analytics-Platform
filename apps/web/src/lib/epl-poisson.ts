@@ -28,7 +28,9 @@ export interface ScoredLeagueFixture {
 
 const historicalTeams = archive.teams.map(teamKey)
 
-export function fitPremierLeaguePoisson(currentResults: ScoredLeagueFixture[], asOf: Date) {
+type TeamTotals = { weight: number; scored: number; conceded: number }
+
+export function fitPremierLeagueParameters(currentResults: ScoredLeagueFixture[], asOf: Date) {
   const cutoff = Math.floor(asOf.getTime() / millisecondPerDay)
   const results = new Map<string, [number, string, string, number, number]>()
   function add(day: number, home: string, away: string, homeGoals: number, awayGoals: number) {
@@ -43,8 +45,8 @@ export function fitPremierLeaguePoisson(currentResults: ScoredLeagueFixture[], a
     add(Math.floor(new Date(match.date).getTime() / millisecondPerDay), teamKey(match.home), teamKey(match.away),
       match.homeGoals, match.awayGoals)
   }
-  const homeStats = new Map<string, { weight: number; scored: number; conceded: number }>()
-  const awayStats = new Map<string, { weight: number; scored: number; conceded: number }>()
+  const homeStats = new Map<string, TeamTotals>()
+  const awayStats = new Map<string, TeamTotals>()
   function record(stats: typeof homeStats, team: string, weight: number, scored: number, conceded: number) {
     const total = stats.get(team) ?? { weight: 0, scored: 0, conceded: 0 }
     total.weight += weight
@@ -64,23 +66,43 @@ export function fitPremierLeaguePoisson(currentResults: ScoredLeagueFixture[], a
     record(awayStats, away, weight, awayGoals, homeGoals)
   }
   if (!weightTotal) return null
-  const leagueAvgHome = homeWeightedGoals / weightTotal
-  const leagueAvgAway = awayWeightedGoals / weightTotal
-  function strength(stats: typeof homeStats, key: string, metric: 'scored' | 'conceded', leagueAverage: number) {
-    const total = stats.get(key)
+  return {
+    leagueAvgHome: homeWeightedGoals / weightTotal,
+    leagueAvgAway: awayWeightedGoals / weightTotal,
+    historyMatches: results.size,
+    homeStats: Object.fromEntries(homeStats),
+    awayStats: Object.fromEntries(awayStats),
+  }
+}
+
+export function premierLeagueExpectedGoals(
+  model: NonNullable<ReturnType<typeof fitPremierLeagueParameters>>,
+  home: string,
+  away: string,
+) {
+  const { homeStats, awayStats, leagueAvgHome, leagueAvgAway } = model
+  function strength(stats: Record<string, TeamTotals>, key: string, metric: 'scored' | 'conceded', leagueAverage: number) {
+    const total = Object.hasOwn(stats, key) ? stats[key] : undefined
     return leagueAverage > 0
       ? ((total?.[metric] ?? 0) + leagueAverage * PRIOR_MATCHES) / ((total?.weight ?? 0) + PRIOR_MATCHES) / leagueAverage
       : 1
   }
-  function expectedGoals(home: string, away: string) {
-    const homeKey = teamKey(home)
-    const awayKey = teamKey(away)
-    return {
-      home: leagueAvgHome * strength(homeStats, homeKey, 'scored', leagueAvgHome) *
-        strength(awayStats, awayKey, 'conceded', leagueAvgHome),
-      away: leagueAvgAway * strength(awayStats, awayKey, 'scored', leagueAvgAway) *
-        strength(homeStats, homeKey, 'conceded', leagueAvgAway),
-    }
+  const homeKey = teamKey(home)
+  const awayKey = teamKey(away)
+  return {
+    home: leagueAvgHome * strength(homeStats, homeKey, 'scored', leagueAvgHome) *
+      strength(awayStats, awayKey, 'conceded', leagueAvgHome),
+    away: leagueAvgAway * strength(awayStats, awayKey, 'scored', leagueAvgAway) *
+      strength(homeStats, homeKey, 'conceded', leagueAvgAway),
   }
-  return { expectedGoals, leagueAvgHome, leagueAvgAway, historyMatches: results.size }
+}
+
+export function fitPremierLeaguePoisson(currentResults: ScoredLeagueFixture[], asOf: Date) {
+  const model = fitPremierLeagueParameters(currentResults, asOf)
+  if (!model) return null
+  const { leagueAvgHome, leagueAvgAway, historyMatches } = model
+  return {
+    leagueAvgHome, leagueAvgAway, historyMatches,
+    expectedGoals: (home: string, away: string) => premierLeagueExpectedGoals(model, home, away),
+  }
 }

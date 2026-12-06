@@ -4,7 +4,7 @@ jest.mock('@/lib/env', () => ({ env: {
   FOOTBALL_DATA_API_URL: 'https://football.example/v4', FOOTBALL_DATA_API_KEY: 'token',
   API_FOOTBALL_API_URL: 'https://fixtures.example', API_FOOTBALL_API_KEY: 'token',
 } }))
-jest.mock('@/lib/provider-timing', () => ({ fetchProvider: jest.fn() }))
+jest.mock('@/lib/provider-timing', () => ({ fetchProvider: jest.fn(), timePredictionFit: (run) => run() }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
   default: { match: { findUnique: jest.fn(), findMany: jest.fn() }, playerTeam: { findMany: jest.fn() } },
@@ -14,6 +14,7 @@ const prisma = require('@app/database/src/client').default
 const { fetchProvider } = require('@/lib/provider-timing')
 const { getMatchDetail } = require('@/services/match.service')
 const { loadHomeReview } = require('@/services/home-review.service')
+const { getPlayerSeasonMetricsForTeam } = require('@/lib/api-football')
 const { getHistoricalPremierLeagueMatches } = require('@/lib/football-data-uk')
 const { applyLiveSubstitutions, matchEvents } = require('@/lib/match-detail')
 const providerEvents = require('@/app/api/matches/[id]/provider-events/route')
@@ -95,6 +96,38 @@ test('opening a past scheduled match with no synced result makes no provider req
     status: 'TIMED', score: { fullTime: { home: null, away: null } }, prediction: null,
   })
   expect(fetchProvider).not.toHaveBeenCalled()
+})
+
+test('concurrent Premier League match pages share one history load and fit', async () => {
+  prisma.match.findUnique.mockResolvedValueOnce({ ...match, utcDate: new Date(Date.now() + 86_400_000) })
+    .mockResolvedValueOnce({
+      ...match, id: 43, utcDate: new Date(Date.now() + 86_400_000), homeTeam: awayTeam, awayTeam: homeTeam,
+    })
+  prisma.match.findMany.mockClear()
+  prisma.match.findMany.mockResolvedValue([])
+  const matches = await Promise.all([getMatchDetail(42), getMatchDetail(43)])
+  const historyLoads = prisma.match.findMany.mock.calls.filter(([query]) => query.where.leagueId === 2021)
+  expect(historyLoads).toHaveLength(1)
+  expect(historyLoads[0][0].where.utcDate.lt.toISOString()).toMatch(/T00:00:00\.000Z$/)
+  expect(matches.every(({ data }) => data.prediction?.homeWin > 0)).toBe(true)
+})
+
+test('identical provider lookups share in-flight requests and retry after failure', async () => {
+  fetchProvider.mockClear()
+  fetchProvider.mockRejectedValueOnce(new Error('provider timed out'))
+  const lookup = () => getPlayerSeasonMetricsForTeam('Alex Example', 'Arsenal FC', 2026, 39)
+  const failed = await Promise.allSettled([lookup(), lookup()])
+  expect(failed.map(({ status }) => status)).toEqual(['rejected', 'rejected'])
+  expect(fetchProvider).toHaveBeenCalledTimes(1)
+
+  fetchProvider.mockResolvedValueOnce(Response.json({ response: [{ team: { id: 42, name: 'Arsenal' } }] }))
+  fetchProvider.mockResolvedValueOnce(Response.json({ response: [{ team: { id: 42 }, players: [{ id: 1, name: 'Alex Example' }] }] }))
+  fetchProvider.mockResolvedValueOnce(Response.json({ response: [{ player: { id: 1 }, statistics: [
+    { team: { id: 42 }, league: { id: 39 }, games: { appearences: 6, minutes: 500 }, goals: { total: 2 } },
+  ] }] }))
+  const successful = await Promise.all([lookup(), lookup()])
+  expect(successful).toEqual([expect.objectContaining({ matchesPlayed: 6 }), expect.objectContaining({ matchesPlayed: 6 })])
+  expect(fetchProvider).toHaveBeenCalledTimes(4)
 })
 
 test('historical match stats keep reported zero values and leave missing columns empty', async () => {

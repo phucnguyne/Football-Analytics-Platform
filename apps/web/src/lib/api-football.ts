@@ -2,11 +2,13 @@ import 'server-only'
 import { unstable_cache } from 'next/cache'
 import { env } from '@/lib/env'
 import { fetchProvider } from '@/lib/provider-timing'
+import { shareInFlight } from '@/lib/in-flight'
 import { teamKey } from '@app/database/src/match-coverage'
 import { normalizePlayerSearchName } from '@/lib/search'
 import { apiFootballStadium } from '@/lib/stadium-image'
 
 type ApiFootballResponse<T> = { response?: T[] }
+const pendingProviderRequests = new Map<string, Promise<unknown[]>>()
 
 const apiFootballLeagues = new Map([
   ['PL', 39], ['BL1', 78], ['SA', 135], ['PD', 140], ['FL1', 61],
@@ -60,15 +62,20 @@ async function request<T>(
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined) url.searchParams.set(key, String(value))
   })
-  const response = await fetchProvider(url, {
-    redirect: "error",
-    headers: { 'x-apisports-key': env.API_FOOTBALL_API_KEY as string },
-    next: { revalidate },
-    signal: signal ?? AbortSignal.timeout(5000),
-  })
-  if (!response.ok) return []
-  const body = await response.json() as ApiFootballResponse<T>
-  return body.response ?? []
+  const load = async () => {
+    const response = await fetchProvider(url, {
+      redirect: "error",
+      headers: { 'x-apisports-key': env.API_FOOTBALL_API_KEY as string },
+      next: { revalidate },
+      signal: signal ?? AbortSignal.timeout(5000),
+    })
+    if (!response.ok) return []
+    const body = await response.json() as ApiFootballResponse<unknown>
+    return body.response ?? []
+  }
+  // Callers with their own abort signal retain independent cancellation.
+  const rows = signal ? await load() : await shareInFlight(pendingProviderRequests, `${revalidate}:${url.href}`, load)
+  return rows as T[]
 }
 
 interface ApiFootballFixture {
