@@ -1,12 +1,15 @@
 import { PrismaClient } from '@prisma/client'
 import { env } from '@app/config'
+import { queryTimingEnabled, timeQuery } from './query-timing'
 
 const prismaClientSingleton = () => {
-  return new PrismaClient({
+  const client = new PrismaClient({
     datasources: {
       db: { url: env.DATABASE_URL },
     },
   })
+  if (queryTimingEnabled) client.$use((params, next) => timeQuery(() => next(params)))
+  return client
 }
 
 declare global {
