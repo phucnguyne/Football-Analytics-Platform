@@ -1,0 +1,50 @@
+name: Import Premier League analytics
+
+on:
+  schedule:
+    - cron: '27,57 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fixtures-production
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production-sync
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install and generate the database client
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm db:generate
+      - name: Import verified match details and log coverage by round
+        id: details
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
+        run: |
+          set -o pipefail
+          pnpm --filter @app/database exec tsx scripts/sync-match-details.ts --source=highlightly --current-season --latest-first "--league=Premier League" --recent-hours=72 --requests=36 --write | tee "$RUNNER_TEMP/match-analytics.log"
+          if grep -qF 'Match detail sync paused: provider-quota' "$RUNNER_TEMP/match-analytics.log"; then
+            echo 'quota_exhausted=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Import verified player box scores and retry incomplete matches
+        if: ${{ !cancelled() && (steps.details.outcome == 'success' || steps.details.outcome == 'failure') && steps.details.outputs.quota_exhausted != 'true' }}
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
+        run: pnpm --filter @app/database exec tsx scripts/import-player-matches.ts --source=highlightly --current-season --fill-gaps "--league=Premier League" --recent-hours=72 --limit=20 --requests=25 --write

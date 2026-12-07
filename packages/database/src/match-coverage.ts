@@ -37,6 +37,7 @@ export type MatchCoverage = {
   apiFootballFixture?: { id: number; fingerprint: string }
   highlightlyCheckedAt?: string
   apiFootballCheckedAt?: string
+  highlightlyBoxScore?: { fingerprint: string; checkedAt: string; expected: number; matched: number; complete: boolean }
 }
 
 const clubAliases: Record<string, string> = {

@@ -661,6 +661,14 @@ unless `--season` is supplied. It resumes on a timer and honors the provider's
 quota pause. API-Football supports groups of up to 20
 fixtures on plans that include multi-fixture requests.
 
+The [Premier League analytics workflow](.github/workflows/sync-analytics.yml)
+uses `FIXTURE_SYNC_DATABASE_URL` and `HIGHLIGHTLY_API_KEY` from the
+`production-sync` GitHub environment. It imports newly finished matches and
+retries gaps for fixtures kicked off in the last 72 hours, preserving the
+provider quota for recent results. The match details step logs coverage for
+each round of the current season and the IDs of fixtures it updated. Run the
+importers without `--recent-hours` to backfill older rounds.
+
 The web match detail, statistics and events for current fixtures read from the
 database. Historical matches can also use verified StatsBomb event data when
 their starting teams match the local fixture.
@@ -682,6 +690,10 @@ provider quota pause, `--missing-only` skips fixtures with appearances already
 stored from that source. To revisit a partial fixture import after fixing player
 mappings or to refresh saves and goals conceded on existing goalkeeper rows,
 omit `--missing-only` and use `--offset=N` to target the batch.
+
+`--current-season --fill-gaps` is the Highlightly batch mode for scheduled runs.
+It records how many played appearances matched for both clubs and revisits
+incomplete box scores.
 
 ```bash
 pnpm db:import-player-matches development --source=highlightly --season=2026 --limit=10

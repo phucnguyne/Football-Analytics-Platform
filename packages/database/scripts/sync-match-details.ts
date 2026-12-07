@@ -7,6 +7,7 @@ import { ApiFootballPlanError, apiFootballCoverage, apiFootballMatchClient, matc
 import { highlightlyClient, highlightlyCoverage, highlightlyLeagueName, matchesHighlightlyFixture, type HighlightlyMatch } from '../src/highlightly-match-details'
 import { fixtureFingerprint, matchCoverageCounts, readMatchCoverage, type MatchCoverage, type HighlightlyFixtureLink } from '../src/match-coverage'
 import { saveMatchCoverage } from '../src/save-match-coverage'
+import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
 
 const argument = (name: string) => process.argv.find((value) => value.startsWith(`--${name}=`))?.slice(name.length + 3)
 const source = argument('source') ?? 'archive'
@@ -14,25 +15,15 @@ const year = argument('season') ? Number(argument('season')) : undefined
 const league = argument('league')
 const matchId = argument('match') ? Number(argument('match')) : undefined
 const matchday = argument('matchday') ? Number(argument('matchday')) : undefined
+const recentHours = argument('recent-hours') ? Number(argument('recent-hours')) : undefined
 const write = process.argv.includes('--write')
 const watch = process.argv.includes('--watch')
+const currentSeason = process.argv.includes('--current-season')
+const latestFirst = process.argv.includes('--latest-first')
 const budget = Number(argument('requests') ?? 80)
 const db = new PrismaClient()
 const team = { select: { id: true, name: true, shortName: true } } as const
 const HOUR = 60 * 60_000
-
-class RequestBudgetReached extends Error {
-  constructor(readonly reason: 'run-budget' | 'provider-quota', readonly retryMs = 0) {
-    super(reason)
-  }
-}
-
-function retryAfter(headers: Headers) {
-  const value = headers.get('retry-after')
-  if (!value) return HOUR
-  const seconds = Number(value)
-  return Math.max(60_000, Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now()) || HOUR
-}
 
 function mergeCoverage(previous: MatchCoverage, incoming: MatchCoverage) {
   const result = { ...incoming }
@@ -55,22 +46,26 @@ async function runCycle() {
 
   const fixtures = await db.match.findMany({
     where: { status: 'FINISHED', score: { isNot: null }, ...(league && { league: { name: { equals: league, mode: 'insensitive' } } }),
-      ...(year ? { season: { year } } : watch && !matchId ? { season: { isCurrent: true } } : {}),
+      ...(year ? { season: { year } } : (currentSeason || watch) && !matchId ? { season: { isCurrent: true } } : {}),
       ...(matchId && { id: matchId }), ...(matchday && { matchday }) },
     select: {
-      id: true, utcDate: true, rawData: true, apiFootballId: true,
+      id: true, utcDate: true, rawData: true, apiFootballId: true, matchday: true,
       league: { select: { name: true } }, season: { select: { year: true } },
       homeTeam: team, awayTeam: team, score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
     },
-    orderBy: [{ utcDate: 'asc' }, { id: 'asc' }],
+    orderBy: [{ utcDate: latestFirst ? 'desc' : 'asc' }, { id: 'asc' }],
   })
   const groups = new Map<string, typeof fixtures>()
   const checkedKey = source === 'highlightly' ? 'highlightlyCheckedAt' : 'apiFootballCheckedAt'
+  const now = Date.now()
   for (const fixture of fixtures) {
+    const age = now - +fixture.utcDate
+    if (recentHours !== undefined && age > recentHours * HOUR) continue
     const saved = readMatchCoverage(fixture.rawData)
     const fields = matchCoverageCounts(saved)
     const covered = source === 'archive' ? fields.statistics : fields.statistics && fields.events && fields.lineups
-    const checkedRecently = source !== 'archive' && Date.now() - Date.parse(saved[checkedKey] ?? '') < 12 * HOUR
+    const retryInterval = age < 24 * HOUR ? 30 * 60_000 : 12 * HOUR
+    const checkedRecently = source !== 'archive' && now - Date.parse(saved[checkedKey] ?? '') < retryInterval
     if (!fixture.season || (!matchId && (covered || checkedRecently))) continue
     const group = `${fixture.league.name}:${fixture.season.year}`
     const rows = groups.get(group) ?? []
@@ -78,34 +73,17 @@ async function runCycle() {
     groups.set(group, rows)
   }
 
-  let requests = 0
-  let quota = Infinity
-  let quotaRetry = HOUR
-  let nextRequest = 0
-  const request = async (url: URL, init: RequestInit) => {
-    if (quota <= 0) throw new RequestBudgetReached('provider-quota', quotaRetry)
-    if (requests >= budget) throw new RequestBudgetReached('run-budget')
-    if (source === 'api-football' && nextRequest > Date.now()) await setTimeout(nextRequest - Date.now())
-    nextRequest = Date.now() + 6500
-    requests++
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(10000) })
-    const remaining = response.headers.get('x-ratelimit-requests-remaining')
-    if (remaining !== null && Number.isFinite(Number(remaining))) quota = Number(remaining)
-    quotaRetry = retryAfter(response.headers)
-    if (response.status === 429) throw new RequestBudgetReached('provider-quota', quotaRetry)
-    return response
-  }
-  const highlightly = source === 'highlightly' && key ? highlightlyClient(key, request) : null
+  const requests = analyticsRequests(budget, source === 'api-football' ? 6500 : 0)
+  const highlightly = source === 'highlightly' && key ? highlightlyClient(key, requests.request) : null
   const webEnvPath = new URL('../../../apps/web/.env', import.meta.url)
   const webEnv = source === 'api-football' && existsSync(webEnvPath) ? parse(readFileSync(webEnvPath)) : {}
   const apiKey = process.env.API_FOOTBALL_API_KEY || webEnv.API_FOOTBALL_API_KEY
   if (source === 'api-football' && !apiKey) throw new Error('API_FOOTBALL_API_KEY is required for API-Football')
-  const apiFootball = source === 'api-football' && apiKey ? apiFootballMatchClient(apiKey, request) : null
+  const apiFootball = source === 'api-football' && apiKey ? apiFootballMatchClient(apiKey, requests.request) : null
 
-  let enriched = 0
+  const enriched = new Set<number>()
   let batchEnabled = true
   let nextRun = 15 * 60_000
-  const counts = { statistics: 0, events: 0, lineups: 0 }
   const savedById = new Map(fixtures.map((match) => [match.id, readMatchCoverage(match.rawData)]))
   type Fixture = (typeof fixtures)[number]
 
@@ -116,8 +94,7 @@ async function runCycle() {
     if (!Object.keys(patch).length || (write && !(await saveMatchCoverage(db, fixture, patch)))) return
     savedById.set(fixture.id, { ...previous, ...patch })
     const fields = matchCoverageCounts(patch)
-    if (fields.statistics || fields.events || fields.lineups) enriched++
-    for (const field of Object.keys(counts) as (keyof typeof counts)[]) counts[field] += Number(fields[field])
+    if (fields.statistics || fields.events || fields.lineups) enriched.add(fixture.id)
   }
 
   try {
@@ -125,7 +102,7 @@ async function runCycle() {
       const group = rows[0]
       const season = group.season!.year
       const division = archiveDivision(group.league.name)
-      const before = enriched
+      const before = enriched.size
       if (source === 'archive') {
         if (!division) continue
         const response = await fetch(archiveUrl(season, division), { signal: AbortSignal.timeout(12_000), redirect: 'error' }).catch(() => null)
@@ -157,7 +134,7 @@ async function runCycle() {
           : { leagueName: highlightlyLeagueName(group.league.name) }
         const listParams = { ...leagueFilter, season: String(season), limit: '100' }
         const dates = new Set<string>()
-        if (unresolved.length && !matchId && !matchday) {
+        if (unresolved.length && !matchId && !matchday && recentHours === undefined) {
           for (let offset = 0; ; offset += 100) {
             const result = await highlightly.list({ ...listParams, offset: String(offset) })
             await storeLinks(result.matches, unresolved)
@@ -249,23 +226,29 @@ async function runCycle() {
           }
         }
       }
-      console.log(`${group.league.name} ${season}: ${enriched - before} fixtures enriched`)
+      console.log(`${group.league.name} ${season}: ${enriched.size - before} fixtures enriched`)
     }
   } catch (error) {
-    if (!(error instanceof RequestBudgetReached)) throw error
+    if (!(error instanceof AnalyticsBudgetReached)) throw error
     console.log(`Match detail sync paused: ${error.reason}`)
     nextRun = error.retryMs || nextRun
   }
 
-  const complete = [...savedById.values()].map(matchCoverageCounts)
-  console.log({
-    write, source, finished: fixtures.length, enriched, requests,
-    coverage: {
-      statistics: complete.filter((match) => match.statistics).length,
-      events: complete.filter((match) => match.events).length,
-      twoStartingXIs: complete.filter((match) => match.lineups).length,
-    },
-  })
+  const rounds = new Map<string, { finished: number; statistics: number; events: number; twoStartingXIs: number }>()
+  for (const fixture of fixtures) {
+    const name = `${fixture.league.name} ${fixture.season?.year ?? '?'}, round ${fixture.matchday ?? '?'}`
+    const counts = rounds.get(name) ?? { finished: 0, statistics: 0, events: 0, twoStartingXIs: 0 }
+    const coverage = matchCoverageCounts(savedById.get(fixture.id) ?? {})
+    counts.finished++
+    counts.statistics += Number(coverage.statistics)
+    counts.events += Number(coverage.events)
+    counts.twoStartingXIs += Number(coverage.lineups)
+    rounds.set(name, counts)
+  }
+  console.log(JSON.stringify({
+    write, source, finished: fixtures.length, enriched: enriched.size, enrichedMatches: [...enriched], requests: requests.count,
+    rounds: Object.fromEntries(rounds),
+  }))
   return nextRun
 }
 
@@ -274,8 +257,9 @@ async function run() {
     (year !== undefined && (!Number.isInteger(year) || year < 1992)) ||
     (matchId !== undefined && (!Number.isSafeInteger(matchId) || matchId < 1)) ||
     (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1)) ||
+    (recentHours !== undefined && (!Number.isSafeInteger(recentHours) || recentHours < 1)) ||
     !Number.isInteger(budget) || budget < 1 || (watch && !write)) {
-    throw new Error('Use --source=archive|highlightly|api-football, optional --match, --matchday, --league, --season, --requests, --write, --watch (with --write)')
+    throw new Error('Use --source=archive|highlightly|api-football, optional --match, --matchday, --league, --season, --current-season, --latest-first, --recent-hours, --requests, --write, --watch (with --write)')
   }
   do {
     let delay = HOUR
