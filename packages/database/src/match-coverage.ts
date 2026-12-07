@@ -30,6 +30,7 @@ export type HighlightlyFixtureLink = {
 }
 type Recorded<T> = { source: MatchDetailSource; values: T }
 export type MatchCoverage = {
+  scheduledHighlightlyImport?: { fingerprint: string; runId: string }
   statistics?: Recorded<MatchStatValues>
   events?: Recorded<CoverageEvent[]>
   lineups?: Recorded<CoverageLineup[]>
