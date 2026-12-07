@@ -87,6 +87,7 @@ packages/database/scripts/*
 !packages/database/scripts/import-api-football.ts
 !packages/database/scripts/import-player-matches.ts
 !packages/database/scripts/import-player-pitch.ts
+!packages/database/scripts/import-soccer-data.ts
 !packages/database/scripts/player-import-identity.ts
 !packages/database/scripts/apply-env.mjs
 !packages/database/scripts/migrate-vercel.mjs

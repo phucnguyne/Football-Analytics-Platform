@@ -58,7 +58,7 @@ export function SimilarPlayersCard({
             <h3 className="text-lg font-bold">{t('similar')}{data.statsSeason
               ? ` · ${data.statsSeason}/${String(data.statsSeason + 1).slice(-2)}` : ''}</h3>
             <DataSourceLabel kind={data.statsProvenance ?? 'unavailable'}
-              detail={data.statsSource === 'highlightly' ? 'Highlightly' : data.statsSource === 'api-football' ? 'API-Football' : undefined} />
+              detail={data.statsSource === 'soccer-data' ? 'Soccer Data' : data.statsSource === 'highlightly' ? 'Highlightly' : data.statsSource === 'api-football' ? 'API-Football' : undefined} />
             <DataSourceLabel kind="model" />
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">

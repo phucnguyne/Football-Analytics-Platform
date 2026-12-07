@@ -2,7 +2,7 @@ import { matchFormHistory, xgModelInfo } from '@/lib/xg-model'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { buildStatsBombShotMap, readStatsBombEvents } from '@/lib/statsbomb'
-import { isHistoricalEventMatch } from '@app/database/src/match-coverage'
+import { fixtureFingerprint, isHistoricalEventMatch, readMatchCoverage } from '@app/database/src/match-coverage'
 
 export async function GET(
   _req: Request,
@@ -16,9 +16,23 @@ export async function GET(
   }
 
   const match = await prisma.match.findUnique({
-    where: { id: matchId }, select: { status: true, rawData: true },
+    where: { id: matchId }, select: {
+      id: true, status: true, rawData: true, utcDate: true, season: { select: { year: true } },
+      score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
+      homeTeam: { select: { id: true, name: true } }, awayTeam: { select: { id: true, name: true } },
+    },
   })
   if (!match) return NextResponse.json({ error: 'match not found' }, { status: 404 })
+  const season = match.season?.year ?? null
+  const saved = match.status === 'FINISHED' ? readMatchCoverage(match.rawData).shots : undefined
+  if (saved?.values.length && saved.fingerprint === fixtureFingerprint(match)) {
+    return NextResponse.json({
+      available: true, source: saved.source, matchId, season, form: null, xgModel: null,
+      shots: saved.values.map(({ xG, ...shot }) => ({
+        ...shot, xG: null, providerXg: xG, usesForm: false, isGoal: shot.outcome === 'Goal',
+      })),
+    }, { headers: { 'Cache-Control': 'public, s-maxage=300' } })
+  }
   const events = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
     ? await readStatsBombEvents(matchId, true) : []
   const shots = buildStatsBombShotMap(events, matchId)
@@ -45,7 +59,7 @@ export async function GET(
     )
     return NextResponse.json({
       available: stored.length > 0, source: stored.length ? 'database' : 'unavailable',
-      shots: stored, matchId, form: null, xgModel: null,
+      shots: stored, matchId, season, form: null, xgModel: null,
     }, {
       headers: { 'Cache-Control': stored.length ? 'public, s-maxage=300' : 'public, s-maxage=60' },
     })
@@ -57,6 +71,7 @@ export async function GET(
       shots,
       source: 'statsbomb-open-data',
       matchId,
+      season,
       form: shots.some((shot) => shot.usesForm) ? matchFormHistory(matchId) : null,
       xgModel: shots.some((shot) => shot.xG !== null) ? xgModelInfo : null,
     },

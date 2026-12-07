@@ -233,9 +233,19 @@ export interface PlayerSeasonMetrics {
   tacklesTotal?: number | null
   interceptionsTotal?: number | null
   shotsTotal?: number | null
+  shotsOnTarget?: number | null
+  blocks?: number | null
+  clearances?: number | null
+  recoveries?: number | null
+  touches?: number | null
+  aerialDuelsWon?: number | null
+  groundDuelsWon?: number | null
   passesTotal?: number | null
   passesCompleted?: number | null
   keyPassesPer90?: number | null
+  goalsPer90?: number | null
+  assistsPer90?: number | null
+  metricMatches?: Record<string, number>
   season?: number
   competition?: string
 }

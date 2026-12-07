@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { DataSourceLabel } from "@/components/ui/DataSourceLabel";
 import { dataSourceFor } from "@/lib/data-source";
-import { isGoalkeeper } from "@/lib/player-metrics";
+import { isGoalkeeper, playerMetricValue, playerRadarMetrics } from "@/lib/player-metrics";
 import { PlayerSeasonOverview, type OptaSeason } from "@/components/players/PlayerSeasonOverview";
 import { use } from "react";
 import dynamic from "next/dynamic";
@@ -76,11 +76,14 @@ export default function PlayerDetailsPage({
 
   const stats = player.stats;
   const goalkeeper = isGoalkeeper(player.position);
-  const opta: OptaSeason | undefined = player.optaSeason ?? undefined;
+  const savedOpta: OptaSeason | undefined = player.optaSeason ?? undefined;
+  const opta = savedOpta && savedOpta.season >= (player.statsSeason ?? 0) ? savedOpta : undefined;
+  const optaRadar = playerRadarMetrics(goalkeeper).filter(key => playerMetricValue(opta?.radar, key) !== null).length >= 3
+    ? opta?.radar : undefined;
   const summary = opta ? { ...opta.metrics, matchesPlayed: opta.matchesPlayed, minutesPlayed: opta.minutesPlayed } : stats;
   const summarySeason = opta?.season ?? player.statsSeason;
   const summaryTeam = opta?.team ?? player.statsTeam;
-  const statsProvider = player.statsSource === 'highlightly' ? 'Highlightly'
+  const statsProvider = player.statsSource === 'soccer-data' ? 'Soccer Data' : player.statsSource === 'highlightly' ? 'Highlightly'
     : player.statsSource === 'api-football' ? 'API-Football' : undefined;
   const currentTeam = player.teams?.[0] ?? player.currentTeam;
 
@@ -251,11 +254,12 @@ export default function PlayerDetailsPage({
           />
 
           <PlayerRadarChart
-            playerStats={stats}
-            positionalAverages={player.positionalAverages}
+            playerStats={optaRadar ?? stats}
+            positionalAverages={optaRadar ? null : player.positionalAverages}
             playerName={player.name}
             position={player.position?.replace("_", " ") || t('unknown')}
-            provider={statsProvider}
+            provider={optaRadar ? 'Opta' : statsProvider}
+            season={optaRadar ? opta?.season : player.statsSeason}
           />
 
           <PlayerFormTrend playerId={player.id} />

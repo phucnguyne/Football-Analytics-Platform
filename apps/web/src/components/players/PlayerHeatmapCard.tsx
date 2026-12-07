@@ -91,6 +91,7 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
   const season = data?.season ? `${data.season}/${String(data.season + 1).slice(-2)}` : null
   const providers: Record<string, string> = {
     'understat-shots': 'Understat via pl-catalogue', 'wyscout-open-data': 'Wyscout Open Data',
+    'soccer-data-shots': 'Soccer Data', 'soccer-data-touches': 'Soccer Data',
     'statsbomb-open-data': 'StatsBomb Open Data', 'recorded-events': t('recordedEvents'),
   }
   return (
@@ -103,7 +104,10 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
             {data?.available && <DataSourceLabel kind="real" detail={providers[data.source]} />}
           </div>
           {data?.available && (
-            <p className="text-xs text-muted-foreground mt-0.5">{t('mapCoverage', { count: data.matchCount })}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {t('mapCoverage', { count: data.matchCount })}
+              {data.source === 'soccer-data-touches' && ` · ${t('mapActions', { count: zones.totalTouches })}`}
+            </p>
           )}
         </div>
         <div className="flex gap-1 rounded-lg bg-muted p-1">
@@ -132,6 +136,7 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
         </PitchCanvas>
       ) : (
         <PlayerHeatmap teamPoints={points} playersData={playerData} singlePlayerMode selectedPlayerId={player.id}
+          showZoneBreakdown={data.source !== 'soccer-data-touches'}
           actionCounts={{ total: t('mapActions', { count: zones.totalTouches }), box: t('mapBoxActions', { count: zones.boxTouches }) }} />
       )}
       {data?.available && data.source === 'wyscout-open-data' && (

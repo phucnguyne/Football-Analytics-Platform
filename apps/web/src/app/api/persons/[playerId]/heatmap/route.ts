@@ -12,22 +12,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
     return NextResponse.json({ error: 'invalid id' }, { status: 400 })
   }
   const shots = new URL(request.url).searchParams.get('view') === 'shots'
-  const pitchSource = shots ? 'UNDERSTAT_SHOTS' : 'WYSCOUT_OPEN_DATA'
+  const sources = shots ? ['UNDERSTAT_SHOTS', 'SOCCER_DATA_SHOTS'] as const : ['WYSCOUT_OPEN_DATA', 'SOCCER_DATA_TOUCHES'] as const
   const latest = await prisma.playerPitchPoint.findFirst({
-    where: { playerId, source: pitchSource },
-    orderBy: [{ season: 'desc' }, { date: 'desc' }],
-    select: { season: true },
+    where: { playerId, source: { in: [...sources] } },
+    orderBy: [{ season: 'desc' }, { date: 'desc' }, { source: 'desc' }],
+    select: { season: true, source: true },
   })
   if (latest) {
     const entries = await prisma.playerPitchPoint.findMany({
-      where: { playerId, source: pitchSource, season: latest.season },
+      where: { playerId, source: latest.source, season: latest.season },
       orderBy: [{ date: 'desc' }, { externalId: 'asc' }],
       select: { x: true, y: true, xG: true, externalMatchId: true },
     })
     return NextResponse.json({
       available: entries.length > 0,
       points: entries.map(({ x, y, xG }) => ({ x, y, xG, intensity: 1 })),
-      source: shots ? 'understat-shots' : 'wyscout-open-data',
+      source: {
+        UNDERSTAT_SHOTS: 'understat-shots', WYSCOUT_OPEN_DATA: 'wyscout-open-data',
+        SOCCER_DATA_SHOTS: 'soccer-data-shots', SOCCER_DATA_TOUCHES: 'soccer-data-touches',
+      }[latest.source],
       season: latest.season, matchCount: new Set(entries.map((point) => point.externalMatchId)).size,
     }, { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } })
   }

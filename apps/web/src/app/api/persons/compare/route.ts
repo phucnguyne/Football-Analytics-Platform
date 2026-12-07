@@ -135,8 +135,9 @@ async function load(req: NextRequest) {
       stats: PlayerSeasonMetrics | DatabaseComparisonStats
       season: number
       competition: string
-      source: 'Highlightly' | 'API-Football' | 'database'
+      source: 'Highlightly' | 'API-Football' | 'Opta' | 'Soccer Data' | 'database'
       coverage: 'season' | 'matches'
+      exportedAt?: string
     }
 
     const [team1, team2] = await Promise.all([
@@ -166,7 +167,8 @@ async function load(req: NextRequest) {
     }
     const [first, second] = await Promise.all([candidates(p1, team1, competition1), candidates(p2, team2, competition2)])
     const compatible = (a: Candidate, b: Candidate) => a.season === b.season && a.source === b.source &&
-      a.coverage === b.coverage && (a.competition === b.competition || (!!competition1 && !!competition2))
+      a.coverage === b.coverage && a.exportedAt === b.exportedAt &&
+      (a.competition === b.competition || (!!competition1 && !!competition2))
     const rank = (a: Candidate, b: Candidate) => b.season - a.season ||
       Number(b.coverage === 'season') - Number(a.coverage === 'season') ||
       (b.stats.matchesPlayed ?? 0) - (a.stats.matchesPlayed ?? 0)
@@ -226,7 +228,8 @@ async function load(req: NextRequest) {
           : null,
         stats,
         statsContext: candidate ? {
-          source: candidate.source, season: candidate.season, competition: candidate.competition, coverage: candidate.coverage,
+          source: candidate.source, season: candidate.season, competition: candidate.competition,
+          coverage: candidate.coverage, exportedAt: candidate.exportedAt,
         } : null,
         styleTags: getPlayerStyleTags(stats),
       }
@@ -244,7 +247,9 @@ async function load(req: NextRequest) {
       ['xG', 'progressivePasses', 'tacklesPer90'] as const
     ).some((key) =>
       typeof player1?.stats?.[key] === 'number' &&
-      typeof player2?.stats?.[key] === 'number',
+      typeof player2?.stats?.[key] === 'number' &&
+      !('metricMatches' in player1.stats && player1.stats.metricMatches?.[key]) &&
+      !('metricMatches' in player2.stats && player2.stats.metricMatches?.[key]),
     )
     const verdict = verdictMetricsAvailable
       ? generateComparisonVerdict(player1, player2)
