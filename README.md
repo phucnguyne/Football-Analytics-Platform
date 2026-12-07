@@ -669,6 +669,10 @@ provider quota for recent results. The match details step logs coverage for
 each round of the current season and the IDs of fixtures it updated. Run the
 importers without `--recent-hours` to backfill older rounds.
 
+The Actions summary shows how many fixtures in each recent round have a final
+score, statistics, events and both starting XIs. It links each fixture completed
+by the schedule to the run that wrote it.
+
 The web match detail, statistics and events for current fixtures read from the
 database. Historical matches can also use verified StatsBomb event data when
 their starting teams match the local fixture.

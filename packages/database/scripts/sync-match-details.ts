@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client'
-import { existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { setTimeout } from 'node:timers/promises'
 import { parse } from 'dotenv'
 import { archiveDivision, archiveUrl, parseFootballResultsCsv, verifiedArchiveStatistics } from '../src/football-results-archive'
@@ -43,6 +43,8 @@ function mergeCoverage(previous: MatchCoverage, incoming: MatchCoverage) {
 async function runCycle() {
   const key = process.env.HIGHLIGHTLY_API_KEY
   if (source === 'highlightly' && !key) throw new Error('HIGHLIGHTLY_API_KEY is required for Highlightly')
+  const scheduledRunId = write && source === 'highlightly' && process.env.GITHUB_EVENT_NAME === 'schedule'
+    ? process.env.GITHUB_RUN_ID : undefined
 
   const fixtures = await db.match.findMany({
     where: { status: 'FINISHED', score: { isNot: null }, ...(league && { league: { name: { equals: league, mode: 'insensitive' } } }),
@@ -91,6 +93,13 @@ async function runCycle() {
     if (!Object.keys(coverage).length) return
     const previous = savedById.get(fixture.id) ?? {}
     const patch = mergeCoverage(previous, coverage)
+    if (scheduledRunId) {
+      const before = matchCoverageCounts(previous)
+      const after = matchCoverageCounts({ ...previous, ...patch })
+      if (!(before.statistics && before.events && before.lineups) && after.statistics && after.events && after.lineups) {
+        patch.scheduledHighlightlyImport = { fingerprint: fixtureFingerprint(fixture), runId: scheduledRunId }
+      }
+    }
     if (!Object.keys(patch).length || (write && !(await saveMatchCoverage(db, fixture, patch)))) return
     savedById.set(fixture.id, { ...previous, ...patch })
     const fields = matchCoverageCounts(patch)
@@ -234,21 +243,65 @@ async function runCycle() {
     nextRun = error.retryMs || nextRun
   }
 
-  const rounds = new Map<string, { finished: number; statistics: number; events: number; twoStartingXIs: number }>()
+  const rounds = new Map<string, {
+    finished: number
+    statistics: number
+    events: number
+    twoStartingXIs: number
+    completedBySchedule: { matchId: number; runId: string }[]
+  }>()
   for (const fixture of fixtures) {
     const name = `${fixture.league.name} ${fixture.season?.year ?? '?'}, round ${fixture.matchday ?? '?'}`
-    const counts = rounds.get(name) ?? { finished: 0, statistics: 0, events: 0, twoStartingXIs: 0 }
-    const coverage = matchCoverageCounts(savedById.get(fixture.id) ?? {})
+    const counts = rounds.get(name) ?? { finished: 0, statistics: 0, events: 0, twoStartingXIs: 0, completedBySchedule: [] }
+    const saved = savedById.get(fixture.id) ?? {}
+    const coverage = matchCoverageCounts(saved)
     counts.finished++
     counts.statistics += Number(coverage.statistics)
     counts.events += Number(coverage.events)
     counts.twoStartingXIs += Number(coverage.lineups)
+    const proof = saved.scheduledHighlightlyImport
+    if (coverage.statistics && coverage.events && coverage.lineups && proof?.fingerprint === fixtureFingerprint(fixture)) {
+      counts.completedBySchedule.push({ matchId: fixture.id, runId: proof.runId })
+    }
     rounds.set(name, counts)
   }
   console.log(JSON.stringify({
     write, source, finished: fixtures.length, enriched: enriched.size, enrichedMatches: [...enriched], requests: requests.count,
     rounds: Object.fromEntries(rounds),
   }))
+
+  const summary = process.env.GITHUB_STEP_SUMMARY
+  const repository = process.env.GITHUB_REPOSITORY
+  const latest = fixtures[0]
+  if (summary && repository && write && source === 'highlightly' && currentSeason && league && latest?.season) {
+    const { year } = latest.season
+    const scheduledRounds = await db.match.groupBy({
+      by: ['matchday'],
+      where: { league: { name: { equals: league, mode: 'insensitive' } }, season: { isCurrent: true, year } },
+      _count: true,
+      orderBy: { matchday: 'asc' },
+    })
+    const latestFinishedRound = Math.max(...fixtures.map((fixture) => fixture.matchday ?? 0))
+    const table = [
+      `## ${latest.league.name} post-match analytics`,
+      '',
+      '| Round | Final scores | Statistics | Events | Two starting XIs | Completed by schedule |',
+      '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    const evidence: string[] = []
+    for (const round of scheduledRounds) {
+      if (round.matchday === null || round.matchday < latestFinishedRound - 1 || round.matchday > latestFinishedRound + 1) continue
+      const counts = rounds.get(`${latest.league.name} ${year}, round ${round.matchday}`)
+      const total = round._count
+      const proofs = counts?.completedBySchedule ?? []
+      table.push(`| ${round.matchday} | ${counts?.finished ?? 0}/${total} | ${counts?.statistics ?? 0}/${total} | ${counts?.events ?? 0}/${total} | ${counts?.twoStartingXIs ?? 0}/${total} | ${proofs.length}/${total} |`)
+      if (proofs.length) {
+        const links = proofs.map(({ matchId, runId }) => `[${matchId}](https://github.com/${repository}/actions/runs/${runId})`)
+        evidence.push(`Round ${round.matchday} fixtures completed by scheduled runs ${links.join(', ')}.`)
+      }
+    }
+    appendFileSync(summary, [...table, '', ...evidence, ''].join('\n'))
+  }
   return nextRun
 }
 
