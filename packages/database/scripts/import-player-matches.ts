@@ -3,6 +3,8 @@ import { parse } from 'dotenv'
 import { PrismaClient, type Prisma, type PlayerMatchSource } from '@prisma/client'
 import { nameKey, providerNumber, rosterNameMatches, teamKey, uniqueMatch } from './player-import-identity'
 import { highlightlyLeagueName, matchesHighlightlyFixture, type HighlightlyMatch } from '../src/highlightly-match-details'
+import { saveMatchCoverage } from '../src/save-match-coverage'
+import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
 import { fixtureFingerprint, readMatchCoverage } from '../src/match-coverage'
 
 type Team = { id: number; name: string }
@@ -24,12 +26,16 @@ type ApiTeamStats = { team: Team; players: ApiPlayer[] }
 
 const argv = (key: string) => process.argv.find((value) => value.startsWith(`--${key}=`))?.slice(key.length + 3)
 const source = argv('source')
-const year = Number(argv('season'))
+const year = argv('season') ? Number(argv('season')) : undefined
+const currentSeason = process.argv.includes('--current-season')
+const recentHours = argv('recent-hours') ? Number(argv('recent-hours')) : undefined
 const limit = Number(argv('limit') ?? 10)
+const requestBudget = Number(argv('requests') ?? 80)
 const offset = Number(argv('offset') ?? 0)
 const league = argv('league')?.trim() || 'Premier League'
 const write = process.argv.includes('--write')
 const missingOnly = process.argv.includes('--missing-only')
+const fillGaps = process.argv.includes('--fill-gaps')
 const db = new PrismaClient()
 const webEnv = new URL('../../../apps/web/.env', import.meta.url)
 const web = existsSync(webEnv) ? parse(readFileSync(webEnv)) : {}
@@ -52,45 +58,58 @@ function formatMetrics(input: Record<string, unknown>, goalkeeper: boolean) {
 }
 
 async function run() {
-  if (!['highlightly', 'api-football'].includes(source ?? '') || !Number.isInteger(year) || year < 1992 ||
-      !Number.isInteger(limit) || limit < 1 || limit > 40 || !Number.isInteger(offset) || offset < 0) {
-    throw new Error('Use --source=highlightly|api-football --season=YYYY, optional --league, --limit, --offset, --missing-only and --write')
+  if (!['highlightly', 'api-football'].includes(source ?? '') ||
+      (year !== undefined ? !Number.isInteger(year) || year < 1992 : !currentSeason) ||
+      (recentHours !== undefined && (!Number.isSafeInteger(recentHours) || recentHours < 1)) ||
+      !Number.isInteger(limit) || limit < 1 || limit > 40 || !Number.isInteger(offset) || offset < 0 ||
+      !Number.isInteger(requestBudget) || requestBudget < 1 || (fillGaps && (missingOnly || source !== 'highlightly'))) {
+    throw new Error('Use --source=highlightly|api-football with --season=YYYY or --current-season, optional --league, --limit, --offset, --recent-hours, --requests, --missing-only or --fill-gaps, and --write')
   }
   const isHighlightly = source === 'highlightly'
   const key = isHighlightly ? process.env.HIGHLIGHTLY_API_KEY : process.env.API_FOOTBALL_API_KEY || web.API_FOOTBALL_API_KEY
   if (!key) throw new Error(`${isHighlightly ? 'HIGHLIGHTLY_API_KEY' : 'API_FOOTBALL_API_KEY'} is required`)
   const matchSource: PlayerMatchSource = isHighlightly ? 'HIGHLIGHTLY' : 'API_FOOTBALL'
-  let calls = 0
-  async function request<T>(path: string, query: Record<string, string> = {}): Promise<T> {
+  const requests = analyticsRequests(requestBudget)
+  async function request<T>(path: string, query: Record<string, string> = {}, missing?: T): Promise<T> {
     const url = new URL(path, isHighlightly ? 'https://soccer.highlightly.net' : 'https://v3.football.api-sports.io')
     url.search = new URLSearchParams(query).toString()
     const headers = { [isHighlightly ? 'x-rapidapi-key' : 'x-apisports-key']: key! }
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000), redirect: 'error' })
-    calls++
-    if (!response.ok) {
-      const retry = response.status === 429 ? response.headers.get('retry-after') : null
-      throw new Error(`${source} ${path} HTTP ${response.status}${retry ? ` (Retry-After: ${retry})` : ''}`)
-    }
+    const response = await requests.request(url, { headers, signal: AbortSignal.timeout(12000), redirect: 'error' })
+    if (response.status === 404 && missing !== undefined) return missing
+    if (!response.ok) throw new Error(`${source} ${path} HTTP ${response.status}`)
     return response.json() as Promise<T>
   }
 
-  const fixtures = await db.match.findMany({
+  const candidates = await db.match.findMany({
     where: {
-      league: { name: { equals: league, mode: 'insensitive' } }, status: 'FINISHED', season: { year },
+      league: { name: { equals: league, mode: 'insensitive' } }, status: 'FINISHED',
+      score: { isNot: null }, season: year ? { year } : { isCurrent: true },
+      ...(recentHours !== undefined ? { utcDate: { gte: new Date(Date.now() - recentHours * 60 * 60_000) } } : {}),
       ...(isHighlightly ? {} : { apiFootballId: { not: null } }),
       ...(missingOnly ? { playerStats: { none: { source: matchSource } } } : {}),
     },
     select: {
-      id: true, apiFootballId: true, utcDate: true, rawData: true,
+      id: true, apiFootballId: true, utcDate: true, rawData: true, matchday: true,
       score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
       homeTeam: { select: { id: true, name: true, shortName: true } },
       awayTeam: { select: { id: true, name: true, shortName: true } },
     },
-    orderBy: [{ utcDate: 'desc' }, { id: 'desc' }], skip: offset, take: limit,
+    orderBy: [{ utcDate: 'desc' }, { id: 'desc' }],
+    ...(fillGaps ? {} : { skip: offset, take: limit }),
   })
+  const pending = fillGaps ? candidates.flatMap(fixture => {
+    const saved = readMatchCoverage(fixture.rawData).highlightlyBoxScore
+    const recent = Date.now() - +fixture.utcDate < 24 * 60 * 60_000
+    if (!saved || saved.fingerprint !== fixtureFingerprint(fixture)) return [{ fixture, priority: recent ? 0 : 1 }]
+    const retryMinutes = recent && saved.expected === 0 ? 30 : 12 * 60
+    if (saved.complete || Date.now() - Date.parse(saved.checkedAt) < retryMinutes * 60_000) return []
+    return [{ fixture, priority: recent ? 0 : 2 }]
+  }) : []
+  const fixtures = fillGaps ? pending.sort((a, b) => a.priority - b.priority)
+    .slice(offset, offset + limit).map(({ fixture }) => fixture) : candidates
   if (!fixtures.length) {
-    if (missingOnly) {
-      console.log(`No unimported ${league} fixtures with this source for ${year}`)
+    if (missingOnly || fillGaps) {
+      console.log(`No eligible ${league} box scores for ${year ?? 'the current season'}`)
       return
     }
     throw new Error(`No eligible local fixtures for ${league} ${year}; import and link this season first`)
@@ -105,7 +124,7 @@ async function run() {
   let matchedFixtures = 0
   let rows = 0
   let skippedPlayers = 0
-  for (const fixture of fixtures) {
+  async function importFixture(fixture: (typeof fixtures)[number]) {
     const matchesTeam = (name: string, team: typeof fixture.homeTeam) =>
       [team.name, team.shortName].some((entry) => teamKey(entry) === teamKey(name))
     let entries: { team: Team; players: { id?: number; minutes: unknown; rating: unknown; stats: Record<string, unknown> }[] }[]
@@ -126,8 +145,14 @@ async function run() {
           matchesHighlightlyFixture(fixture, candidate, league),
         )?.id
       }
-      if (!providerId) continue
-      const payload = await request<unknown>(`/box-score/${providerId}`)
+      if (!providerId) {
+        if (write && fillGaps) await saveMatchCoverage(db, fixture, {
+          highlightlyBoxScore: { fingerprint: fixtureFingerprint(fixture), checkedAt: new Date().toISOString(),
+            expected: 0, matched: 0, complete: false },
+        })
+        return
+      }
+      const payload = await request<unknown>(`/box-score/${providerId}`, {}, [])
       entries = requiredArray<HTeamStats>(payload, 'Highlightly box score').map(({ team, players }) => {
         const club = [fixture.homeTeam, fixture.awayTeam].find((candidate) => matchesTeam(team.name, candidate))
         const membership = roster.filter((candidate) => candidate.teams.some((entry) =>
@@ -163,12 +188,14 @@ async function run() {
     }
     const records = new Map<number, Prisma.PlayerMatchStatCreateManyInput>()
     const conflicting = new Set<number>()
+    const expectedByTeam = new Map<number, number>()
     for (const entry of entries) {
       const club = uniqueMatch([fixture.homeTeam, fixture.awayTeam], (candidate) => matchesTeam(entry.team.name, candidate))
       if (!club) continue
       for (const player of entry.players) {
         const minutes = providerNumber(player.minutes, { integer: true, max: 130 })
         if (!minutes) continue
+        expectedByTeam.set(club.id, (expectedByTeam.get(club.id) ?? 0) + 1)
         if (!player.id) { skippedPlayers++; continue }
         if (records.has(player.id)) conflicting.add(player.id)
         records.set(player.id, {
@@ -178,17 +205,36 @@ async function run() {
       }
     }
     for (const id of conflicting) records.delete(id)
+    const expected = [...expectedByTeam.values()].reduce((total, count) => total + count, 0)
+    const complete = expected === records.size && expectedByTeam.size === 2 && [...expectedByTeam.values()].every(count => count >= 11)
+    if (write && (records.size || isHighlightly)) {
+      const committed = await db.$transaction(async tx => {
+        if (isHighlightly && !await saveMatchCoverage(tx, fixture, { highlightlyBoxScore: {
+          fingerprint: fixtureFingerprint(fixture), checkedAt: new Date().toISOString(), expected, matched: records.size, complete,
+        } })) return false
+        for (const record of records.values()) {
+          await tx.playerMatchStat.upsert({
+            where: { matchId_playerId_source: { matchId: record.matchId, playerId: record.playerId, source: matchSource } },
+            create: record, update: record,
+          })
+        }
+        return true
+      }, { timeout: 20_000 })
+      if (!committed) return
+    }
     if (records.size) matchedFixtures++
     rows += records.size
-    if (write && records.size) await db.$transaction([...records.values()].map((record) =>
-      db.playerMatchStat.upsert({
-        where: { matchId_playerId_source: { matchId: record.matchId, playerId: record.playerId, source: matchSource } },
-        create: record, update: record,
-      }),
-    ))
-    console.log(`Match ${fixture.id}: ${records.size} verified appearances`)
+    console.log(`Round ${fixture.matchday ?? '?'} match ${fixture.id}: ${records.size}/${expected} verified appearances`)
   }
-  console.log(JSON.stringify({ source, league, season: year, mode: write ? 'write' : 'dry-run', fixtures: fixtures.length, matchedFixtures, rows, skippedPlayers, calls }))
+  let pause: string | undefined
+  try {
+    for (const fixture of fixtures) await importFixture(fixture)
+  } catch (error) {
+    if (!(error instanceof AnalyticsBudgetReached)) throw error
+    pause = error.reason
+  }
+  console.log(JSON.stringify({ source, league, season: year ?? 'current', mode: write ? 'write' : 'dry-run',
+    fixtures: fixtures.length, matchedFixtures, rows, skippedPlayers, calls: requests.count, pause }))
 }
 
 void run().catch((error: Error) => {
