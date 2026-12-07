@@ -41,6 +41,7 @@ export type HighlightlyFixtureLink = {
 }
 type Recorded<T> = { source: MatchDetailSource; values: T }
 export type MatchCoverage = {
+  scheduledHighlightlyImport?: { fingerprint: string; runId: string }
   statistics?: Recorded<MatchStatValues>
   events?: Recorded<CoverageEvent[]>
   lineups?: Recorded<CoverageLineup[]>
@@ -48,6 +49,7 @@ export type MatchCoverage = {
   apiFootballFixture?: { id: number; fingerprint: string }
   highlightlyCheckedAt?: string
   apiFootballCheckedAt?: string
+  highlightlyBoxScore?: { fingerprint: string; checkedAt: string; expected: number; matched: number; complete: boolean }
   shots?: { source: 'understat-shots' | 'soccer-data-shots'; fingerprint: string; values: CoverageShot[] }
   soccerDataBoxScore?: {
     fingerprint: string
