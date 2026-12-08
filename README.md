@@ -696,8 +696,10 @@ mappings or to refresh saves and goals conceded on existing goalkeeper rows,
 omit `--missing-only` and use `--offset=N` to target the batch.
 
 `--current-season --fill-gaps` is the Highlightly batch mode for scheduled runs.
-It records how many played appearances matched for both clubs and revisits
-incomplete box scores.
+It records how many played appearances matched for both clubs in each fixture
+and revisits incomplete box scores. When a player metric is available for only
+some matches, the profile and comparison show its match count. Per-90 figures
+use the minutes for that metric's matches.
 
 ```bash
 pnpm db:import-player-matches development --source=highlightly --season=2026 --limit=10
