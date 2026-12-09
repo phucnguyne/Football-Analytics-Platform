@@ -1,6 +1,6 @@
 import { PrismaClient, type Prisma } from '@prisma/client'
 import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
-import { fixtureFingerprint, readMatchCoverage, sameTeam, type CoverageFixture, type CoverageShot } from '../src/match-coverage'
+import { fixtureFingerprint, readMatchCoverage, sameTeam, type CoverageFixture, type CoverageShot, type MatchCoverage } from '../src/match-coverage'
 import { saveMatchCoverage } from '../src/save-match-coverage'
 import { nameKey, providerNumber, rosterNameMatches, uniqueMatch } from './player-import-identity'
 
@@ -13,6 +13,7 @@ const interval = Number(arg('interval-ms') ?? 6700)
 const write = process.argv.includes('--write')
 const touches = process.argv.includes('--touches')
 const missingShotMaps = process.argv.includes('--missing-shot-maps')
+const shotMapsOnly = process.argv.includes('--shot-maps-only')
 const competition = 'competition_705uv6jm8myn'
 const db = new PrismaClient()
 const club = { select: { id: true, name: true, shortName: true } } as const
@@ -33,6 +34,7 @@ type ProviderShot = {
 }
 type TouchMap = { match_id: string; player: { id: string }; team: ProviderTeam; points: { x: number; y: number }[] }
 type PlayerLink = { sourceId: string; playerId: number; teamId: number }
+type ShotCoverage = NonNullable<MatchCoverage['shots']>
 
 function matchingFixture(fixture: CoverageFixture, remote: ProviderMatch, seasonId: string) {
   return remote.competition_id === competition && remote.season_id === seasonId && remote.status === 'finished' &&
@@ -57,10 +59,11 @@ function boxMetrics(row: BoxRow) {
 async function run() {
   const key = process.env.SOCCER_DATA_CO_API_KEY?.trim()
   if (!key) throw new Error('SOCCER_DATA_CO_API_KEY is required for api.soccer-data.co')
+  if (touches && shotMapsOnly) throw new Error('--shot-maps-only cannot be combined with --touches')
   if (!Number.isSafeInteger(season) || season < 1992 || !Number.isSafeInteger(budget) || budget < 1 ||
     !Number.isSafeInteger(interval) || interval < 1000 || (singleMatch !== undefined && (!Number.isSafeInteger(singleMatch) || singleMatch < 1)) ||
     (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1 || matchday > 38))) {
-    throw new Error('Specify --season=YYYY, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --touches, --missing-shot-maps and --write')
+    throw new Error('Specify --season=YYYY, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --touches, --missing-shot-maps, --shot-maps-only and --write')
   }
   const requests = analyticsRequests(budget, interval)
   async function fetchData<T>(path: string, params: Record<string, string> = {}, allowMissing = false): Promise<T | null> {
@@ -70,6 +73,19 @@ async function run() {
     if (allowMissing && response.status === 404) return null
     if (!response.ok) throw new Error(`Soccer Data ${path} HTTP ${response.status}`)
     return response.json() as Promise<T>
+  }
+
+  async function storeShots(fixture: CoverageFixture, shots: ShotCoverage) {
+    if (!write) return true
+    const points = shots.values.flatMap((shot): Prisma.PlayerPitchPointCreateManyInput[] => shot.playerId ? [{
+      source: 'SOCCER_DATA_SHOTS', externalId: shot.id, externalMatchId: String(fixture.id), playerId: shot.playerId,
+      season, date: fixture.utcDate, x: shot.x, y: shot.y, xG: shot.xG,
+    }] : [])
+    return db.$transaction(async (tx) => {
+      if (!await saveMatchCoverage(tx, fixture, { shots })) return false
+      if (points.length) await tx.playerPitchPoint.createMany({ data: points, skipDuplicates: true })
+      return true
+    })
   }
 
   const matches = await db.match.findMany({
@@ -88,7 +104,7 @@ async function run() {
     console.log('All selected fixtures already have verified shot maps')
     return
   }
-  const roster = await db.player.findMany({
+  const roster = shotMapsOnly ? [] : await db.player.findMany({
     where: { teams: { some: {} } },
     select: { id: true, name: true, teams: { select: { teamId: true, from: true, to: true } } },
   })
@@ -121,7 +137,7 @@ async function run() {
       const needsBox = !saved || (!saved.complete && Date.now() - Date.parse(saved.checkedAt) > 24 * 60 * 60_000)
       const teams = new Map([[provider.home_team.id, fixture.homeTeam.id], [provider.away_team.id, fixture.awayTeam.id]])
       let players = saved?.players ?? []
-      if (needsBox) {
+      if (!shotMapsOnly && needsBox) {
         const box = await fetchData<{ data: BoxRow[] }>(`/matches/${encodeURIComponent(provider.id)}/player-stats`, {}, true)
         if (Array.isArray(box?.data)) {
           const expected = box.data.filter((row) => row.played === true && providerNumber(row.minutes_played, { integer: true, max: 130 }))
@@ -162,31 +178,44 @@ async function run() {
           }
         }
       }
-      if (coverage.shots?.fingerprint !== fingerprint || coverage.shots.source !== 'soccer-data-shots') {
+      const savedShots = coverage.shots?.fingerprint === fingerprint && coverage.shots.source === 'soccer-data-shots'
+        ? coverage.shots : undefined
+      if (savedShots?.values.length && savedShots.unlinkedPlayerIds && players.length) {
+        const unlinked = new Map(Object.entries(savedShots.unlinkedPlayerIds))
+        const values = savedShots.values.map((shot) => {
+          const sourceId = unlinked.get(shot.id)
+          if (shot.playerId !== null || !sourceId) return shot
+          const player = players.find((entry) => entry.sourceId === sourceId && entry.teamId === shot.teamId)
+          if (!player) return shot
+          unlinked.delete(shot.id)
+          return { ...shot, playerId: player.playerId }
+        })
+        if (unlinked.size < Object.keys(savedShots.unlinkedPlayerIds).length) {
+          await storeShots(fixture, { ...savedShots, values, unlinkedPlayerIds: Object.fromEntries(unlinked) })
+        }
+      }
+      if (!savedShots?.values.length) {
         const response = await fetchData<{ match_id: string; event: { home_team_id: string; away_team_id: string }; data: ProviderShot[];
           meta: { is_final: boolean } }>(`/matches/${encodeURIComponent(provider.id)}/shotmap`, {}, true)
         if (response?.match_id === provider.id && response.event?.home_team_id === provider.home_team.id &&
           response.event.away_team_id === provider.away_team.id && response.meta?.is_final === true && Array.isArray(response.data)) {
           const shots = new Map<string, CoverageShot>()
+          const unlinkedPlayerIds = new Map<string, string>()
           for (const row of response.data) {
             const teamId = teams.get(row.team_id)
             const x = providerNumber(row.x, { max: 100 }); const y = providerNumber(row.y, { max: 100 })
             const minute = providerNumber(row.minute, { max: 130, integer: true })
             if (teamId === undefined || !row.id || !row.player_name || !row.result || x === null || y === null || minute === null) continue
             const player = players.find((entry) => entry.sourceId === row.player_id && entry.teamId === teamId)
+            if (!player && typeof row.player_id === 'string' && row.player_id) unlinkedPlayerIds.set(row.id, row.player_id)
             shots.set(row.id, { id: row.id, teamId, player: row.player_name, playerId: player?.playerId ?? null,
               x: 100 - x, y, minute, xG: providerNumber(row.expected_goals, { max: 1 }),
               outcome: row.is_goal ? 'Goal' : row.result })
           }
-          const points = [...shots.values()].flatMap((shot): Prisma.PlayerPitchPointCreateManyInput[] => shot.playerId ? [{
-            source: 'SOCCER_DATA_SHOTS', externalId: shot.id, externalMatchId: String(fixture.id), playerId: shot.playerId,
-            season, date: fixture.utcDate, x: shot.x, y: shot.y, xG: shot.xG,
-          }] : [])
-          if (shots.size && shots.size === response.data.length && (!write || await db.$transaction(async (tx) => {
-            if (!await saveMatchCoverage(tx, fixture, { shots: { source: 'soccer-data-shots', fingerprint, values: [...shots.values()] } })) return false
-            await tx.playerPitchPoint.createMany({ data: points, skipDuplicates: true })
-            return true
-          }))) count.shotMaps++
+          if (shots.size && shots.size === response.data.length && await storeShots(fixture, {
+            source: 'soccer-data-shots', fingerprint, values: [...shots.values()],
+            ...(unlinkedPlayerIds.size && { unlinkedPlayerIds: Object.fromEntries(unlinkedPlayerIds) }),
+          })) count.shotMaps++
         }
       }
       if (touches && players.length) pendingTouches.push({ fixture, provider, players,

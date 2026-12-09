@@ -50,7 +50,12 @@ export type MatchCoverage = {
   highlightlyCheckedAt?: string
   apiFootballCheckedAt?: string
   highlightlyBoxScore?: { fingerprint: string; checkedAt: string; expected: number; matched: number; complete: boolean }
-  shots?: { source: 'understat-shots' | 'soccer-data-shots'; fingerprint: string; values: CoverageShot[] }
+  shots?: {
+    source: 'understat-shots' | 'soccer-data-shots'
+    fingerprint: string
+    values: CoverageShot[]
+    unlinkedPlayerIds?: Record<string, string>
+  }
   soccerDataBoxScore?: {
     fingerprint: string
     expected: number

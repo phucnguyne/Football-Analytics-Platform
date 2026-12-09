@@ -712,6 +712,8 @@ The import checks player name and date of birth, club membership and the
 finished fixtures behind each player’s appearance count. The profile shows the
 export date and match count with the Opta totals. The local preview uses the
 [non-commercial dataset terms](https://github.com/oladeeayo/pl-catalogue#license-and-attribution).
+Compare can use Opta rows for the selected clubs and compares them directly when
+the competition context, season and export timestamp match.
 
 ```bash
 pnpm db:import-player-opta development --data=/path/to/pl-catalogue/data/2026-27 --write
@@ -729,6 +731,38 @@ paths for input files and add `--write` to save the previewed data.
 pnpm db:import-player-pitch development --source=wyscout --players=/data/players.json --fixtures=/data/matches_England.json --events=/data/events_England.json
 pnpm db:import-player-pitch development --source=shots --season=2026 --players=/data/players.csv --fixtures=/data/fixtures.csv --appearances=/data/gws/merged_gw.csv --events=/data/shots.csv
 ```
+
+Add `--match-shot-maps` to the shots import to prepare both player shot locations
+and match shot maps from a complete fixture and shots export. The importer then
+checks completed status, teams, kickoff, final score and the Understat match ID.
+The match route keeps Understat xG as provider xG and shows the data source. A
+shot map uses shot locations. An operating-area heatmap needs touch or on-ball
+event locations for that player.
+
+For current-season shot and touch data, the Soccer Data importer uses
+`api.soccer-data.co` and the server-side `SOCCER_DATA_CO_API_KEY`. The
+`SOCCER_DATA_API_KEY` used by `api.soccerdataapi.com` is a separate credential.
+SoccerDataAPI provides fixture, lineup and event cross-checks. Its match response
+does not contain player box scores or pitch coordinates. The Soccer Data importer
+checks competition, season, teams, kickoff and final score before it imports.
+Player points are attached only to a unique roster identity at the time of the
+fixture. Heatmap match counts come from fixtures with stored touch points.
+
+```bash
+pnpm db:import-soccer-data development --season=2026 --match=560677 --touches --requests=12
+```
+
+The command previews by default. For writes, apply the analytics migration
+before using `--write`. Use `--matchday=N` for one round, or omit both fixture
+filters to prioritize recent fixtures across the season. The default budget is
+45 requests at a 6.7-second interval for the [Soccer Data Free plan](https://soccer-data.co/pricing).
+A match touch map uses one request per player in addition to the fixture, player
+stats and shot map requests.
+Use `--missing-shot-maps` to backfill fixtures missing a verified shot map in the
+imported data. This skips maps already verified from either provider.
+Add `--shot-maps-only` to spend the request budget on match shot maps. A later
+box score import links the saved shots to verified player identities without
+fetching the shot map again.
 
 Premier League fixture predictions and season simulations share a Poisson
 model with a 365-day half-life and a six-match prior. The model uses
