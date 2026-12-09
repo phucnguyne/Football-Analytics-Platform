@@ -22,6 +22,17 @@ export type CoverageEvent = {
   playerOut?: CoveragePlayer | null
 }
 export type CoverageLineup = { teamId: number; formation?: string; players: CoveragePlayer[] }
+export type CoverageShot = {
+  id: string
+  teamId: number
+  player: string
+  playerId: number | null
+  minute: number
+  x: number
+  y: number
+  xG: number | null
+  outcome: string
+}
 export type HighlightlyFixtureLink = {
   id: number
   homeId: number
@@ -39,6 +50,20 @@ export type MatchCoverage = {
   highlightlyCheckedAt?: string
   apiFootballCheckedAt?: string
   highlightlyBoxScore?: { fingerprint: string; checkedAt: string; expected: number; matched: number; complete: boolean }
+  shots?: {
+    source: 'understat-shots' | 'soccer-data-shots'
+    fingerprint: string
+    values: CoverageShot[]
+    unlinkedPlayerIds?: Record<string, string>
+  }
+  soccerDataBoxScore?: {
+    fingerprint: string
+    expected: number
+    checkedAt: string
+    complete: boolean
+    players: { sourceId: string; playerId: number; teamId: number }[]
+  }
+  soccerDataTouchChecks?: { fingerprint: string; unavailable: Record<string, string> }
 }
 
 const clubAliases: Record<string, string> = {

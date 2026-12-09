@@ -10,7 +10,7 @@ function average(values: number[]) {
   return values.length ? Number((values.reduce((total, value) => total + value, 0) / values.length).toFixed(2)) : null
 }
 
-function formResponse(matches: FormMatch[], source: 'highlightly' | 'api-football' | 'statsbomb-open-data' | 'unavailable') {
+function formResponse(matches: FormMatch[], source: 'highlightly' | 'api-football' | 'soccer-data' | 'statsbomb-open-data' | 'unavailable') {
   const lastFive = matches.slice(-5)
   const ratings = matches.flatMap(({ rating }) => rating === null ? [] : [rating])
   const difference = ratings.length > 1 ? ratings[ratings.length - 1] - ratings[0] : null
@@ -66,18 +66,22 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
       awayTeam: { select: { id: true, name: true, shortName: true, crest: true } },
       score: { select: { homeTeamGoals: true, awayTeamGoals: true, winner: true } },
     } as const
-    const recorded = await prisma.playerMatchStat.findMany({
-      where: { playerId: id, match: { status: 'FINISHED' } },
-      include: { match: { select: details } },
-      orderBy: [{ match: { utcDate: 'desc' } }, { matchId: 'desc' }, { source: 'asc' }],
-      take: 20,
-    })
+    const where = { playerId: id, match: { status: 'FINISHED' as const } }
+    const include = { match: { select: details } }
+    const orderBy = [{ match: { utcDate: 'desc' as const } }, { matchId: 'desc' as const }]
+    const [legacy, soccerData] = await Promise.all([
+      prisma.playerMatchStat.findMany({ where, include, orderBy: [...orderBy, { source: 'asc' }], take: 20 }),
+      prisma.soccerDataPlayerMatchStat.findMany({ where, include, orderBy, take: 10 }),
+    ])
+    const recorded = [...soccerData.map(row => ({ ...row, source: 'SOCCER_DATA' as const })), ...legacy]
+      .sort((a, b) => +b.match.utcDate - +a.match.utcDate || b.matchId - a.matchId)
     const newestSource = recorded[0]?.source
     const storedForm = recorded.filter(({ source }) => source === newestSource).slice(0, 10).reverse()
       .map(({ match, teamId, minutes, rating, goals, assists, xG, xA, keyPasses, tackles }) => ({
         ...matchDetails(match, teamId === match.homeTeam.id), minutes, rating, goals, assists, xG, xA, keyPasses, tackles,
       }))
-    if (storedForm.length) return formResponse(storedForm, newestSource === 'HIGHLIGHTLY' ? 'highlightly' : 'api-football')
+    if (storedForm.length) return formResponse(storedForm, newestSource === 'SOCCER_DATA' ? 'soccer-data'
+      : newestSource === 'HIGHLIGHTLY' ? 'highlightly' : 'api-football')
 
     const matches = await prisma.match.findMany({
       where: {

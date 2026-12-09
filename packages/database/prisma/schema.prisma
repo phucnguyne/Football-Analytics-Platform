@@ -208,6 +208,7 @@ model Player {
   seasonSnapshots PlayerSeasonSnapshot[]
   optaSeasons   PlayerOptaSeason[]
   matchStats    PlayerMatchStat[]
+  soccerDataMatchStats SoccerDataPlayerMatchStat[]
   pitchPoints   PlayerPitchPoint[]
 
   createdAt DateTime @default(now())
@@ -277,6 +278,7 @@ model Match {
   lineups     MatchLineup[]
   predictions Prediction[]
   playerStats PlayerMatchStat[]
+  soccerDataPlayerStats SoccerDataPlayerMatchStat[]
 
   rawData Json?
   winProbHome Float?
@@ -561,9 +563,41 @@ model PlayerMatchStat {
   @@map("player_match_stats")
 }
 
+model SoccerDataPlayerMatchStat {
+  matchId         Int
+  playerId        Int
+  teamId          Int
+  match           Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  player          Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  minutes         Int
+  rating          Float?
+  goals           Int?
+  assists         Int?
+  saves           Int?
+  xG              Float?
+  xA              Float?
+  shots           Int?
+  shotsOnTarget   Int?
+  passes          Int?
+  passesCompleted Int?
+  keyPasses       Int?
+  tackles         Int?
+  interceptions   Int?
+  clearances      Int?
+  recoveries      Int?
+  aerialDuelsWon  Int?
+  touches         Int?
+
+  @@id([matchId, playerId])
+  @@index([playerId])
+  @@map("soccer_data_player_match_stats")
+}
+
 enum PlayerPitchSource {
   WYSCOUT_OPEN_DATA
   UNDERSTAT_SHOTS
+  SOCCER_DATA_SHOTS
+  SOCCER_DATA_TOUCHES
 }
 
 model PlayerPitchPoint {

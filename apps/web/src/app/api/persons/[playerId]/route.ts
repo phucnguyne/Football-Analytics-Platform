@@ -4,7 +4,7 @@ import type { PlayerOptaSeason } from '@app/database'
 import { env } from '@/lib/env'
 import { getPlayerSeasonMetricsForTeam, apiFootballSeasonYear } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
-import { eligibleSeasonPeers, getPositionalAverages, getRecordedPlayerSeason } from '@/lib/player-seasons'
+import { eligibleSeasonPeers, getPositionalAverages, getRecordedPlayerSeason, optaComparisonMetrics } from '@/lib/player-seasons'
 import { getLineupPlayerProfile } from '@/lib/lineup-profiles'
 
 type OptaProfile = Pick<PlayerOptaSeason, 'exportedAt' | 'matchesPlayed' | 'minutesPlayed' | 'metrics'> & {
@@ -108,7 +108,7 @@ export async function GET(
       statsCoverage: recorded?.coverage ?? (trustedStats || providerStats ? 'season' : null),
       statsTeam: recorded?.target.team?.name ?? null,
       statsTeamId: recorded?.target.team?.id ?? null,
-      optaSeason: opta ?? null,
+      optaSeason: opta ? { ...opta, radar: { ...optaComparisonMetrics(opta), dataSource: 'REAL' } } : null,
       positionalAverages: recorded
         ? getPositionalAverages(eligibleSeasonPeers(recorded.cohort, id), player.position === 'GOALKEEPER')
         : positionalStats?._avg ?? null,

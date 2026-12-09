@@ -5,8 +5,9 @@ const apiFootball = process.argv[2] === '--api-football'
 const playerMatches = process.argv[2] === '--player-matches'
 const playerPitch = process.argv[2] === '--player-pitch'
 const playerOpta = process.argv[2] === '--player-opta'
+const soccerData = process.argv[2] === '--soccer-data'
 const matchDetails = process.argv[2] === '--match-details'
-const namedOperation = audit || apiFootball || playerMatches || playerPitch || playerOpta || matchDetails
+const namedOperation = audit || apiFootball || playerMatches || playerPitch || playerOpta || matchDetails || soccerData
 const environment = process.argv[namedOperation ? 3 : 2]
 const envFiles: Record<string, string> = {
   development: '.env.development',
@@ -31,6 +32,7 @@ const operation = audit ? import('./audit-analytics')
   : playerMatches ? import('./import-player-matches')
   : playerPitch ? import('./import-player-pitch')
   : playerOpta ? import('./import-player-opta')
+  : soccerData ? import('./import-soccer-data')
   : matchDetails ? import('./sync-match-details') : import('./sync-current')
 void operation.catch((error) => {
   console.error(error)

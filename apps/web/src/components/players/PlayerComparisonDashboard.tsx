@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Radar } from '@/components/home/DesignCharts'
@@ -38,8 +38,8 @@ interface Person {
 }
 
 type ComparedPerson = Person & {
-  stats?: PlayerMetricValues | null
-  statsContext?: { source: string; season: number; competition: string; coverage: 'matches' | 'season' } | null
+  stats?: (PlayerMetricValues & { metricMatches?: Record<string, number> }) | null
+  statsContext?: { source: string; season: number; competition: string; coverage: 'matches' | 'season'; exportedAt?: string } | null
 }
 interface Comparison {
   player1: ComparedPerson
@@ -236,12 +236,18 @@ const resultHeading = 'flex items-center gap-2 text-sm font-bold before:h-3.5 be
 
 function StatsContext({ person }: { person: ComparedPerson }) {
   const t = useTranslations('Compare')
+  const player = useTranslations('Player')
+  const format = useFormatter()
   const context = person.statsContext
   if (!context) return null
+  const appearances = person.stats?.matchesPlayed
   return (
     <span className="mt-1 block font-sans text-xs font-normal normal-case tracking-normal text-design-mute">
       {context.competition} · {context.season}/{String(context.season + 1).slice(-2)}<br />
-      {context.source}{context.coverage === 'matches' ? ` · ${t('recordedMatches', { count: person.stats?.matchesPlayed ?? 0 })}` : ''}
+      {context.source}{typeof appearances === 'number' ? ` · ${t('recordedMatches', { count: appearances })}` : ''}
+      {context.exportedAt ? <><br />{player('statsAsOf', {
+        date: format.dateTime(new Date(context.exportedAt), { dateStyle: 'medium', timeZone: 'UTC' }),
+      })}</> : null}
     </span>
   )
 }
@@ -392,7 +398,9 @@ export function PlayerComparisonDashboard(props: Props) {
                     </tr></thead>
                     <tbody className="font-mono tabular-nums">
                       {rows.map(({ key, label, left, right, appliesLeft, appliesRight }) => {
-                        const difference = shared && left != null && right != null && key !== 'goalsConceded'
+                        const leftCount = data.player1.stats?.metricMatches?.[key]
+                        const rightCount = data.player2.stats?.metricMatches?.[key]
+                        const difference = shared && left != null && right != null && !leftCount && !rightCount && key !== 'goalsConceded'
                           ? (left - right) * (key === 'goalsConcededPer90' ? -1 : 1) : 0
                         const leftLeads = difference > 0
                         const rightLeads = difference < 0
@@ -400,10 +408,12 @@ export function PlayerComparisonDashboard(props: Props) {
                           <tr key={key} className="border-t border-design-line">
                             <td className={cn('px-4 py-2 font-bold text-design-mute', leftLeads && 'text-design-accent-text')}>
                               {appliesLeft ? left ?? '—' : <abbr title={t('notApplicable')}>N/A</abbr>}{leftLeads && <span aria-hidden="true"> ◀</span>}
+                              {left !== null && leftCount && <small className="block font-sans font-normal">{t('recordedMatches', { count: leftCount })}</small>}
                             </td>
                             <th scope="row" className="text-center font-sans text-xs font-normal text-design-mute">{label}</th>
                             <td className={cn('px-4 py-2 text-right font-bold text-design-mute', rightLeads && 'text-design-info')}>
                               {rightLeads && <span aria-hidden="true">▶ </span>}{appliesRight ? right ?? '—' : <abbr title={t('notApplicable')}>N/A</abbr>}
+                              {right !== null && rightCount && <small className="block font-sans font-normal">{t('recordedMatches', { count: rightCount })}</small>}
                             </td>
                           </tr>
                         )

@@ -10,13 +10,17 @@ const radarLimits = {
 
 type RadarMetric = keyof typeof radarLimits
 type TableMetric = Exclude<RadarMetric, 'goalsPer90' | 'assistsPer90'> |
-  'matchesPlayed' | 'minutesPlayed' | 'goals' | 'assists' | 'saves' | 'goalsConceded'
+  'matchesPlayed' | 'minutesPlayed' | 'goals' | 'assists' | 'saves' | 'goalsConceded' |
+  'shotsTotal' | 'shotsOnTarget' | 'tacklesTotal' | 'interceptionsTotal' | 'blocks' | 'clearances' |
+  'recoveries' | 'aerialDuelsWon' | 'groundDuelsWon' | 'touches'
 export type PlayerMetric = TableMetric | RadarMetric
 export type PlayerMetricValues = Partial<Record<PlayerMetric, number | null>>
 
 const sharedTable = ['matchesPlayed', 'minutesPlayed', 'passCompletion'] as const
 const outfieldTable: readonly TableMetric[] = [
-  'goals', 'assists', 'xG', 'xA', 'shotsPer90', 'progressivePasses', 'dribblesSuccess', 'tacklesPer90', 'interceptions',
+  'goals', 'assists', 'xG', 'xA', 'shotsTotal', 'shotsOnTarget', 'shotsPer90',
+  'progressivePasses', 'dribblesSuccess', 'tacklesTotal', 'tacklesPer90', 'interceptionsTotal', 'interceptions',
+  'blocks', 'clearances', 'recoveries', 'aerialDuelsWon', 'groundDuelsWon', 'touches',
 ]
 const goalkeeperTable: readonly TableMetric[] = [
   'saves', 'savesPer90', 'savePercentage', 'goalsConceded', 'goalsConcededPer90', 'passesPer90', 'averageRating',
