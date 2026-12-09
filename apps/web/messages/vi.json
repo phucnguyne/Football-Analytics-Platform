@@ -129,6 +129,9 @@
   },
   "Dashboard": {
     "title": "Tổng quan cá nhân",
+    "member": "Thành viên",
+    "accuracy": "Độ chính xác",
+    "scoredPredictions": "Đã có kết quả",
     "signInPrompt": "Đăng nhập để theo dõi đội bóng và lưu dự đoán trận đấu.",
     "favoriteTeams": "Đội bóng yêu thích",
     "findTeams": "Xem danh sách đội",

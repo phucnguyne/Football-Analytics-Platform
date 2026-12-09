@@ -133,6 +133,25 @@
   --ai: #c49bff;
 }
 
+.dashboard-summary {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), var(--panel) 52%);
+}
+
+.dashboard-member {
+  background: linear-gradient(118deg, var(--accent) 14%, color-mix(in srgb, var(--accent) 45%, #6cd1a2));
+}
+
+.dashboard-member::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 45%;
+  pointer-events: none;
+  background: repeating-linear-gradient(-68deg, transparent 0 1.75rem, rgb(10 20 4 / .08) 1.75rem 2.5rem);
+  mask-image: linear-gradient(135deg, transparent 42%, black);
+}
+
 @utility design-slant {
   clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
 }
@@ -151,7 +170,8 @@
     transition: transform .18s;
     pointer-events: none;
   }
-  &:is(:hover, :focus-visible)::before { transform: scaleY(1); }
+  &:is(:hover, :focus-visible, :active, [data-card-pressed])::before { transform: scaleY(1); }
+  &:is(:active, [data-card-pressed])::before { transition-duration: 0s; }
   @media (prefers-reduced-motion: reduce) {
     &::before { transition: none; }
   }
@@ -161,13 +181,13 @@
   flex-shrink: 0;
   color: var(--mute);
   transition: color .18s, translate .18s;
-  .design-link-edge:is(:hover, :focus-visible) & {
+  .design-link-edge:is(:hover, :focus-visible, :active, [data-card-pressed]) & {
     color: var(--accent-text);
     translate: 0.25rem;
   }
   @media (prefers-reduced-motion: reduce) {
     transition: none;
-    .design-link-edge:is(:hover, :focus-visible) & { translate: none; }
+    .design-link-edge:is(:hover, :focus-visible, :active, [data-card-pressed]) & { translate: none; }
   }
 }
 
@@ -348,6 +368,27 @@
   transform-style: preserve-3d;
   transform: rotateX(var(--brand-rx, 0deg)) rotateY(var(--brand-ry, 0deg));
   transition: transform .3s ease-out;
+}
+
+@keyframes brand-enter {
+  from { transform: rotateX(calc(var(--brand-rx, 0deg) + 9deg)) rotateY(calc(var(--brand-ry, 0deg) - 18deg)); }
+  60% { transform: rotateX(calc(var(--brand-rx, 0deg) - 3deg)) rotateY(calc(var(--brand-ry, 0deg) + 6deg)); }
+  to { transform: rotateX(var(--brand-rx, 0deg)) rotateY(var(--brand-ry, 0deg)); }
+}
+
+@keyframes scroll-reveal {
+  from { opacity: .35; translate: 0 18px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .brand-watermark[data-brand-intro] .brand-watermark-stage {
+    animation: brand-enter .85s ease-out;
+  }
+
+  [data-reveal-fallback]:not(:focus-within) {
+    animation: scroll-reveal .52s cubic-bezier(.2,.7,.2,1) var(--reveal-delay, 0ms) backwards;
+  }
 }
 
 .brand-watermark[data-brand-interacting] .brand-watermark-stage {

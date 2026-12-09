@@ -9,6 +9,7 @@ import { ErrorMessage } from '@/components/ui/ErrorMessage'
 import { Container } from '@/components/ui/grid'
 import { PageSkeleton } from '@/components/ui/Skeleton'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { DashboardOverview } from '@/components/dashboard/DashboardOverview'
 import { PlatformOverview } from '@/components/dashboard/PlatformOverview'
 import { PushSettings } from '@/components/dashboard/PushSettings'
 import { SharePrediction } from '@/components/matches/SharePrediction'
@@ -60,19 +61,20 @@ export default function DashboardPage() {
 
   const { teams, fixtures, predictions, pushPublicKey } = dashboard.data
   return (
-    <>
-      <PageHeader title={title} actions={
-        <div className="flex flex-wrap gap-2">
-          {adminLink}
-          <Button variant="outline" onClick={() => {
-            navigator.serviceWorker?.controller?.postMessage({ type: 'close-match-notifications' })
-            void signOut({ callbackUrl: '/dashboard' })
-          }}>{common('signOut')}</Button>
-        </div>
-      } />
+    <div className="design-reference bg-design-bg text-design-fg">
       <Container className="space-y-6 py-7">
+        <DashboardOverview name={session?.user?.name} teams={teams} fixtures={fixtures} predictions={predictions} actions={
+          <>
+            {adminLink}
+            <Button variant="outline" size="sm" onClick={() => {
+              navigator.serviceWorker?.controller?.postMessage({ type: 'close-match-notifications' })
+              void signOut({ callbackUrl: '/dashboard' })
+            }}>{common('signOut')}</Button>
+            <PushSettings key={userId} publicKey={pushPublicKey} compact />
+          </>
+        } />
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <section className="broadcast-panel space-y-3 p-5">
+          <section id="favorite-teams" className="broadcast-panel space-y-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold">{t('favoriteTeams')}</h2>
               <Link href="/teams" className="text-sm text-primary hover:underline">{t('findTeams')}</Link>
@@ -84,9 +86,8 @@ export default function DashboardPage() {
                 ))}
               </ul>
             ) : <p className="text-sm text-muted-foreground">{t('noTeams')}</p>}
-            <PushSettings key={userId} publicKey={pushPublicKey} />
           </section>
-          <section className="broadcast-panel space-y-3 p-5">
+          <section id="upcoming-matches" className="broadcast-panel space-y-3 p-5">
             <h2 className="text-lg font-bold">{t('upcomingMatches')}</h2>
             {fixtures.length ? (
               <ul className="divide-y">
@@ -103,7 +104,7 @@ export default function DashboardPage() {
               </ul>
             ) : <p className="text-sm text-muted-foreground">{t('noFixtures')}</p>}
           </section>
-          <section className="broadcast-panel space-y-3 p-5 lg:col-span-2">
+          <section id="recent-predictions" className="broadcast-panel space-y-3 p-5 lg:col-span-2">
             <h2 className="text-lg font-bold">{t('recentPredictions')}</h2>
             {predictions.length ? (
               <ul className="divide-y">
@@ -124,6 +125,6 @@ export default function DashboardPage() {
         </div>
         <PlatformOverview />
       </Container>
-    </>
+    </div>
   )
 }

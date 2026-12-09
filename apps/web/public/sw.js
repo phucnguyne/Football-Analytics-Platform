@@ -1,4 +1,4 @@
-const cacheName = 'fa-pro-offline-v6'
+const cacheName = 'fa-pro-offline-v8'
 const offlinePage = '/offline.html'
 const offlineAssets = new Set([offlinePage, '/standalone.css', '/scroll-motion.js'])
 const publicPage = /^\/(?:matches(?:\/(?:\d+|upcoming))?|teams(?:\/\d+(?:\/scouting)?)?|players(?:\/(?:\d+|compare))?|standings)?\/?$/

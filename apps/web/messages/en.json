@@ -129,6 +129,9 @@
   },
   "Dashboard": {
     "title": "Your dashboard",
+    "member": "Member",
+    "accuracy": "Accuracy",
+    "scoredPredictions": "Graded",
     "signInPrompt": "Sign in to follow clubs and save match predictions.",
     "favoriteTeams": "Favorite teams",
     "findTeams": "Browse teams",
