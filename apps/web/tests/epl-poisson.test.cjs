@@ -63,3 +63,56 @@ test('season simulations use the same historical model and keep recorded points'
     jest.useRealTimers()
   }
 })
+
+test('season simulations keep live fixtures until their final score counts once', async () => {
+  jest.useFakeTimers({ now: new Date('2026-11-26T14:00:00Z') })
+  const random = jest.spyOn(Math, 'random').mockReturnValue(0)
+  const provider = jest.spyOn(global, 'fetch')
+  const arsenal = { id: 57, name: 'Arsenal FC' }
+  const chelsea = { id: 61, name: 'Chelsea FC' }
+  const everton = { id: 62, name: 'Everton FC' }
+  const liverpool = { id: 64, name: 'Liverpool FC' }
+
+  async function forecast(status, score) {
+    provider
+      .mockResolvedValueOnce(Response.json({ name: 'Premier League', currentSeason: { startDate: '2026-08-21' } }))
+      .mockResolvedValueOnce(Response.json({ matches: [
+        { utcDate: '2026-10-01T19:00Z', status: 'FINISHED', homeTeam: arsenal, awayTeam: chelsea,
+          score: { fullTime: { home: 2, away: 1 } } },
+        { utcDate: '2026-11-26T13:00Z', status, homeTeam: chelsea, awayTeam: arsenal, score },
+        { utcDate: '2026-11-26T13:00Z', status: 'PAUSED', homeTeam: everton, awayTeam: liverpool,
+          score: { fullTime: { home: 4, away: 0 } } },
+        { utcDate: '2026-12-01T19:00Z', status: 'TIMED', homeTeam: arsenal, awayTeam: chelsea },
+      ] }))
+    return (await getSeasonPrediction()).data
+  }
+
+  try {
+    const beforeKickoff = await forecast('TIMED')
+    expect(beforeKickoff).toMatchObject({
+      matchesPlayed: 1, matchesRemaining: 3,
+      teams: expect.arrayContaining([
+        expect.objectContaining({ name: 'Arsenal FC', currentPlayed: 1, currentPoints: 3, avgPoints: 5 }),
+        expect.objectContaining({ name: 'Chelsea FC', currentPlayed: 1, currentPoints: 0, avgPoints: 2 }),
+        expect.objectContaining({ name: 'Everton FC', currentPlayed: 0, currentPoints: 0, avgPoints: 1 }),
+      ]),
+    })
+    const inPlay = await forecast('IN_PLAY', { fullTime: { home: 1, away: 0 } })
+    const paused = await forecast('PAUSED', { fullTime: { home: 1, away: 1 } })
+    expect(inPlay).toEqual(beforeKickoff)
+    expect(paused).toEqual(beforeKickoff)
+
+    const finished = await forecast('FINISHED', { fullTime: { home: 2, away: 0 } })
+    expect(finished).toMatchObject({
+      matchesPlayed: 2, matchesRemaining: 2,
+      teams: expect.arrayContaining([
+        expect.objectContaining({ name: 'Chelsea FC', currentPlayed: 2, currentPoints: 3, currentGD: 1, avgPoints: 4 }),
+        expect.objectContaining({ name: 'Arsenal FC', currentPlayed: 2, currentPoints: 3, currentGD: -1, avgPoints: 4 }),
+      ]),
+    })
+  } finally {
+    random.mockRestore()
+    provider.mockRestore()
+    jest.useRealTimers()
+  }
+})
