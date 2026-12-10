@@ -1,7 +1,8 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
+import type { Match } from "@app/database";
 import prisma from "@app/database/src/client";
-import { toMatchDetailResponse } from "@/lib/db-helpers";
+import { matchPredictionScope, toMatchDetailResponse } from "@/lib/db-helpers";
 import { computeTeamStrengths, computeMatchProbabilities } from "@/lib/poisson";
 import { fitPremierLeagueParameters, premierLeagueExpectedGoals, PREMIER_LEAGUE_ID } from "@/lib/epl-poisson";
 import { shareInFlight } from "@/lib/in-flight";
@@ -11,21 +12,29 @@ import { MATCH_COVERAGE_KEY, matchFixture } from "@app/database/src/match-covera
 import type { MatchFormResult } from "@/types/football-data";
 
 const DETAILS_FETCHED_AT = "__matchDetailsFetchedAt";
+const LEAGUE_PREDICTION_REFRESH_SECONDS = 300;
 
-const getRecentFinishedMatches = unstable_cache(
-  () =>
-    prisma.match.findMany({
-      where: { status: "FINISHED" },
-      select: {
-        homeTeamId: true,
-        awayTeamId: true,
-        score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
-      },
-      orderBy: { utcDate: "desc" },
-      take: 200,
+const pendingLeagueFits = new Map<string, Promise<ReturnType<typeof computeTeamStrengths>>>();
+const getLeagueModel = unstable_cache(
+  (leagueId: number, seasonId: number, cutoff: number) =>
+    shareInFlight(pendingLeagueFits, `${leagueId}:${seasonId}:${cutoff}`, async () => {
+      const results = await prisma.match.findMany({
+        where: {
+          leagueId, seasonId, status: "FINISHED",
+          utcDate: { lt: new Date(cutoff) }, score: { isNot: null },
+        },
+        select: {
+          homeTeamId: true,
+          awayTeamId: true,
+          score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
+        },
+        orderBy: [{ utcDate: "desc" }, { id: "desc" }],
+        take: 200,
+      });
+      return timePredictionFit(() => computeTeamStrengths(results));
     }),
-  ["recent-finished-matches-for-prediction"],
-  { revalidate: 300 },
+  ["league-season-prediction-model-v1"],
+  { revalidate: LEAGUE_PREDICTION_REFRESH_SECONDS },
 );
 
 const pendingPremierLeagueFits = new Map<string, Promise<ReturnType<typeof fitPremierLeagueParameters>>>();
@@ -77,46 +86,51 @@ async function getRecentForm(teamId: number, matchId: number, before: Date): Pro
   });
 }
 
-/**
- * Compute Poisson win-probability for a scheduled match and persist it
- * so subsequent requests skip the DB query.
- */
-async function computeAndCachePrediction(
-  matchId: number,
-  homeTeamId: number,
-  awayTeamId: number,
-): Promise<{ homeWin: number; draw: number; awayWin: number } | null> {
+async function getLeaguePrediction(
+  match: Pick<Match, "id" | "leagueId" | "seasonId" | "utcDate" | "homeTeamId" | "awayTeamId" | "winProbKey">,
+  now: number,
+  cached: ReturnType<typeof computeMatchProbabilities> | null,
+) {
+  const { id, leagueId, seasonId, utcDate, homeTeamId, awayTeamId, winProbKey } = match;
+  if (seasonId == null) return null;
+
+  const windowMs = LEAGUE_PREDICTION_REFRESH_SECONDS * 1000;
+  const cutoff = now - now % windowMs;
+  const key = `${matchPredictionScope(match)}${cutoff}`;
+  if (winProbKey === key) return cached;
+
   try {
-    // Use up to the last 38 finished league matches for team-strength calculation
-    const finishedMatches = await getRecentFinishedMatches();
+    const model = await getLeagueModel(leagueId, seasonId, cutoff);
+    let prediction = null;
+    if (model && model.leagueAvgHome > 0 && model.leagueAvgAway > 0) {
+      const { strengths, leagueAvgHome, leagueAvgAway } = model;
+      const home = strengths[homeTeamId];
+      const away = strengths[awayTeamId];
+      prediction = computeMatchProbabilities(
+        (home?.has ?? 1) * (away?.ads ?? 1) * leagueAvgHome,
+        (away?.aas ?? 1) * (home?.hds ?? 1) * leagueAvgAway,
+      );
+    }
 
-    const result = computeTeamStrengths(finishedMatches);
-    if (!result) return null;
-
-    const { strengths, leagueAvgHome, leagueAvgAway } = result;
-
-    const homeS = strengths[homeTeamId] ?? { has: 1, hds: 1, aas: 1, ads: 1 };
-    const awayS = strengths[awayTeamId] ?? { has: 1, hds: 1, aas: 1, ads: 1 };
-
-    const lambdaHome = homeS.has * awayS.ads * leagueAvgHome;
-    const lambdaAway = awayS.aas * homeS.hds * leagueAvgAway;
-
-    const probs = computeMatchProbabilities(lambdaHome, lambdaAway);
-
-    // Persist so we don't recompute on every request
-    await prisma.match.update({
-      where: { id: matchId },
+    // A reschedule or a concurrent refresh can invalidate the fixture read above.
+    await prisma.match.updateMany({
+      where: {
+        id, leagueId, seasonId, homeTeamId, awayTeamId, winProbKey,
+        utcDate: { equals: utcDate, gt: new Date() },
+        status: { in: ["SCHEDULED", "TIMED"] },
+      },
       data: {
-        winProbHome: probs.homeWin,
-        winProbDraw: probs.draw,
-        winProbAway: probs.awayWin,
+        winProbHome: prediction?.homeWin ?? null,
+        winProbDraw: prediction?.draw ?? null,
+        winProbAway: prediction?.awayWin ?? null,
+        winProbKey: key,
       },
     });
 
-    return probs;
+    return prediction;
   } catch (err) {
     console.warn("[Prediction] Failed to compute prediction:", err);
-    return null;
+    return cached;
   }
 }
 
@@ -171,12 +185,15 @@ async function getStoredMatchDetail(matchId: number) {
       matchday: true,
       stage: true,
       lastUpdated: true,
+      leagueId: true,
+      seasonId: true,
       homeTeamId: true,
       awayTeamId: true,
       rawData: true,
       winProbHome: true,
       winProbDraw: true,
       winProbAway: true,
+      winProbKey: true,
       homeTeam: {
         select: {
           id: true,
@@ -277,12 +294,8 @@ async function getStoredMatchDetail(matchId: number) {
     }
   }
 
-  const prediction = !upcoming ? null : usePremierLeagueModel ? premierLeaguePrediction : result.prediction ??
-    await computeAndCachePrediction(
-      matchId,
-      match.homeTeamId,
-      match.awayTeamId,
-    );
+  const prediction = !upcoming ? null : usePremierLeagueModel ? premierLeaguePrediction :
+    await getLeaguePrediction(match, now, result.prediction);
   return {
     data: { ...result, prediction },
     cache: status === "FINISHED" ? "finished" as const

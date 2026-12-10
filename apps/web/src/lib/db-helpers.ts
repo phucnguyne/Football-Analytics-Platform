@@ -1,4 +1,7 @@
 import type { Prisma } from "@app/database";
+import { getCompetitionLeagueId } from "@/lib/competition-seasons";
+
+const premierLeagueId = getCompetitionLeagueId("PL");
 
 // Deliberately minimal response shape: API routes can use Prisma `select` rather
 // than materialising every database column solely to serialize a match response.
@@ -19,6 +22,10 @@ type MatchWithIncludes = {
   matchday: number | null;
   stage: string | null;
   lastUpdated: Date | null;
+  leagueId: number;
+  seasonId: number | null;
+  homeTeamId: number;
+  awayTeamId: number;
   homeTeam: TeamResponseFields;
   awayTeam: TeamResponseFields;
   score: {
@@ -37,11 +44,10 @@ type MatchWithIncludes = {
   winProbHome: number | null;
   winProbDraw: number | null;
   winProbAway: number | null;
+  winProbKey: string | null;
 };
 
 type MatchWithDetails = MatchWithIncludes & {
-  homeTeamId: number;
-  awayTeamId: number;
   rawData: Prisma.JsonValue | null;
   events: Array<{
     type: string;
@@ -69,6 +75,30 @@ type MatchEventWithCoordinates = MatchWithDetails["events"][number];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function matchPredictionScope(
+  match: Pick<MatchWithIncludes, "leagueId" | "seasonId" | "homeTeamId" | "awayTeamId" | "utcDate">,
+) {
+  return `league-poisson-v1:${match.leagueId}:${match.seasonId}:${match.homeTeamId}:${match.awayTeamId}:${match.utcDate.getTime()}:`;
+}
+
+function storedPrediction(m: MatchWithIncludes) {
+  if (m.winProbHome == null || (m.status !== "SCHEDULED" && m.status !== "TIMED")) return null;
+
+  if (m.league.id !== premierLeagueId) {
+    if (m.utcDate.getTime() <= Date.now() || m.seasonId == null ||
+        !m.winProbKey?.startsWith(matchPredictionScope(m)) || m.winProbDraw == null || m.winProbAway == null) return null;
+    return { homeWin: m.winProbHome, draw: m.winProbDraw, awayWin: m.winProbAway };
+  }
+
+  // Older Premier League list data can contain decimal probabilities.
+  const factor = m.winProbHome <= 1 ? 100 : 1;
+  return {
+    homeWin: Math.round(m.winProbHome * factor * 10) / 10,
+    draw: Math.round((m.winProbDraw ?? 0) * factor * 10) / 10,
+    awayWin: Math.round((m.winProbAway ?? 0) * factor * 10) / 10,
+  };
 }
 
 /** Convert a Prisma Team row to football-data.org API shape */
@@ -136,21 +166,7 @@ export function toMatchResponse(m: MatchWithIncludes) {
       name: m.league.name,
       emblem: m.league.emblem,
     },
-    // Only show prediction for upcoming matches — not for live/finished where score is real
-    prediction:
-      m.winProbHome != null &&
-      (m.status === "SCHEDULED" || m.status === "TIMED")
-        ? (() => {
-            // Normalize: if stored as decimal (0–1) convert to percentage. Poisson lib returns % already.
-            const h = m.winProbHome!;
-            const factor = h <= 1 ? 100 : 1;
-            return {
-              homeWin: Math.round(h * factor * 10) / 10,
-              draw: Math.round((m.winProbDraw ?? 0) * factor * 10) / 10,
-              awayWin: Math.round((m.winProbAway ?? 0) * factor * 10) / 10,
-            };
-          })()
-        : null,
+    prediction: storedPrediction(m),
   };
 }
 
