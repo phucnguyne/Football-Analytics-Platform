@@ -155,7 +155,6 @@ Deno.serve(async (request) => {
     });
     if (result.error) throw result.error;
 
-    await dispatchMatchPush();
     return Response.json({ ok: true, ...result.data, date: today, providerRequests: Math.ceil(ids.length / batchSize) });
   } catch (error) {
     console.error("live sync failed", error);
@@ -163,5 +162,7 @@ Deno.serve(async (request) => {
       { error: "sync failed" },
       { status: 500 },
     );
+  } finally {
+    await dispatchMatchPush();
   }
 });

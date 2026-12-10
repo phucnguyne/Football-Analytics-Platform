@@ -268,7 +268,8 @@ for (const [path, summary] of [
   tag: 'Authentication', body: { anyOf: [accountCodeBody, accountTokenBody] }, failures: [400, 403, 429, 503],
 })
 add('/api/internal/push', 'post', 'Dispatch queued push alerts as the live-sync worker', {
-  tag: 'Notifications', access: 'push', schema: object({ sent: integer }),
+  tag: 'Notifications', access: 'push',
+  schema: object({ sent: integer, queue: nullable(object({ pending: integer, retrying: integer, expired: integer })) }),
 })
 
 const csrfFields = { csrfToken: text, callbackUrl: text }

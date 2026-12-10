@@ -1,17 +1,19 @@
 import type { PrismaClient } from '@prisma/client'
 import { sendNotification } from 'web-push'
 
+const pushMaxAgeMs = 10 * 60_000
+
 export async function deliverMatchPush(prisma: PrismaClient) {
   const subject = process.env.VAPID_SUBJECT
   const publicKey = process.env.VAPID_PUBLIC_KEY
   const privateKey = process.env.VAPID_PRIVATE_KEY
-  if (!subject || !publicKey || !privateKey) return 0
+  if (!subject || !publicKey || !privateKey) return { sent: 0, queue: null }
 
   const now = new Date()
-  const fresh = new Date(now.getTime() - 10 * 60_000)
-  const expired = new Date(now.getTime() - 7 * 24 * 60 * 60_000)
+  const fresh = new Date(now.getTime() - pushMaxAgeMs)
+  const retainedSince = new Date(now.getTime() - 7 * 24 * 60 * 60_000)
   await prisma.pushSubscription.deleteMany({ where: { session: { expires: { lte: now } } } })
-  await prisma.pushDelivery.deleteMany({ where: { createdAt: { lt: expired } } })
+  await prisma.pushDelivery.deleteMany({ where: { createdAt: { lt: retainedSince } } })
   const rows = await prisma.pushDelivery.findMany({
     where: { sentAt: null, availableAt: { lte: now }, createdAt: { gte: fresh },
       subscription: { session: { expires: { gt: now } } } },
@@ -65,5 +67,17 @@ export async function deliverMatchPush(prisma: PrismaClient) {
     }))
   }
 
-  return sent
+  const measuredAt = new Date()
+  const cutoff = new Date(measuredAt.getTime() - pushMaxAgeMs)
+  const [queue] = await prisma.$queryRaw<{ pending: number; retrying: number; expired: number }[]>`
+    SELECT
+      count(*) FILTER (WHERE d."createdAt" >= ${cutoff})::int AS pending,
+      count(*) FILTER (WHERE d."createdAt" >= ${cutoff} AND d.attempts > 0)::int AS retrying,
+      count(*) FILTER (WHERE d."createdAt" < ${cutoff})::int AS expired
+    FROM push_deliveries d
+    JOIN push_subscriptions p ON p.id = d."subscriptionId"
+    JOIN sessions s ON s.id = p."sessionId"
+    WHERE d."sentAt" IS NULL AND s.expires > ${measuredAt}
+  `
+  return { sent, queue }
 }

@@ -17,5 +17,9 @@ export async function POST(request: Request) {
   if (secret.length !== candidate.length || !timingSafeEqual(secret, candidate)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
-  return NextResponse.json({ sent: await deliverMatchPush(prisma) })
+  const result = await deliverMatchPush(prisma)
+  if (result.sent || result.queue?.pending || result.queue?.expired) {
+    console.info(JSON.stringify({ event: 'match_push_dispatch', ...result }))
+  }
+  return NextResponse.json(result)
 }
