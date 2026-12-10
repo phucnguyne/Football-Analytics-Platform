@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import { hasMatchStats, isHistoricalEventMatch, readMatchCoverage } from '@app/database/src/match-coverage'
+import { hasMatchStats, isHistoricalEventMatch, readVerifiedMatchStatistics } from '@app/database/src/match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { getVerifiedArchiveStatistics } from '@/lib/football-data-uk'
 import type { MatchStatistics } from '@/types/football-data'
@@ -97,8 +97,7 @@ export async function GET(
       fouls: { home: home?.fouls ?? null, away: away?.fouls ?? null },
     }
 
-    const snapshot = readMatchCoverage(match.rawData).statistics
-    const saved = hasMatchStats(snapshot?.values) ? snapshot : undefined
+    const saved = readVerifiedMatchStatistics(match.rawData)
     const historical = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
     const statsBomb = historical && !saved && !hasMatchStats(storedStats)
       ? (await loadStatsBombCoverage(match)).statistics : undefined

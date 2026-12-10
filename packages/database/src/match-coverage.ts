@@ -138,6 +138,11 @@ export function readMatchCoverage(raw: unknown): MatchCoverage {
   return coverage && typeof coverage === 'object' && !Array.isArray(coverage) ? coverage as MatchCoverage : {}
 }
 
+export function readVerifiedMatchStatistics(raw: unknown) {
+  const statistics = readMatchCoverage(raw).statistics
+  return statistics && hasMatchStats(statistics.values) ? statistics : undefined
+}
+
 export function isHistoricalEventMatch(raw: unknown): boolean {
   if (raw == null) return true
   return typeof raw === 'object' && !Array.isArray(raw) && !('id' in raw)
