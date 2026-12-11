@@ -20,6 +20,7 @@ const write = process.argv.includes('--write')
 const watch = process.argv.includes('--watch')
 const currentSeason = process.argv.includes('--current-season')
 const latestFirst = process.argv.includes('--latest-first')
+const extended = process.argv.includes('--extended')
 const budget = Number(argument('requests') ?? 80)
 const db = new PrismaClient()
 const team = { select: { id: true, name: true, shortName: true } } as const
@@ -29,15 +30,43 @@ function mergeCoverage(previous: MatchCoverage, incoming: MatchCoverage) {
   const result = { ...incoming }
   if (previous.lineups && incoming.lineups) {
     const teams = new Map(previous.lineups.values.map((entry) => [entry.teamId, entry]))
-    for (const entry of incoming.lineups.values) {
-      if ((teams.get(entry.teamId)?.players.length ?? 0) < entry.players.length) teams.set(entry.teamId, entry)
+    if (previous.lineups.source === incoming.lineups.source) {
+      for (const entry of incoming.lineups.values) {
+        const saved = teams.get(entry.teamId)
+        const starters = saved && saved.players.length >= entry.players.length ? saved : entry
+        const bench = (entry.bench?.length ?? 0) >= (saved?.bench?.length ?? 0) ? entry.bench : saved?.bench
+        teams.set(entry.teamId, { ...starters, ...(bench && { bench }) })
+      }
+      result.lineups = { ...incoming.lineups, values: [...teams.values()] }
+    } else if (previous.lineups.values.some((saved) => !incoming.lineups?.values.some((entry) =>
+      entry.teamId === saved.teamId && entry.players.length >= saved.players.length &&
+      (entry.bench?.length ?? 0) >= (saved.bench?.length ?? 0)))) {
+      delete result.lineups
     }
-    result.lineups = { ...incoming.lineups, values: [...teams.values()] }
   }
   if (previous.events && incoming.events && previous.events.values.length > incoming.events.values.length) delete result.events
   if (previous.statistics && incoming.statistics &&
     Object.keys(previous.statistics.values).length > Object.keys(incoming.statistics.values).length) delete result.statistics
+  if (previous.statistics && incoming.statistics && previous.statistics.source === incoming.statistics.source) {
+    const values = { ...previous.statistics.values }
+    for (const key of Object.keys(incoming.statistics.values) as (keyof typeof values)[]) {
+      const pair = incoming.statistics.values[key]
+      const saved = values[key]
+      if (pair) values[key] = { home: pair.home ?? saved?.home ?? null, away: pair.away ?? saved?.away ?? null }
+    }
+    result.statistics = { ...incoming.statistics, values }
+  }
   return result
+}
+
+function hasBench(coverage: MatchCoverage) {
+  return coverage.lineups?.values.filter(({ bench }) => bench?.length).length === 2
+}
+
+function hasCards(coverage: MatchCoverage) {
+  const values = coverage.discipline?.values ?? coverage.statistics?.values
+  return [values?.yellowCards, values?.redCards]
+    .every((pair) => pair?.home != null && pair.away != null)
 }
 
 async function runCycle() {
@@ -65,7 +94,8 @@ async function runCycle() {
     if (recentHours !== undefined && age > recentHours * HOUR) continue
     const saved = readMatchCoverage(fixture.rawData)
     const fields = matchCoverageCounts(saved)
-    const covered = source === 'archive' ? fields.statistics : fields.statistics && fields.events && fields.lineups
+    const covered = source === 'archive' ? fields.statistics && (!extended || hasCards(saved))
+      : fields.statistics && fields.events && fields.lineups && (!extended || (hasBench(saved) && hasCards(saved)))
     const retryInterval = age < 24 * HOUR ? 30 * 60_000 : 12 * HOUR
     const checkedRecently = source !== 'archive' && now - Date.parse(saved[checkedKey] ?? '') < retryInterval
     if (!fixture.season || (!matchId && (covered || checkedRecently))) continue
@@ -103,7 +133,7 @@ async function runCycle() {
     if (!Object.keys(patch).length || (write && !(await saveMatchCoverage(db, fixture, patch)))) return
     savedById.set(fixture.id, { ...previous, ...patch })
     const fields = matchCoverageCounts(patch)
-    if (fields.statistics || fields.events || fields.lineups) enriched.add(fixture.id)
+    if (fields.statistics || fields.events || fields.lineups || patch.discipline) enriched.add(fixture.id)
   }
 
   try {
@@ -119,7 +149,15 @@ async function runCycle() {
         const results = parseFootballResultsCsv(await response.text())
         for (const fixture of rows) {
           const values = verifiedArchiveStatistics(fixture, results)
-          if (values) await save(fixture, { statistics: { source: 'football-data.co.uk', values } })
+          if (!values) continue
+          const source = 'football-data.co.uk'
+          const hasStats = matchCoverageCounts(savedById.get(fixture.id) ?? {}).statistics
+          const { yellowCards, redCards } = values
+          const haveCardCounts = [yellowCards, redCards].some((pair) => pair?.home != null || pair?.away != null)
+          await save(fixture, {
+            ...(!hasStats && { statistics: { source, values } }),
+            ...(haveCardCounts && { discipline: { source, values: { yellowCards, redCards } } }),
+          })
         }
       } else if (highlightly) {
         const linkFor = (fixture: Fixture) => {
@@ -162,14 +200,15 @@ async function runCycle() {
             await save(fixture, { highlightlyCheckedAt: new Date().toISOString() })
             continue
           }
-          const previous = matchCoverageCounts(savedById.get(fixture.id) ?? {})
-          if (matchId || !previous.statistics || !previous.events) {
+          const saved = savedById.get(fixture.id) ?? {}
+          const previous = matchCoverageCounts(saved)
+          if (matchId || !previous.statistics || !previous.events || (extended && !hasCards(saved))) {
             const detail = await highlightly.details(link.id)
             if (detail && matchesHighlightlyFixture(fixture, detail, group.league.name)) {
               await save(fixture, highlightlyCoverage(fixture, detail))
             }
           }
-          if (!previous.lineups) {
+          if (!previous.lineups || (extended && !hasBench(saved))) {
             const lineups = await highlightly.lineups(link.id)
             const detail = {
               id: link.id, date: fixture.utcDate.toISOString(),

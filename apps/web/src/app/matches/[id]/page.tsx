@@ -25,7 +25,7 @@ import { TacticalInsights, type TacticalData } from "@/components/tactics/Tactic
 import { applyLiveSubstitutions, matchEvents } from "@/lib/match-detail";
 import { isPlaceholderPlayerName } from "@/lib/data-source";
 import { hasMatchStats } from "@app/database/src/match-coverage";
-import type { FootballDataLineupPlayer, FootballDataMatchDetail, FootballDataMatchEvent, MatchStatistics } from "@/types/football-data";
+import type { FootballDataBenchPlayer, FootballDataLineupPlayer, FootballDataMatchDetail, FootballDataMatchEvent, MatchStatistics } from "@/types/football-data";
 
 const MomentumGraph = dynamic(() => import("@/components/matches/MomentumGraph").then((module) => module.MomentumGraph), { ssr: false });
 const ShotMap = dynamic(() => import("@/components/matches/ShotMap").then((module) => module.ShotMap), { ssr: false });
@@ -33,11 +33,12 @@ const ShotMap = dynamic(() => import("@/components/matches/ShotMap").then((modul
 type MatchStats = MatchStatistics & {
   available: boolean;
   source?: string;
+  cardSource?: string;
   momentum?: { minute: number; value: number }[];
 };
 type SupplementalDetails = {
   events: FootballDataMatchEvent[];
-  lineups?: { teamId: number; formation?: string; players: FootballDataLineupPlayer[] }[];
+  lineups?: { teamId: number; formation?: string; players: FootballDataLineupPlayer[]; bench?: FootballDataBenchPlayer[] }[];
 };
 
 function isLive(status: string | undefined) {
@@ -138,7 +139,9 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
     const provider = supplements?.lineups?.find((entry) => entry.teamId === team.id);
     const lineup = official?.length ? official : provider?.players ?? saved?.lineup.filter((player) => player.isStarter);
     const formation = team.formation ?? provider?.formation ?? (saved?.formation ? String(saved.formation).split("").join("-") : undefined);
-    const squad = { ...team, lineup, formation };
+    const officialBench = team.bench?.filter((player) => player.name && !isPlaceholderPlayerName(player.name));
+    const bench = officialBench?.length ? officialBench : provider?.bench ?? saved?.lineup.filter((player) => !player.isStarter);
+    const squad = { ...team, lineup, formation, bench };
     return playing ? applyLiveSubstitutions(squad, events) : squad;
   }).filter((team) => team.lineup?.length);
   const form = [
@@ -224,7 +227,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
       <Suspense><SharedPrediction /></Suspense>
       {beforeKickoff && positiveId && <MatchPredictionForm matchId={Number(id)} />}
       {beforeKickoff && match.prediction && (
-        <AlgorithmicPrediction prediction={match.prediction} homeTeamName={match.homeTeam.shortName || match.homeTeam.name} awayTeamName={match.awayTeam.shortName || match.awayTeam.name} />
+        <AlgorithmicPrediction prediction={match.prediction} inputs={match.predictionInputs} homeTeamName={match.homeTeam.shortName || match.homeTeam.name} awayTeamName={match.awayTeam.shortName || match.awayTeam.name} />
       )}
 
       {sections.length > 1 && (
@@ -239,7 +242,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
         <div className="min-w-0 space-y-5">
           {matchStatistics && (
-            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} cardSource={stats?.cardSource} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
           {hasStarted && !hasStatistics && !loadingStats && (
             <p role="status" className="text-sm text-muted-foreground">{t(statsFailed ? "statisticsLoadFailed" : "statisticsUnavailable")}</p>

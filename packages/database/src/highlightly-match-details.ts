@@ -8,9 +8,11 @@ type ProviderEvent = {
   team?: Team; time?: string; type?: string; player?: string; playerId?: number
   assist?: string; substituted?: string; assistingPlayerId?: number
 }
+type LineupPlayer = { id?: number; name: string; number?: number; position?: string }
 type ProviderLineup = Team & {
   formation?: string
-  initialLineup?: { id: number; name: string; number?: number; position?: string }[][]
+  initialLineup?: LineupPlayer[][]
+  substitutes?: LineupPlayer[]
 }
 type ProviderStatistic = { team?: Team; statistics?: { displayName: string; value: unknown }[] }
 export type HighlightlyMatch = {
@@ -56,6 +58,8 @@ const statNames = {
   shotsOnTarget: ['shots on target', 'shots on goal'],
   corners: ['corners', 'corner kicks'],
   fouls: ['fouls', 'fouls committed'],
+  yellowCards: ['yellow cards'],
+  redCards: ['red cards'],
 }
 
 function parseNumber(raw: unknown, possession: boolean) {
@@ -128,7 +132,13 @@ export function highlightlyCoverage(local: CoverageFixture, match: HighlightlyMa
       return person ? [{ ...person, position: entry.position, shirtNumber: entry.number }] : []
     })
     if (!players.length) return []
-    return [{ teamId: local[property].id, formation: team.formation, players }]
+    const bench = team.substitutes?.flatMap((entry) => {
+      const name = entry.name?.trim()
+      if (!name) return []
+      const identified = player(entry.id, name)
+      return [{ ...identified, name, position: entry.position, shirtNumber: entry.number }]
+    })
+    return [{ teamId: local[property].id, formation: team.formation, players, ...(bench?.length && { bench }) }]
   })
   if (confirmed.length) coverage.lineups = { source: 'highlightly', values: confirmed }
   return coverage

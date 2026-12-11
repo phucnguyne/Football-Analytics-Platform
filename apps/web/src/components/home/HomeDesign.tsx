@@ -20,7 +20,7 @@ import type { HomeReview } from '@/services/home-review.service'
 import { cn } from '@/lib/utils'
 
 const numberText = (value: number | null | undefined) => value ?? '—'
-const statLabels = { possession: 'possession', shots: 'shots', shotsOnTarget: 'onTarget', corners: 'corners', fouls: 'fouls' } as const
+const statLabels = { possession: 'possession', shots: 'shots', shotsOnTarget: 'onTarget', corners: 'corners', fouls: 'fouls', yellowCards: 'yellowCard', redCards: 'redCard' } as const
 const statSources = { highlightly: 'Highlightly', 'api-football': 'API-Football', 'football-data.co.uk': 'Football-data.co.uk',
   'statsbomb-open-data': 'StatsBomb Open Data' } as const
 

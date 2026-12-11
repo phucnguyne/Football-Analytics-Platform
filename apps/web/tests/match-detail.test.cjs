@@ -124,9 +124,10 @@ test('opening a past scheduled match with no synced result makes no provider req
 })
 
 test('concurrent Premier League match pages share one history load and fit', async () => {
-  prisma.match.findUnique.mockResolvedValueOnce({ ...match, utcDate: new Date(Date.now() + 86_400_000) })
+  const upcoming = { ...match, leagueId: match.league.id, seasonId: null, utcDate: new Date(Date.now() + 86_400_000) }
+  prisma.match.findUnique.mockResolvedValueOnce(upcoming)
     .mockResolvedValueOnce({
-      ...match, id: 43, utcDate: new Date(Date.now() + 86_400_000), homeTeam: awayTeam, awayTeam: homeTeam,
+      ...upcoming, id: 43, homeTeam: awayTeam, awayTeam: homeTeam,
     })
   prisma.match.findMany.mockClear()
   prisma.match.findMany.mockResolvedValue([])
@@ -417,4 +418,41 @@ test('sums the three reported shot categories when Highlightly omits total shots
     shots: { home: 10, away: null },
     shotsOnTarget: { home: 7, away: 0 },
   })
+})
+
+test('Highlightly keeps the named bench separate and preserves reported zero cards', () => {
+  const detail = { homeTeam, awayTeam, statistics: [
+    { team: homeTeam, statistics: [{ displayName: 'Red Cards', value: 0 }] },
+  ] }
+  const coverage = highlightlyCoverage(match, detail, { homeTeam: {
+    ...homeTeam, initialLineup: [[{ id: 91, name: 'Starter', number: 1 }]],
+    substitutes: [{ name: 'Reserve', number: 12 }, { name: '\u0020' }],
+  } })
+  expect(coverage.statistics.values.redCards).toEqual({ home: 0, away: null })
+  expect(coverage.lineups.values).toMatchObject([{
+    players: [{ id: 91, name: 'Starter' }], bench: [{ name: 'Reserve', shirtNumber: 12 }],
+  }])
+})
+
+test('fixture prediction uses complete discipline records in the season sample', async () => {
+  const fixture = { ...match, leagueId: 2, league: { id: 2, name: 'Premier League' }, seasonId: 5,
+    utcDate: new Date(Date.now() + 86_400_000) }
+  const results = Array.from({ length: 10 }, (_, index) => ({
+    homeTeamId: 1, awayTeamId: 2, score: { homeTeamGoals: 2, awayTeamGoals: 1 },
+    rawData: { [MATCH_COVERAGE_KEY]: { discipline: { source: 'football-data.co.uk', values: {
+      yellowCards: { home: 2, away: 3 }, redCards: { home: 0, away: index === 0 ? null : 0 },
+    } } } },
+  }))
+  prisma.match.findUnique.mockResolvedValueOnce(fixture)
+  prisma.match.findMany.mockImplementation(async ({ where }) => where.seasonId === 5 ? results : [])
+  try {
+    const prediction = await getMatchDetail(fixture.id)
+    expect(prediction.data.predictionInputs).toMatchObject({
+      expectedGoals: { home: expect.any(Number), away: expect.any(Number) }, source: 'premier-league-history',
+      cards: { yellowCards: { average: 5, matches: 10, sources: ['football-data.co.uk'] } },
+    })
+    expect(prediction.data.predictionInputs.cards.redCards).toBeUndefined()
+  } finally {
+    prisma.match.findMany.mockReset()
+  }
 })

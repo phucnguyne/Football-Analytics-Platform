@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import { hasMatchStats, isHistoricalEventMatch, readVerifiedMatchStatistics } from '@app/database/src/match-coverage'
+import { hasMatchStats, isHistoricalEventMatch, readVerifiedMatchCards, readVerifiedMatchStatistics } from '@app/database/src/match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { getVerifiedArchiveStatistics } from '@/lib/football-data-uk'
 import type { MatchStatistics } from '@/types/football-data'
@@ -95,6 +95,8 @@ export async function GET(
       shotsOnTarget: { home: home?.shotsOnTarget ?? null, away: away?.shotsOnTarget ?? null },
       corners: { home: home?.corners ?? null, away: away?.corners ?? null },
       fouls: { home: home?.fouls ?? null, away: away?.fouls ?? null },
+      yellowCards: { home: home?.yellowCards ?? null, away: away?.yellowCards ?? null },
+      redCards: { home: home?.redCards ?? null, away: away?.redCards ?? null },
     }
 
     const saved = readVerifiedMatchStatistics(match.rawData)
@@ -103,7 +105,13 @@ export async function GET(
       ? (await loadStatsBombCoverage(match)).statistics : undefined
     const archive = match.status === 'FINISHED' && match.season && !saved && !statsBomb && !hasMatchStats(storedStats)
       ? await getVerifiedArchiveStatistics(match, match.league, match.season).catch(() => undefined) : undefined
-    const stats = saved?.values ?? statsBomb?.values ?? archive ?? storedStats
+    const baseStats = saved?.values ?? statsBomb?.values ?? archive ?? storedStats
+    const cards = readVerifiedMatchCards(match.rawData)
+    const stats = {
+      ...baseStats,
+      yellowCards: cards?.values.yellowCards ?? baseStats.yellowCards ?? storedStats.yellowCards,
+      redCards: cards?.values.redCards ?? baseStats.redCards ?? storedStats.redCards,
+    }
     const source = saved?.source ?? statsBomb?.source ?? (archive ? 'football-data.co.uk' : 'database')
 
     // Determine the last event minute to know how far the match ran
@@ -126,6 +134,7 @@ export async function GET(
       ...stats,
       available: hasMatchStats(stats),
       source: hasMatchStats(stats) ? source : 'unavailable',
+      ...(cards && cards.source !== source && { cardSource: cards.source }),
       momentum,
       momentumProvenance: momentumEvents.length ? 'real' : 'unavailable',
     })

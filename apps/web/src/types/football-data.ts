@@ -1,4 +1,6 @@
 /** Typed subset of football-data.org responses used by the web application. */
+import type { MatchDetailSource } from '@app/database/src/match-coverage'
+
 export interface FootballDataTeam {
   id: number
   name: string
@@ -11,10 +13,10 @@ export interface FootballDataTeam {
   clubColors?: string | null
   address?: string | null
   website?: string | null
-  coach?: FootballDataPerson
+  coach?: FootballDataCoach
   formation?: string | null
   lineup?: FootballDataLineupPlayer[]
-  bench?: FootballDataLineupPlayer[]
+  bench?: FootballDataBenchPlayer[]
 }
 
 export interface FootballDataPerson {
@@ -27,6 +29,10 @@ export interface FootballDataPerson {
   photo?: string | null
 }
 
+export interface FootballDataCoach extends FootballDataPerson {
+  career?: { name: string; from?: string; to?: string }[]
+}
+
 export interface FootballDataLineupPlayer {
   id: number
   profileId?: string | number
@@ -34,6 +40,8 @@ export interface FootballDataLineupPlayer {
   position?: string | null
   shirtNumber?: number | null
 }
+
+export type FootballDataBenchPlayer = Omit<FootballDataLineupPlayer, 'id'> & { id?: number }
 
 export interface FootballDataTeamDetail extends FootballDataTeam {
   squad?: FootballDataPerson[]
@@ -106,6 +114,8 @@ export interface MatchStatistics {
   shotsOnTarget?: MatchStatPair
   corners?: MatchStatPair
   fouls?: MatchStatPair
+  yellowCards?: MatchStatPair
+  redCards?: MatchStatPair
 }
 
 export interface MatchFormResult {
@@ -114,6 +124,14 @@ export interface MatchFormResult {
   opponent: Pick<FootballDataTeam, "id" | "name" | "shortName" | "crest">
   scored: number
   conceded: number
+}
+
+export interface MatchPredictionInputs {
+  expectedGoals: { home: number; away: number }
+  historyMatches: number
+  cutoff: string
+  source: 'premier-league-history' | 'season-results'
+  cards?: Partial<Record<'yellowCards' | 'redCards', { average: number; matches: number; sources: MatchDetailSource[] }>>
 }
 
 export interface FootballDataMatchDetail extends FootballDataMatch {
@@ -131,6 +149,7 @@ export interface FootballDataMatchDetail extends FootballDataMatch {
     draw: number
     awayWin: number
   } | null
+  predictionInputs?: MatchPredictionInputs
 }
 
 export interface FootballDataStanding {

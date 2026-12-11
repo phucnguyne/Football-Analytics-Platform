@@ -167,6 +167,22 @@ export function MatchLineups({ teams }: { teams: FootballDataTeam[] }) {
                 </li>
               ))}
             </ul>
+            {!!team.bench?.length && (
+              <>
+                <h4 className="border-y bg-muted/45 px-3 py-2 text-sm font-semibold">{t('bench')}</h4>
+                <ul className="divide-y">
+                  {team.bench.map((player) => {
+                    const profileId = player.profileId ?? player.id
+                    return (
+                      <li key={`${player.id ?? player.shirtNumber}:${player.name}`} className="flex items-baseline gap-2 px-2.5 py-1.5 text-sm">
+                        <span className="w-6 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{player.shirtNumber ?? ''}</span>
+                        {profileId ? <Link href={`/players/${profileId}`} className="text-primary hover:underline">{player.name}</Link> : player.name}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            )}
           </div>
         ))}
       </div>
