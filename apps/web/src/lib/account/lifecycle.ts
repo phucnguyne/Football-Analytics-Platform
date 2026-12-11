@@ -5,7 +5,7 @@ import prisma from '@app/database/src/client'
 import { env } from '@/lib/env'
 import { safeCallbackPath } from '@/lib/login-link'
 import { sealMail } from './mail-payload'
-import { hashPassword, validateNewPassword, verifyPassword } from './password'
+import { getNewPasswordError, hashPassword, verifyPassword } from './password'
 
 type Locale = 'vi' | 'en'
 const MINUTE = 60_000
@@ -127,7 +127,8 @@ export async function redeemAccountVerification(entry: Verification, password: s
   if (purpose === 'LEGACY_VERIFY') {
     if (!await verifyPassword(password, currentPassword)) return { error: 'invalidCredentials' } as const
   } else {
-    if (!await validateNewPassword(password)) return { error: 'invalidPassword' } as const
+    const error = await getNewPasswordError(password)
+    if (error) return { error }
     newPassword = await hashPassword(password)
   }
 

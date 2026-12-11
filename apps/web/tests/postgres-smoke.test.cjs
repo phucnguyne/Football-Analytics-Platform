@@ -1,4 +1,4 @@
-const { generateKeyPairSync, randomUUID } = require('node:crypto')
+const { createHash, generateKeyPairSync, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { createServer } = require('node:http')
 const { resolve } = require('node:path')
@@ -21,8 +21,10 @@ else test.skip('PostgreSQL smoke checks (set RUN_POSTGRES_SMOKE=1)', () => {})
 
 function runPostgresChecks() {
   const app = 'https://smoke.example'
-  const password = 'Smoke password with a unique pine umbrella and 37 trucks!'
-  const nextPassword = 'Smoke password with 93 frogs and a purple telescope!'
+  const password = 'mosslope'
+  const nextPassword = 'ricehill'
+  const compromisedPassword = 'password'
+  const compromisedDigest = createHash('sha1').update(compromisedPassword).digest('hex').toUpperCase()
   const origin = { origin: app, 'content-type': 'application/json' }
 
   describe('PostgreSQL smoke checks', () => {
@@ -121,6 +123,9 @@ function runPostgresChecks() {
       })
       global.fetch = jest.fn(async (url, options) => {
         if (String(url).startsWith('https://api.pwnedpasswords.com/range/')) {
+          if (String(url).endsWith(`/${compromisedDigest.slice(0, 5)}`)) {
+            return new Response(`${compromisedDigest.slice(5)}:1`)
+          }
           return new Response('0'.repeat(35) + ':0')
         }
         if (url === 'https://api.resend.com/emails') {
@@ -192,6 +197,9 @@ function runPostgresChecks() {
       expect((await send(auth.reset, confirmation)).status).toBe(400)
       expect((await send(auth.verify, { ...confirmation, email: email('other') })).status).toBe(400)
       expect((await send(auth.verify, confirmation, { ...origin, origin: 'https://other.example' })).status).toBe(403)
+      const tooShort = await send(auth.verify, { ...confirmation, password: password.slice(0, 7) })
+      expect(tooShort.status).toBe(400)
+      expect(await tooShort.json()).toEqual({ error: 'invalidPasswordLength' })
       const redemptions = await Promise.all([send(auth.verify, confirmation), send(auth.verify, confirmation)])
       expect(redemptions.map((response) => response.status).sort()).toEqual([200, 400])
       const success = redemptions.find((response) => response.ok)
@@ -230,6 +238,9 @@ function runPostgresChecks() {
       expect((await send(auth.forgot, { email: email('unknown') })).status).toBe(202)
       await sendAccountEmails()
       const reset = { email: address, code: readCode(address, 'Reset your password'), password: nextPassword }
+      const compromised = await send(auth.reset, { ...reset, password: compromisedPassword })
+      expect(compromised.status).toBe(400)
+      expect(await compromised.json()).toEqual({ error: 'invalidPassword' })
       expect((await send(auth.reset, reset)).status).toBe(200)
       expect((await send(auth.reset, reset)).status).toBe(400)
       expect(await prisma.pushSubscription.findUnique({ where: { endpoint: pushEndpoint } })).toBeNull()

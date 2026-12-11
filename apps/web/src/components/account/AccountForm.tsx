@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { useSearchParams } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import Link from 'next/link'
+import { hasValidNewPasswordLength, newPasswordLength } from '@/lib/account/password-length'
 import { safeCallbackPath, loginLink } from '@/lib/login-link'
 import { AuthFrame } from './AuthFrame'
 import { AuthModeSwitch } from './AuthModeSwitch'
@@ -16,7 +17,7 @@ import { Label } from '@/components/ui/label'
 
 type Mode = 'register' | 'forgot-password' | 'verify-email' | 'reset-password'
 type AccountFormProps = { mode: Mode; enabled: boolean; legacyEnabled?: boolean }
-const accountErrors = ['invalidEmail', 'invalidLink', 'invalidCode', 'invalidPassword', 'invalidCredentials', 'rateLimited', 'unavailable'] as const
+const accountErrors = ['invalidEmail', 'invalidLink', 'invalidCode', 'invalidPasswordLength', 'invalidPassword', 'invalidCredentials', 'rateLimited', 'unavailable'] as const
 type AccountError = typeof accountErrors[number]
 const subscribeToHash = (callback: () => void) => {
   window.addEventListener('hashchange', callback)
@@ -64,6 +65,10 @@ export function AccountFormCard({ mode, enabled, legacyEnabled = false }: Accoun
   const requestMode = recovery ? 'forgot-password' : 'register'
 
   async function send(confirm: boolean) {
+    if (confirm && !legacy && !hasValidNewPasswordLength(password)) {
+      setError('invalidPasswordLength')
+      return
+    }
     setError(null)
     setBusy(true)
     try {
@@ -110,14 +115,14 @@ export function AccountFormCard({ mode, enabled, legacyEnabled = false }: Accoun
     <Card className="auth-card">
       <CardHeader className="auth-card-header space-y-0">
         <h1 className="broadcast-title auth-card-title">{t(heading)}</h1>
-        <CardDescription>{t(hint)}</CardDescription>
+        <CardDescription>{t(hint, newPasswordLength)}</CardDescription>
       </CardHeader>
       {showModeSwitch && <AuthModeSwitch current="register" callbackUrl={callbackUrl} />}
       <form onSubmit={submit}>
         <CardContent className="auth-card-content">
           {signInPath ? <p role="status" className="text-sm">{t('confirmed')}</p> : (
             <>
-              {visibleError && <p role="alert" className="text-sm text-destructive">{t(visibleError)}</p>}
+              {visibleError && <p role="alert" className="text-sm text-destructive">{t(visibleError, newPasswordLength)}</p>}
               {accepted && <p role="status" className="text-sm">{t('accepted')}</p>}
               {available && (!confirming || token || codeFlow) && (
                 <>
