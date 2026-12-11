@@ -142,6 +142,21 @@ test('touch maps retain their season, source and distinct match count', async ()
   }))
 })
 
+test('a player shot map combines verified fixtures and uses one provider per fixture', async () => {
+  prisma.playerPitchPoint.findFirst.mockResolvedValueOnce({ season: 2026, source: 'SOCCER_DATA_SHOTS' })
+  prisma.playerPitchPoint.findMany.mockResolvedValueOnce([
+    { source: 'SOCCER_DATA_SHOTS', x: 83, y: 45, xG: 0.2, externalMatchId: '10' },
+    { source: 'UNDERSTAT_SHOTS', x: 81, y: 44, xG: 0.2, externalMatchId: '10' },
+    { source: 'UNDERSTAT_SHOTS', x: 88, y: 37, xG: 0.3, externalMatchId: '10' },
+    { source: 'SOCCER_DATA_SHOTS', x: 90, y: 52, xG: null, externalMatchId: '11' },
+  ])
+  const result = await heatmap.GET(request('/api/persons/1/heatmap?view=shots'), { params: Promise.resolve({ playerId: '1' }) })
+  expect(await result.json()).toMatchObject({
+    source: 'verified-shot-sources', matchCount: 2, season: 2026,
+    points: [{ x: 81, y: 44 }, { x: 88, y: 37 }, { x: 90, y: 52 }],
+  })
+})
+
 test('a transferred player uses the current club match sample when the latest other-club match has another source', async () => {
   const player = { id: 1, name: 'Verified Player', position: 'DEFENDER' }
   const current = { id: 20, name: 'Current Club' }
@@ -440,6 +455,28 @@ test('player career does not use unverified stats or invent a timeline on databa
   } finally {
     log.mockRestore()
   }
+})
+
+test('player career keeps dated memberships and verified clubs from both sources', async () => {
+  prisma.player.findUnique.mockResolvedValueOnce({
+    name: 'Player', stats: null,
+    teams: [{ from: new Date('2025-07-15T00:00Z'), to: null, team: { id: 2, name: 'Arsenal FC' } }],
+    seasonSnapshots: [{ season: { year: 2023 }, team: { id: 9, name: 'Former Club' }, metrics: { minutesPlayed: 100 } }],
+    soccerDataMatchStats: [{ teamId: 2, match: {
+      season: { year: 2026 }, homeTeam: { id: 7, name: 'Opponent' }, awayTeam: { id: 2, name: 'Arsenal FC' },
+    } }],
+  })
+  apiFootball.resolveApiFootballPlayerId.mockResolvedValueOnce(12)
+  apiFootball.getPlayerCareerTeams.mockResolvedValueOnce([
+    { team: { id: 42, name: 'Arsenal' }, seasons: [2025] },
+    { team: { id: 14, name: 'Debut Club' }, seasons: [2022] },
+  ])
+  const result = await career.GET(request('/api/persons/3/career'), { params: Promise.resolve({ playerId: '3' }) })
+  expect(await result.json()).toMatchObject({ clubs: [
+    { id: 2, name: 'Arsenal FC', from: '2025-07-15T00:00:00.000Z', seasons: [2026, 2025] },
+    { id: 9, name: 'Former Club', seasons: [2023] },
+    { id: 14, name: 'Debut Club', seasons: [2022], source: 'api-football' },
+  ] })
 })
 
 test('dashboard rejects an anonymous request before reading favorites', async () => {

@@ -89,6 +89,10 @@ function PlayersDirectory({ urlCompetition, urlTeamId }: { urlCompetition: strin
       </DesignPageHeader>
 
       <Container className="space-y-5 py-10">
+        {club && <Link href={`/teams/${club.id}?competition=${competition}`} className="inline-flex items-center gap-3 font-semibold hover:underline">
+          <TeamCrest team={club} size={36} />
+          {club.name}
+        </Link>}
         {(loadingTeams || isLoading) && <CardGridSkeleton />}
         {teamsError && <ErrorMessage onRetry={refetchTeams} />}
         {isError && <ErrorMessage onRetry={refetch} />}
@@ -111,6 +115,7 @@ function PlayersDirectory({ urlCompetition, urlTeamId }: { urlCompetition: strin
                 </span>
                 <PlayerPhoto
                   playerId={player.id}
+                  teamId={club ? Number(club.id) : undefined}
                   name={player.name}
                   photo={player.photo}
                   className="size-14 shrink-0 rounded-full border border-design-line"

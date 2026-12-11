@@ -28,7 +28,7 @@ export function PlayerCareerTimeline({ playerId, playerName }: { playerId: numbe
     <section className="space-y-4 rounded-2xl border bg-card p-6">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-xl font-bold">{t('career')}{playerName && ` · ${playerName}`}</h3>
-        <DataSourceLabel kind={clubs.length || seasonStats || verifiedSeasons?.length ? 'real' : 'unavailable'} detail={clubs[0]?.source === 'api-football' ? 'API-Football' : undefined} />
+        <DataSourceLabel kind={clubs.length || seasonStats || verifiedSeasons?.length ? 'real' : 'unavailable'} />
       </div>
       {history.isError && <button type="button" onClick={() => history.refetch()}>{common('retry')}</button>}
       {clubs.length ? (
@@ -36,10 +36,10 @@ export function PlayerCareerTimeline({ playerId, playerName }: { playerId: numbe
           {clubs.map((club, index) => (
             <li key={`${club.id}-${index}`} className="flex flex-wrap justify-between gap-2 py-2">
               <span className="font-medium">{club.name}</span>
-              <span className="text-sm text-muted-foreground">
-                {club.seasons.length ? club.seasons.join(', ') : club.from || club.to
-                  ? `${club.from ? date(club.from) : '—'} – ${club.to ? date(club.to) : '—'}`
-                  : '—'}
+              <span className="flex flex-wrap gap-2 text-sm text-muted-foreground">
+                {(club.from || club.to) && <span>{club.from ? date(club.from) : '—'} – {club.to ? date(club.to) : '—'}</span>}
+                {!!club.seasons.length && <span>{club.seasons.join(', ')}</span>}
+                {club.source === 'api-football' && <span>(API-Football)</span>}
               </span>
             </li>
           ))}
