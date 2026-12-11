@@ -134,6 +134,7 @@
     "scoredPredictions": "Graded",
     "signInPrompt": "Sign in to follow clubs and save match predictions.",
     "favoriteTeams": "Favorite teams",
+    "rankedTeam": "{name}, position {position} in {league}",
     "findTeams": "Browse teams",
     "noTeams": "Follow a team from its profile to see fixtures here.",
     "upcomingMatches": "Upcoming matches",

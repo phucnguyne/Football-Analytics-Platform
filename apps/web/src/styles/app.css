@@ -152,6 +152,39 @@
   mask-image: linear-gradient(135deg, transparent 42%, black);
 }
 
+.dashboard-panel {
+  @apply min-w-0 border border-design-line bg-design-panel p-4 sm:p-5;
+  scroll-margin-top: calc(var(--site-header-height) + 1rem);
+}
+
+.dashboard-panel-title {
+  @apply text-xl leading-tight font-black tracking-tight uppercase italic sm:text-2xl;
+}
+
+.dashboard-clubs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17.5rem, 30%)), 1fr));
+  gap: 1px;
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.dashboard-clubs > li {
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.dashboard-club-rank {
+  color: var(--accent-text);
+  font-size: clamp(2.625rem, 5vw, 4.75rem);
+  font-style: italic;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.065em;
+  -webkit-text-stroke: 1px currentColor;
+  -webkit-text-fill-color: transparent;
+}
+
 @utility design-slant {
   clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
 }

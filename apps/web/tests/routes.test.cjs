@@ -21,6 +21,7 @@ jest.mock('@app/database/src/client', () => ({
     match: { findMany: jest.fn() },
     liveFeedState: { findUnique: jest.fn().mockResolvedValue(null) },
     favorite: { findMany: jest.fn() },
+    prediction: { findMany: jest.fn() },
   },
 }))
 
@@ -445,6 +446,32 @@ test('dashboard rejects an anonymous request before reading favorites', async ()
   getUserId.mockResolvedValue(null)
   expect((await dashboard.GET()).status).toBe(401)
   expect(prisma.favorite.findMany).not.toHaveBeenCalled()
+})
+
+test('dashboard returns club crests and current domestic ranks for followed teams', async () => {
+  getUserId.mockResolvedValueOnce('user-1')
+  prisma.favorite.findMany.mockResolvedValueOnce([{ entityId: '12' }, { entityId: '36' }])
+  prisma.team.findMany.mockResolvedValueOnce([
+    { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png',
+      standings: [{ position: 5, season: { league: { name: 'La Liga' } } }] },
+    { id: 36, name: 'Other Club', shortName: 'Other', crest: null, standings: [] },
+  ])
+  prisma.match.findMany.mockResolvedValueOnce([])
+  prisma.prediction.findMany.mockResolvedValueOnce([])
+
+  const response = await dashboard.GET()
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
+  expect((await response.json()).teams).toEqual([
+    { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png', standing: { position: 5, league: 'La Liga' } },
+    { id: 36, name: 'Other Club', shortName: 'Other', crest: null, standing: null },
+  ])
+  const request = prisma.team.findMany.mock.calls[0][0]
+  expect(request.where).toEqual({ id: { in: [12, 36] } })
+  const rankQuery = request.select.standings
+  expect(rankQuery.take).toBe(1)
+  expect(rankQuery.where).toMatchObject({ type: 'TOTAL', season: { isCurrent: true } })
+  expect(rankQuery.where.season.league.OR[0].id.in).toContain(2014)
+  expect(rankQuery.where.season.league.OR[0].id.in).not.toContain(2001)
 })
 
 test('personal predictions reject values outside the supported choices', async () => {

@@ -136,7 +136,11 @@ add('/api/admin/users/{userId}', 'patch', 'Change an account role or revoke its 
 })
 add('/api/dashboard', 'get', 'Personal dashboard', {
   access: 'session', schema: object({
-    teams: list(ref('Team')), fixtures: list(ref('Match')), predictions: list(generic), pushPublicKey: nullable(text),
+    teams: list(object({
+      id, name: text, shortName: text, crest: nullable(text),
+      standing: nullable(object({ position: integer, league: text })),
+    })),
+    fixtures: list(ref('Match')), predictions: list(generic), pushPublicKey: nullable(text),
   }),
 })
 add('/api/openapi', 'get', 'OpenAPI document')

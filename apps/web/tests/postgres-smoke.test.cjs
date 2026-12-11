@@ -208,7 +208,9 @@ function runPostgresChecks() {
       await viewer(device1)
       expect((await stats.GET()).status).toBe(403)
       expect((await favorite.PUT(new Request(app, { method: 'PUT' }), teamContext)).status).toBe(200)
-      expect((await (await dashboard.GET()).json()).teams).toEqual([{ id: home, name: 'Smoke Home' }])
+      expect((await (await dashboard.GET()).json()).teams).toEqual([
+        { id: home, name: 'Smoke Home', shortName: 'H', crest: null, standing: null },
+      ])
       expect((await push.PUT(new Request(app, {
         method: 'PUT', body: JSON.stringify({ endpoint: pushEndpoint, keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) }, locale: 'en' }),
       }))).status).toBe(200)
@@ -454,7 +456,9 @@ function runPostgresChecks() {
       const user = await credentials(legacyEmail)
       expect(user.id).toBe(legacyId)
       await viewer(await issue(user))
-      expect((await (await dashboard.GET()).json()).teams).toEqual([{ id: away, name: 'Smoke Away' }])
+      expect((await (await dashboard.GET()).json()).teams).toEqual([
+        { id: away, name: 'Smoke Away', shortName: 'A', crest: null, standing: null },
+      ])
     }, 15_000)
 
     test('resending replaces a code and five incorrect guesses lock the active code', async () => {

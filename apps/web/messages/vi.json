@@ -134,6 +134,7 @@
     "scoredPredictions": "Đã có kết quả",
     "signInPrompt": "Đăng nhập để theo dõi đội bóng và lưu dự đoán trận đấu.",
     "favoriteTeams": "Đội bóng yêu thích",
+    "rankedTeam": "{name}, hạng {position} tại {league}",
     "findTeams": "Xem danh sách đội",
     "noTeams": "Theo dõi đội bóng từ trang của đội để xem lịch thi đấu tại đây.",
     "upcomingMatches": "Trận đấu sắp tới",
