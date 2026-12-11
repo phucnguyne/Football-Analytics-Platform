@@ -1,3 +1,12 @@
+export interface CoachCareerEntry {
+  name: string
+  from?: string
+  to?: string
+  role?: 'head-coach' | 'assistant-coach'
+  teamId?: number
+  source?: { name: string; url: string }
+}
+
 export interface Team {
   id: string
   name: string
@@ -18,6 +27,6 @@ export interface Team {
     dateOfBirth?: string
     nationality?: string
     photo?: string
-    career?: { name: string; from?: string; to?: string }[]
+    career?: CoachCareerEntry[]
   }
 }

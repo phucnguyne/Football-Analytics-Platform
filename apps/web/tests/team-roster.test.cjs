@@ -18,6 +18,7 @@ const prisma = require('@app/database/src/client').default
 const { getApiFootballTeamSquad } = require('@/lib/api-football')
 const { GET } = require('@/app/api/persons/route')
 const { GET: photo } = require('@/app/api/persons/[playerId]/photo/route')
+const { GET: teamDetails } = require('@/app/api/teams/[teamId]/route')
 
 const team = { id: 57, name: 'Arsenal FC', shortName: 'Arsenal', crest: null }
 const officialPlayer = { id: 101, name: 'Martin Ødegaard', position: 'Midfielder' }
@@ -216,4 +217,28 @@ test('coach photo and career use the verified person from the matched club', asy
   await expect(getApiFootballTeamAndSquad('Arsenal FC', undefined, 39, { name: 'Mikel Arteta', dateOfBirth: '1982-03-26' }))
     .resolves.toMatchObject({ coach: { photo, career: [{ name: 'Arsenal', from: '2019-12-20' }] } })
   expect(String(global.fetch.mock.calls[2][0])).toBe('https://squad.example/coachs?team=42')
+})
+
+test('the Arsenal team API supplies the verified coach profile if API-Football returns no team', async () => {
+  const coach = { id: 179744, name: 'Mikel Arteta', dateOfBirth: '1982-03-26', nationality: 'Spain' }
+  const params = { params: Promise.resolve({ teamId: '57' }) }
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [] })
+  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+    ? { ...team, coach } : { response: [] }))
+
+  const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), params)
+  expect(response.status).toBe(200)
+  expect((await response.json()).coach).toMatchObject({
+    id: coach.id,
+    photo: 'https://media.api-sports.io/football/coachs/7248.png',
+    career: [
+      { name: 'Arsenal', role: 'head-coach', from: '2019-12-20' },
+      { name: 'Manchester City', role: 'assistant-coach', from: '2016-07', to: '2019-12-20' },
+    ],
+  })
+
+  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+    ? { ...team, coach: { ...coach, id: coach.id + 1 } } : { response: [] }))
+  const differentCoach = await teamDetails(new NextRequest('http://localhost/api/teams/57'), params)
+  expect((await differentCoach.json()).coach.photo).toBeUndefined()
 })

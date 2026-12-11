@@ -1,5 +1,6 @@
 /** Typed subset of football-data.org responses used by the web application. */
 import type { MatchDetailSource } from '@app/database/src/match-coverage'
+import type { CoachCareerEntry } from '@app/types'
 
 export interface FootballDataTeam {
   id: number
@@ -30,7 +31,7 @@ export interface FootballDataPerson {
 }
 
 export interface FootballDataCoach extends FootballDataPerson {
-  career?: { name: string; from?: string; to?: string }[]
+  career?: CoachCareerEntry[]
 }
 
 export interface FootballDataLineupPlayer {
