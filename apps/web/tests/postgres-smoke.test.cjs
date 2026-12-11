@@ -208,7 +208,9 @@ function runPostgresChecks() {
       await viewer(device1)
       expect((await stats.GET()).status).toBe(403)
       expect((await favorite.PUT(new Request(app, { method: 'PUT' }), teamContext)).status).toBe(200)
-      expect((await (await dashboard.GET()).json()).teams).toEqual([{ id: home, name: 'Smoke Home' }])
+      expect((await (await dashboard.GET()).json()).teams).toEqual([
+        { id: home, name: 'Smoke Home', shortName: 'H', crest: null, standing: null },
+      ])
       expect((await push.PUT(new Request(app, {
         method: 'PUT', body: JSON.stringify({ endpoint: pushEndpoint, keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) }, locale: 'en' }),
       }))).status).toBe(200)
@@ -369,12 +371,18 @@ function runPostgresChecks() {
         expect(goal).toMatchObject({ sentAt: null, attempts: 1 })
         expect(goal.availableAt.getTime()).toBeGreaterThanOrEqual(started + 60_000)
         expect(goal.availableAt.getTime()).toBeLessThanOrEqual(Date.now() + 60_000)
-        expect(await (await dispatch()).json()).toEqual({ sent: 0 })
+        expect(await (await dispatch()).json()).toEqual({
+          sent: 0, queue: { pending: 1, retrying: 1, expired: 0 },
+        })
         await prisma.pushDelivery.update({
           where: { subscriptionId_eventKey: goalKey }, data: { availableAt: new Date(0) },
         })
-        expect(await (await dispatch()).json()).toEqual({ sent: 1 })
-        expect(await (await dispatch()).json()).toEqual({ sent: 0 })
+        expect(await (await dispatch()).json()).toEqual({
+          sent: 1, queue: { pending: 0, retrying: 0, expired: 0 },
+        })
+        expect(await (await dispatch()).json()).toEqual({
+          sent: 0, queue: { pending: 0, retrying: 0, expired: 0 },
+        })
         expect(countByTitle('Bàn thắng')).toBe(2)
         expect(countByTitle('Kết quả chung cuộc')).toBe(1)
         expect(await prisma.pushDelivery.findUniqueOrThrow({ where: { subscriptionId_eventKey: goalKey } }))
@@ -405,12 +413,18 @@ function runPostgresChecks() {
           if (subscription.endpoint === revoked.endpoint) throw Object.assign(new Error('Expired subscription'), { statusCode: 410 })
           return { statusCode: 201 }
         })
-        expect(await (await dispatch()).json()).toEqual({ sent: 100 })
+        expect(await (await dispatch()).json()).toEqual({
+          sent: 100, queue: { pending: 4, retrying: 0, expired: 1 },
+        })
         const sentTags = () => sendNotification.mock.calls.map(([, payload]) => JSON.parse(payload).tag)
         expect(sentTags()).toHaveLength(100)
         expect(sentTags()).not.toContain('backlog-100')
-        expect(await (await dispatch()).json()).toEqual({ sent: 3 })
-        expect(await (await dispatch()).json()).toEqual({ sent: 0 })
+        expect(await (await dispatch()).json()).toEqual({
+          sent: 3, queue: { pending: 0, retrying: 0, expired: 1 },
+        })
+        expect(await (await dispatch()).json()).toEqual({
+          sent: 0, queue: { pending: 0, retrying: 0, expired: 1 },
+        })
         expect(sentTags()).toHaveLength(104)
         expect(new Set(sentTags()).size).toBe(104)
         expect(sentTags()).not.toContain('aged-delivery')
@@ -442,7 +456,9 @@ function runPostgresChecks() {
       const user = await credentials(legacyEmail)
       expect(user.id).toBe(legacyId)
       await viewer(await issue(user))
-      expect((await (await dashboard.GET()).json()).teams).toEqual([{ id: away, name: 'Smoke Away' }])
+      expect((await (await dashboard.GET()).json()).teams).toEqual([
+        { id: away, name: 'Smoke Away', shortName: 'A', crest: null, standing: null },
+      ])
     }, 15_000)
 
     test('resending replaces a code and five incorrect guesses lock the active code', async () => {

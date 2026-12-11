@@ -12,7 +12,7 @@ export type ApiFootballMatch = {
     team?: Team; time?: { elapsed?: number; extra?: number | null }; type?: string; detail?: string
     player?: Player; assist?: Player
   }[]
-  lineups?: { team: Team; formation?: string; startXI?: { player: Player }[] }[]
+  lineups?: { team: Team; formation?: string; startXI?: { player: Player }[]; substitutes?: { player: Player }[] }[]
 }
 
 export function matchesApiFootballFixture(local: CoverageFixture, match: ApiFootballMatch) {
@@ -25,6 +25,7 @@ export function matchesApiFootballFixture(local: CoverageFixture, match: ApiFoot
 
 const statNames = {
   possession: 'Ball Possession', shots: 'Total Shots', shotsOnTarget: 'Shots on Goal', corners: 'Corner Kicks', fouls: 'Fouls',
+  yellowCards: 'Yellow Cards', redCards: 'Red Cards',
 }
 
 function person(player?: Player): CoveragePlayer | null {
@@ -69,14 +70,16 @@ export function apiFootballCoverage(local: CoverageFixture, match: ApiFootballMa
     }
   })
   if (events.length) coverage.events = { source: 'api-football', values: events }
-  const lineups = (match.lineups ?? []).flatMap(({ team, formation, startXI }): CoverageLineup[] => {
+  const lineups = (match.lineups ?? []).flatMap(({ team, formation, startXI, substitutes }): CoverageLineup[] => {
     const localTeam = teams.get(team.id)
     if (!localTeam) return []
-    const players = (startXI ?? []).flatMap(({ player }) => {
+    const readPlayers = (entries: { player: Player }[] = []) => entries.flatMap(({ player }) => {
       const identified = person(player)
       return identified ? [{ ...identified, shirtNumber: player.number, position: player.pos }] : []
     })
-    return players.length ? [{ teamId: localTeam.id, formation, players }] : []
+    const players = readPlayers(startXI)
+    const bench = readPlayers(substitutes)
+    return players.length ? [{ teamId: localTeam.id, formation, players, ...(bench.length && { bench }) }] : []
   })
   if (lineups.length) coverage.lineups = { source: 'api-football', values: lineups }
   return coverage

@@ -1,9 +1,8 @@
 import type { Metadata, Viewport } from 'next'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { NextIntlClientProvider } from 'next-intl'
 import { getLocale, getMessages, getTranslations } from 'next-intl/server'
 import { Inter, JetBrains_Mono } from 'next/font/google'
-import Script from 'next/script'
 import '@/styles/app.css'
 import { Providers } from './providers'
 import { Header } from '@/components/navigation/Header'
@@ -46,9 +45,12 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [locale, t, jar, messages] = await Promise.all([getLocale(), getTranslations('Navigation'), cookies(), getMessages()])
+  const [locale, t, jar, messages, requestHeaders] = await Promise.all([
+    getLocale(), getTranslations('Navigation'), cookies(), getMessages(), headers(),
+  ])
   const publicMessages = Object.fromEntries(Object.entries(messages).filter(([namespace]) => namespace !== 'Admin'))
   const initialMode = jar.get(appearanceKey)?.value ?? null
+  const nonce = requestHeaders.get('Content-Security-Policy')?.match(/'nonce-([A-Za-z0-9+/=]+)'/)?.[1]
   const mode = initialMode === 'dark' ? 'dark' : 'light'
 
   return (
@@ -75,7 +77,7 @@ export default async function RootLayout({
           </Providers>
         </NextIntlClientProvider>
         <Toaster />
-        <Script src="/scroll-motion.js" strategy="afterInteractive" />
+        <script src="/scroll-motion.js?v=3" nonce={nonce} defer />
       </body>
     </html>
   )

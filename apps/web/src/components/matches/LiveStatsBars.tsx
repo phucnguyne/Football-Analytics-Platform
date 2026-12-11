@@ -5,8 +5,14 @@ import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import type { MatchStatistics } from '@/types/football-data'
 
 type DisplayTeam = { name: string; shortName?: string }
+const providers: Record<string, string> = {
+  'api-football': 'API-Football', highlightly: 'Highlightly',
+  'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk',
+}
 
-export function LiveStatsBars({ stats, source, homeTeam, awayTeam }: { stats: MatchStatistics; source?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam }) {
+export function LiveStatsBars({ stats, source, cardSource, homeTeam, awayTeam }: {
+  stats: MatchStatistics; source?: string; cardSource?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam
+}) {
   const t = useTranslations('Match')
 
   const statRows = [
@@ -15,12 +21,11 @@ export function LiveStatsBars({ stats, source, homeTeam, awayTeam }: { stats: Ma
     { label: t('onTarget'), home: stats.shotsOnTarget?.home, away: stats.shotsOnTarget?.away },
     { label: t('corners'), home: stats.corners?.home, away: stats.corners?.away },
     { label: t('fouls'), home: stats.fouls?.home, away: stats.fouls?.away },
+    { label: t('yellowCard'), home: stats.yellowCards?.home, away: stats.yellowCards?.away, source: cardSource },
+    { label: t('redCard'), home: stats.redCards?.home, away: stats.redCards?.away, source: cardSource },
   ].filter((row) => row.home != null || row.away != null)
   if (!statRows.length) return null
-  const attribution = source === 'api-football' ? 'API-Football'
-    : source === 'highlightly' ? 'Highlightly'
-    : source === 'statsbomb-open-data' ? 'StatsBomb Open Data'
-    : source === 'football-data.co.uk' ? 'Football-Data.co.uk' : undefined
+  const attribution = source ? providers[source] : undefined
 
   return (
     <section id="match-statistics" className="broadcast-panel scroll-mt-14 p-5 sm:p-6">
@@ -45,7 +50,10 @@ export function LiveStatsBars({ stats, source, homeTeam, awayTeam }: { stats: Ma
             <div key={row.label}>
               <div className="flex justify-between text-xs font-semibold mb-1">
                 <span>{row.home ?? '—'}</span>
-                <span className="text-muted-foreground uppercase">{row.label}</span>
+                <span className="text-center text-muted-foreground">
+                  <span className="uppercase">{row.label}</span>
+                  {row.source && providers[row.source] && <span className="block font-normal">{providers[row.source]}</span>}
+                </span>
                 <span>{row.away ?? '—'}</span>
               </div>
               {row.home != null && row.away != null && total > 0 && <div className="flex h-2 rounded-full overflow-hidden bg-muted">

@@ -70,7 +70,7 @@ export async function GET(
       code && code !== 'CL' && code !== 'WC' && getApiFootballLeagueId(code),
     )?.code
     const apiTeam = await getApiFootballTeamAndSquad(
-      team.name, undefined, domesticCode ? getApiFootballLeagueId(domesticCode) : undefined,
+      team.name, undefined, domesticCode ? getApiFootballLeagueId(domesticCode) : undefined, externalData?.coach,
     ).catch(() => null)
     const apiSquad = apiTeam?.players
     const externalSquadWithPhotos = externalSquad.map((player) => {
@@ -106,7 +106,7 @@ export async function GET(
     return NextResponse.json({
       ...toTeamResponse(team),
       crest: team.crest ?? externalData?.crest ?? null,
-      coach: externalData?.coach ?? null,
+      coach: externalData?.coach?.name ? { ...externalData.coach, ...apiTeam?.coach } : null,
       clubColors: externalData?.clubColors ?? null,
       homeStadium: apiTeam?.stadium,
       squad: externalSquadWithPhotos.length > 0 ? externalSquadWithPhotos : dbSquad,

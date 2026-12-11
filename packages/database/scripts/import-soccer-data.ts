@@ -14,6 +14,7 @@ const write = process.argv.includes('--write')
 const touches = process.argv.includes('--touches')
 const missingShotMaps = process.argv.includes('--missing-shot-maps')
 const shotMapsOnly = process.argv.includes('--shot-maps-only')
+const skipShotMaps = process.argv.includes('--skip-shot-maps')
 const competition = 'competition_705uv6jm8myn'
 const db = new PrismaClient()
 const club = { select: { id: true, name: true, shortName: true } } as const
@@ -60,10 +61,11 @@ async function run() {
   const key = process.env.SOCCER_DATA_CO_API_KEY?.trim()
   if (!key) throw new Error('SOCCER_DATA_CO_API_KEY is required for api.soccer-data.co')
   if (touches && shotMapsOnly) throw new Error('--shot-maps-only cannot be combined with --touches')
+  if (skipShotMaps && shotMapsOnly) throw new Error('--skip-shot-maps cannot be combined with --shot-maps-only')
   if (!Number.isSafeInteger(season) || season < 1992 || !Number.isSafeInteger(budget) || budget < 1 ||
     !Number.isSafeInteger(interval) || interval < 1000 || (singleMatch !== undefined && (!Number.isSafeInteger(singleMatch) || singleMatch < 1)) ||
     (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1 || matchday > 38))) {
-    throw new Error('Specify --season=YYYY, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --touches, --missing-shot-maps, --shot-maps-only and --write')
+    throw new Error('Specify --season=YYYY, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --touches, --missing-shot-maps, --shot-maps-only, --skip-shot-maps and --write')
   }
   const requests = analyticsRequests(budget, interval)
   async function fetchData<T>(path: string, params: Record<string, string> = {}, allowMissing = false): Promise<T | null> {
@@ -194,7 +196,7 @@ async function run() {
           await storeShots(fixture, { ...savedShots, values, unlinkedPlayerIds: Object.fromEntries(unlinked) })
         }
       }
-      if (!savedShots?.values.length) {
+      if (!skipShotMaps && !savedShots?.values.length) {
         const response = await fetchData<{ match_id: string; event: { home_team_id: string; away_team_id: string }; data: ProviderShot[];
           meta: { is_final: boolean } }>(`/matches/${encodeURIComponent(provider.id)}/shotmap`, {}, true)
         if (response?.match_id === provider.id && response.event?.home_team_id === provider.home_team.id &&

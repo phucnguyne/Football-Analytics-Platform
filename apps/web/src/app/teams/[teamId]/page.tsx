@@ -6,6 +6,7 @@ import { Container } from '@/components/ui/grid'
 import { useQuery } from '@tanstack/react-query'
 import { getTeam, getTeamAllMatches } from '@/lib/api'
 import { TeamCrest } from '@/components/teams/TeamCrest'
+import { CoachPhoto } from '@/components/teams/CoachPhoto'
 import { FollowTeamButton } from '@/components/dashboard/FollowTeamButton'
 import { PageSkeleton } from '@/components/ui/Skeleton'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
@@ -123,21 +124,17 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
       <div className="bg-card p-6 rounded-2xl border mb-12">
         <h2 className="text-2xl font-semibold mb-6 flex items-center gap-2">
           <span className="w-2 h-6 bg-primary rounded-full" />
-          Coaching Staff
+          {t('coach')}
         </h2>
 
-        <h3 className="text-lg font-medium mb-4 text-primary">{t('coach')}</h3>
         {team.coach ? (
-          <div className="flex items-center gap-4 bg-muted/30 p-4 rounded-xl border max-w-sm">
-            <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center text-2xl">
-              👨‍💼
-            </div>
+          <Link href={`/teams/${teamId}/coach/${team.coach.id}`} className="flex items-center gap-4 rounded-xl border bg-muted/30 p-4 hover:bg-muted/60 sm:max-w-sm">
+            <CoachPhoto photo={team.coach.photo} name={team.coach.name} size={64} />
             <div>
               <div className="font-bold text-lg">{team.coach.name}</div>
               {team.coach.nationality && <div className="text-sm text-muted-foreground">{team.coach.nationality}</div>}
-              {team.coach.dateOfBirth && <div className="text-xs text-muted-foreground mt-1">Born: {team.coach.dateOfBirth}</div>}
             </div>
-          </div>
+          </Link>
         ) : (
           <p className="text-muted-foreground italic">{t('noCoach')}</p>
         )}

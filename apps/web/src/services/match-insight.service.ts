@@ -1,6 +1,7 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import prisma from '@app/database/src/client'
+import { readVerifiedMatchCards, readVerifiedMatchStatistics } from '@app/database/src/match-coverage'
 
 type Locale = 'en' | 'vi'
 
@@ -8,7 +9,7 @@ export async function getInsightSnapshot(matchId: number) {
   const match = await prisma.match.findUnique({
     where: { id: matchId },
     select: {
-      id: true, status: true, utcDate: true,
+      id: true, status: true, utcDate: true, rawData: true,
       homeTeam: { select: { id: true, name: true } },
       awayTeam: { select: { id: true, name: true } },
       league: { select: { name: true } },
@@ -26,7 +27,9 @@ export async function getInsightSnapshot(matchId: number) {
 
   const base = { home: match.homeTeam.name, away: match.awayTeam.name, competition: match.league.name, kickoff: match.utcDate }
   if (match.status === 'FINISHED' && match.score) {
-    const facts = { ...base, score: match.score, statistics: match.statistics }
+    const statistics = readVerifiedMatchStatistics(match.rawData)?.values ?? match.statistics
+    const discipline = readVerifiedMatchCards(match.rawData)
+    const facts = { ...base, score: match.score, statistics, ...(discipline && { discipline }) }
     return { kind: 'review' as const, facts }
   }
 

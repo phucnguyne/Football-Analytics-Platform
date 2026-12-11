@@ -1,10 +1,20 @@
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
+import { teamKey } from '@app/database/src/match-coverage'
 import { getPlayerCareerTeams, resolveApiFootballPlayerId } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import type { CareerHistory } from '@/lib/career-history'
 import type { PlayerSeasonMetrics } from '@/lib/api-football'
 import { env } from '@/lib/env'
+
+const appearanceSelect = {
+  teamId: true,
+  match: { select: {
+    season: { select: { year: true } },
+    homeTeam: { select: { id: true, name: true } },
+    awayTeam: { select: { id: true, name: true } },
+  } },
+} as const
 
 export async function GET(
   _request: Request,
@@ -22,9 +32,11 @@ export async function GET(
         name: true,
         apiFootballId: true,
         seasonSnapshots: {
-          select: { team: { select: { name: true } }, season: { select: { year: true } }, metrics: true },
+          select: { team: { select: { id: true, name: true } }, season: { select: { year: true } }, metrics: true },
           orderBy: [{ season: { year: 'desc' } }, { teamId: 'asc' }],
         },
+        matchStats: { where: { minutes: { gt: 0 }, match: { status: 'FINISHED' } }, select: appearanceSelect },
+        soccerDataMatchStats: { where: { minutes: { gt: 0 }, match: { status: 'FINISHED' } }, select: appearanceSelect },
         teams: {
           select: { from: true, to: true, team: { select: { id: true, name: true } } },
           orderBy: [{ from: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
@@ -64,13 +76,46 @@ export async function GET(
       const { matchesPlayed, minutesPlayed, goals, assists } = metrics as unknown as PlayerSeasonMetrics
       return { year: season.year, team: team.name, matchesPlayed, minutesPlayed, goals, assists }
     })
+    const clubs: CareerHistory['clubs'] = (player?.teams ?? []).map(({ team, from, to }) => ({
+      id: team.id, name: team.name, from: from?.toISOString() ?? null,
+      to: to?.toISOString() ?? null, seasons: [], source: 'database',
+    }))
+    const undatedClubs = new Map<string, CareerHistory['clubs'][number]>()
+    for (const club of clubs) {
+      if (!club.from && !club.to) undatedClubs.set(teamKey(club.name), club)
+    }
+    function addSeasons(team: { id: number; name: string }, seasons: number[], source: 'database' | 'api-football') {
+      const key = teamKey(team.name)
+      if (!seasons.length && !clubs.some((club) => teamKey(club.name) === key)) {
+        const record = { ...team, from: null, to: null, seasons: [], source }
+        clubs.push(record)
+        undatedClubs.set(key, record)
+      }
+      for (const year of seasons) {
+        const start = `${year}-07-01`
+        const end = `${year + 1}-07-01`
+        const tenures = clubs.filter((club) => teamKey(club.name) === key && (club.from || club.to) &&
+          (!club.from || club.from < end) && (!club.to || club.to >= start))
+        let record = tenures.length === 1 ? tenures[0] : undatedClubs.get(key)
+        if (!record) {
+          record = { ...team, from: null, to: null, seasons: [], source }
+          clubs.push(record)
+          undatedClubs.set(key, record)
+        }
+        if (!record.seasons.includes(year)) record.seasons.push(year)
+      }
+    }
+    for (const { season, team } of player?.seasonSnapshots ?? []) addSeasons(team, [season.year], 'database')
+    for (const { match, teamId } of [...(player?.matchStats ?? []), ...(player?.soccerDataMatchStats ?? [])]) {
+      const team = [match.homeTeam, match.awayTeam].find(({ id }) => id === teamId)
+      if (team && match.season) addSeasons(team, [match.season.year], 'database')
+    }
+    for (const { team, seasons } of providerClubs) addSeasons(team, seasons, 'api-football')
+    for (const club of clubs) club.seasons.sort((a, b) => b - a)
+    clubs.sort((a, b) => (b.seasons[0] ?? Number(b.from?.slice(0, 4) ?? 0)) -
+      (a.seasons[0] ?? Number(a.from?.slice(0, 4) ?? 0)))
     const history: CareerHistory = {
-      clubs: providerClubs.length ? providerClubs.map(({ team, seasons }) => ({
-        id: team.id, name: team.name, from: null, to: null, seasons, source: 'api-football',
-      })) : (player?.teams ?? []).map(({ team, from, to }) => ({
-        id: team.id, name: team.name, from: from?.toISOString() ?? null,
-        to: to?.toISOString() ?? null, seasons: [], source: 'database',
-      })),
+      clubs,
       seasonStats: stats ? {
         season: season?.year ?? null, matchesPlayed: stats.matchesPlayed,
         minutesPlayed: stats.minutesPlayed, goals: stats.goals, assists: stats.assists,

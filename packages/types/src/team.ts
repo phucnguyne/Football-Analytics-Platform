@@ -17,5 +17,7 @@ export interface Team {
     name: string
     dateOfBirth?: string
     nationality?: string
+    photo?: string
+    career?: { name: string; from?: string; to?: string }[]
   }
 }

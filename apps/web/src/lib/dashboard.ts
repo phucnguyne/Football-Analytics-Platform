@@ -13,7 +13,13 @@ type Fixture = {
 
 export type DashboardData = {
   pushPublicKey: string | null
-  teams: { id: number; name: string }[]
+  teams: {
+    id: number
+    name: string
+    shortName: string
+    crest: string | null
+    standing: { position: number; league: string } | null
+  }[]
   fixtures: Fixture[]
   predictions: {
     id: string

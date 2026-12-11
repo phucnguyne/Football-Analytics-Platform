@@ -1,8 +1,14 @@
 'use client'
 
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import React from 'react'
+import type { MatchPredictionInputs } from '@/types/football-data'
+
+const providers = {
+  'api-football': 'API-Football', highlightly: 'Highlightly',
+  'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk',
+}
 
 interface PredictionProps {
   prediction: {
@@ -10,12 +16,14 @@ interface PredictionProps {
     draw: number
     awayWin: number
   } | null
+  inputs?: MatchPredictionInputs
   homeTeamName: string
   awayTeamName: string
 }
 
-export function AlgorithmicPrediction({ prediction, homeTeamName, awayTeamName }: PredictionProps) {
+export function AlgorithmicPrediction({ prediction, inputs, homeTeamName, awayTeamName }: PredictionProps) {
   const t = useTranslations('Match')
+  const format = useFormatter()
   if (!prediction) return null;
 
   // Route already returns percentages (e.g. 45.3, not 0.453) — do NOT multiply by 100
@@ -30,9 +38,7 @@ export function AlgorithmicPrediction({ prediction, homeTeamName, awayTeamName }
         {t('prediction')}
         <DataSourceLabel kind="model" detail="Poisson" />
       </h3>
-      <p className="text-sm text-muted-foreground mb-6">
-        {t('predictionBasis')}
-      </p>
+      <p className="text-sm text-muted-foreground mb-6">{t('predictionBasis')}</p>
 
       <div className="relative h-12 flex rounded-xl overflow-hidden mb-4 border border-border">
         {/* Home */}
@@ -74,6 +80,34 @@ export function AlgorithmicPrediction({ prediction, homeTeamName, awayTeamName }
           {awayTeamName}
         </div>
       </div>
+      {inputs && (
+        <dl className="mt-5 space-y-3 border-t pt-4 text-sm">
+          <div>
+            <dt className="font-semibold">{t('expectedGoals')}</dt>
+            <dd>{homeTeamName} {format.number(inputs.expectedGoals.home, { maximumFractionDigits: 2 })} · {awayTeamName} {format.number(inputs.expectedGoals.away, { maximumFractionDigits: 2 })}</dd>
+            <dd className="text-xs text-muted-foreground">{t('goalPredictionSample', {
+              source: t(inputs.source === 'premier-league-history' ? 'premierLeagueGoalSource' : 'seasonGoalSource'),
+              count: inputs.historyMatches,
+              cutoff: format.dateTime(new Date(inputs.cutoff), { dateStyle: 'medium', timeStyle: 'short' }),
+            })}</dd>
+            {inputs.source === 'premier-league-history' && (
+              <dd className="text-xs"><a href="https://github.com/openfootball/football.json" className="text-primary underline underline-offset-2">OpenFootball</a></dd>
+            )}
+          </div>
+          {(['yellowCards', 'redCards'] as const).map((key) => {
+            const estimate = inputs.cards?.[key]
+            return (
+              <div key={key}>
+                <dt className="font-semibold">{t(key === 'yellowCards' ? 'expectedYellowCards' : 'expectedRedCards')}</dt>
+                <dd className="text-xs text-muted-foreground">{estimate ? t('cardPredictionSample', {
+                  average: format.number(estimate.average, { maximumFractionDigits: 2 }), count: estimate.matches,
+                }) : t('cardPredictionUnavailable')}</dd>
+                {estimate && <dd className="text-xs text-muted-foreground">{estimate.sources.map((source) => providers[source]).filter(Boolean).join(' · ')}</dd>}
+              </div>
+            )
+          })}
+        </dl>
+      )}
     </div>
   )
 }

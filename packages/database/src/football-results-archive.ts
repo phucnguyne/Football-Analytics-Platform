@@ -88,6 +88,7 @@ export function parseFootballResultsCsv(csv: string): ArchiveResult[] {
     const statistics = {
       shots: pair('HS', 'AS'), shotsOnTarget: pair('HST', 'AST'),
       corners: pair('HC', 'AC'), fouls: pair('HF', 'AF'),
+      yellowCards: pair('HY', 'AY'), redCards: pair('HR', 'AR'),
     }
     return [{
       rowIndex, date, home, away, score, halfTime: pair('HTHG', 'HTAG'), result: value('FTR'),

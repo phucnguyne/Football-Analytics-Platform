@@ -28,7 +28,8 @@ async function loadMatches(statuses: (typeof matchStatuses)[number][], includeRe
     } : { status: { in: statuses } },
     select: {
       id: true, utcDate: true, status: true, minute: true, matchday: true, stage: true, lastUpdated: true,
-      winProbHome: true, winProbDraw: true, winProbAway: true,
+      leagueId: true, seasonId: true, homeTeamId: true, awayTeamId: true,
+      winProbHome: true, winProbDraw: true, winProbAway: true, winProbKey: true,
       homeTeam: { select: teamFields },
       awayTeam: { select: teamFields },
       score: true,

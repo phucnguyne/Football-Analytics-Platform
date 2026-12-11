@@ -202,3 +202,18 @@ test('uses the matched club venue from the cached team lookup even when its squa
   expect(global.fetch).toHaveBeenCalledTimes(2)
   expect(global.fetch.mock.calls[0][1].next).toEqual({ revalidate: 86400 })
 })
+
+test('coach photo and career use the verified person from the matched club', async () => {
+  const { getApiFootballTeamAndSquad } = jest.requireActual('@/lib/api-football')
+  const photo = 'https://media.api-sports.io/football/coachs/7248.png'
+  global.fetch
+    .mockResolvedValueOnce(Response.json({ response: [{ team: { id: 42, name: 'Arsenal', country: 'England' } }] }))
+    .mockResolvedValueOnce(Response.json({ response: [] }))
+    .mockResolvedValueOnce(Response.json({ response: [
+      { id: 7248, name: 'Mikel Arteta', birth: { date: '1982-03-26' }, photo, career: [{ team: { name: 'Arsenal' }, start: '2019-12-20' }] },
+      { id: 99, name: 'Mikel Arteta', birth: { date: '1972-03-26' } },
+    ] }))
+  await expect(getApiFootballTeamAndSquad('Arsenal FC', undefined, 39, { name: 'Mikel Arteta', dateOfBirth: '1982-03-26' }))
+    .resolves.toMatchObject({ coach: { photo, career: [{ name: 'Arsenal', from: '2019-12-20' }] } })
+  expect(String(global.fetch.mock.calls[2][0])).toBe('https://squad.example/coachs?team=42')
+})

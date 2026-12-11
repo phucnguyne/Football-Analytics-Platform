@@ -92,6 +92,7 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
   const providers: Record<string, string> = {
     'understat-shots': 'Understat via pl-catalogue', 'wyscout-open-data': 'Wyscout Open Data',
     'soccer-data-shots': 'Soccer Data', 'soccer-data-touches': 'Soccer Data',
+    'verified-shot-sources': 'Soccer Data · Understat via pl-catalogue',
     'statsbomb-open-data': 'StatsBomb Open Data', 'recorded-events': t('recordedEvents'),
   }
   return (

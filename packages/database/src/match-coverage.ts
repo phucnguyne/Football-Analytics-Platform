@@ -3,8 +3,9 @@ export const MATCH_COVERAGE_KEY = '__verifiedMatchCoverage'
 export type MatchDetailSource = 'api-football' | 'highlightly' | 'football-data.co.uk' | 'statsbomb-open-data'
 export type MatchSide = 'home' | 'away'
 export type StatPair = Record<MatchSide, number | null>
-export const matchStatKeys = ['possession', 'shots', 'shotsOnTarget', 'corners', 'fouls'] as const
+export const matchStatKeys = ['possession', 'shots', 'shotsOnTarget', 'corners', 'fouls', 'yellowCards', 'redCards'] as const
 export type MatchStatValues = Partial<Record<(typeof matchStatKeys)[number], StatPair>>
+export type MatchCards = Pick<MatchStatValues, 'yellowCards' | 'redCards'>
 
 export type CoverageTeam = { id: number; name: string; shortName?: string }
 export type CoveragePlayer = { id: number; name: string; shirtNumber?: number | null; position?: string | null }
@@ -21,7 +22,8 @@ export type CoverageEvent = {
   playerIn?: CoveragePlayer | null
   playerOut?: CoveragePlayer | null
 }
-export type CoverageLineup = { teamId: number; formation?: string; players: CoveragePlayer[] }
+export type CoverageBenchPlayer = Omit<CoveragePlayer, 'id'> & { id?: number }
+export type CoverageLineup = { teamId: number; formation?: string; players: CoveragePlayer[]; bench?: CoverageBenchPlayer[] }
 export type CoverageShot = {
   id: string
   teamId: number
@@ -43,6 +45,7 @@ type Recorded<T> = { source: MatchDetailSource; values: T }
 export type MatchCoverage = {
   scheduledHighlightlyImport?: { fingerprint: string; runId: string }
   statistics?: Recorded<MatchStatValues>
+  discipline?: Recorded<MatchCards>
   events?: Recorded<CoverageEvent[]>
   lineups?: Recorded<CoverageLineup[]>
   highlightlyFixture?: HighlightlyFixtureLink
@@ -136,6 +139,20 @@ export function readMatchCoverage(raw: unknown): MatchCoverage {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const coverage = (raw as Record<string, unknown>)[MATCH_COVERAGE_KEY]
   return coverage && typeof coverage === 'object' && !Array.isArray(coverage) ? coverage as MatchCoverage : {}
+}
+
+export function readVerifiedMatchStatistics(raw: unknown) {
+  const statistics = readMatchCoverage(raw).statistics
+  return statistics && hasMatchStats(statistics.values) ? statistics : undefined
+}
+
+export function readVerifiedMatchCards(raw: unknown) {
+  const coverage = readMatchCoverage(raw)
+  if (coverage.discipline) return coverage.discipline
+  const stats = coverage.statistics
+  if (!stats) return undefined
+  const { yellowCards, redCards } = stats.values
+  return yellowCards || redCards ? { source: stats.source, values: { yellowCards, redCards } } : undefined
 }
 
 export function isHistoricalEventMatch(raw: unknown): boolean {

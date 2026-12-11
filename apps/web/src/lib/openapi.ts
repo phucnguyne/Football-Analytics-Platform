@@ -136,7 +136,11 @@ add('/api/admin/users/{userId}', 'patch', 'Change an account role or revoke its 
 })
 add('/api/dashboard', 'get', 'Personal dashboard', {
   access: 'session', schema: object({
-    teams: list(ref('Team')), fixtures: list(ref('Match')), predictions: list(generic), pushPublicKey: nullable(text),
+    teams: list(object({
+      id, name: text, shortName: text, crest: nullable(text),
+      standing: nullable(object({ position: integer, league: text })),
+    })),
+    fixtures: list(ref('Match')), predictions: list(generic), pushPublicKey: nullable(text),
   }),
 })
 add('/api/openapi', 'get', 'OpenAPI document')
@@ -268,7 +272,8 @@ for (const [path, summary] of [
   tag: 'Authentication', body: { anyOf: [accountCodeBody, accountTokenBody] }, failures: [400, 403, 429, 503],
 })
 add('/api/internal/push', 'post', 'Dispatch queued push alerts as the live-sync worker', {
-  tag: 'Notifications', access: 'push', schema: object({ sent: integer }),
+  tag: 'Notifications', access: 'push',
+  schema: object({ sent: integer, queue: nullable(object({ pending: integer, retrying: integer, expired: integer })) }),
 })
 
 const csrfFields = { csrfToken: text, callbackUrl: text }

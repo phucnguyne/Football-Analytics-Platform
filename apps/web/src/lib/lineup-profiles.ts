@@ -1,5 +1,5 @@
 import prisma from '@app/database/src/client'
-import { readMatchCoverage, type MatchCoverage } from '@app/database/src/match-coverage'
+import { readMatchCoverage, type CoverageBenchPlayer, type MatchCoverage } from '@app/database/src/match-coverage'
 import { apiFootballPlayerNameMatches } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 
@@ -21,21 +21,23 @@ export async function linkSavedLineups(match: { id: number; utcDate: Date }, lin
     const roster = new Map(memberships
       .filter(({ teamId, player }) => teamId === lineup.teamId && !isPlaceholderPlayerName(player.name))
       .map(({ player }) => [player.id, player]))
+    function linkPlayer<T extends CoverageBenchPlayer>(player: T) {
+      const name = player.name.replace(/&apos;|&#39;/g, "'")
+      const candidates = [...roster.values()].filter((candidate) =>
+        apiFootballPlayerNameMatches(name, candidate.name))
+      const exactId = candidates.find((candidate) =>
+        (lineups.source === 'api-football' && player.id != null && candidate.apiFootballId === player.id) ||
+        (lineups.source === 'statsbomb-open-data' && candidate.id === player.id))
+      const verified = exactId ?? (candidates.length === 1 ? candidates[0] : undefined)
+      return {
+        ...player, name,
+        profileId: verified?.id ?? (player.id != null ? `lineup-${match.id}-${lineup.teamId}-${player.id}` : undefined),
+      }
+    }
     return {
       ...lineup,
-      players: lineup.players.map((player) => {
-        const name = player.name.replace(/&apos;|&#39;/g, "'")
-        const candidates = [...roster.values()].filter((candidate) =>
-          apiFootballPlayerNameMatches(name, candidate.name))
-        const exactId = candidates.find((candidate) =>
-          (lineups.source === 'api-football' && candidate.apiFootballId === player.id) ||
-          (lineups.source === 'statsbomb-open-data' && candidate.id === player.id))
-        const verified = exactId ?? (candidates.length === 1 ? candidates[0] : undefined)
-        return {
-          ...player, name,
-          profileId: verified?.id ?? `lineup-${match.id}-${lineup.teamId}-${player.id}`,
-        }
-      }),
+      players: lineup.players.map(linkPlayer),
+      ...(lineup.bench && { bench: lineup.bench.map(linkPlayer) }),
     }
   })
 }
@@ -54,7 +56,7 @@ export async function getLineupPlayerProfile(profileId: string) {
   if (!fixture) return null
   const team = [fixture.homeTeam, fixture.awayTeam].find((candidate) => candidate.id === teamId)
   const lineup = readMatchCoverage(fixture.rawData).lineups?.values.find((entry) => entry.teamId === teamId)
-  const player = lineup?.players.find((entry) => entry.id === playerId)
+  const player = lineup?.players.find((entry) => entry.id === playerId) ?? lineup?.bench?.find((entry) => entry.id === playerId)
   if (!team || !player) return null
   return { ...player, id: profileId, name: player.name.replace(/&apos;|&#39;/g, "'"), teams: [team], lineupMatchId: matchId }
 }

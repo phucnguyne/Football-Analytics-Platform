@@ -312,6 +312,7 @@ export async function getApiFootballTeamAndSquad(
   teamName: string,
   signal?: AbortSignal,
   leagueId = env.API_FOOTBALL_LEAGUE_ID,
+  coach?: { name: string; dateOfBirth?: string | null },
 ) {
   if (!isApiFootballConfigured()) return null
 
@@ -338,7 +339,7 @@ export async function getApiFootballTeamAndSquad(
     ? apiFootballStadium({ name: venue.name, image: venue.image })
     : undefined
 
-  const squads = await request<{
+  const [squads, coachDetails] = await Promise.all([request<{
     team?: { id?: number }
     players?: {
       id?: number
@@ -347,7 +348,8 @@ export async function getApiFootballTeamAndSquad(
       number?: number | null
       photo?: string | null
     }[]
-  }>('players/squads', { team: apiTeamId }, 86400, signal).catch(() => [])
+  }>('players/squads', { team: apiTeamId }, 86400, signal).catch(() => []),
+  coach?.name ? getVerifiedCoachDetails(apiTeamId, coach, signal).catch(() => null) : null])
   const squad = squads.find((entry) => String(entry.team?.id) === String(apiTeamId))
   const players = (squad?.players ?? []).flatMap((player) =>
     player.id && player.name
@@ -360,7 +362,29 @@ export async function getApiFootballTeamAndSquad(
         }]
       : [],
   )
-  return { players: players.length ? players : null, stadium }
+  return { players: players.length ? players : null, stadium, ...(coachDetails && { coach: coachDetails }) }
+}
+
+async function getVerifiedCoachDetails(teamId: number, coach: { name: string; dateOfBirth?: string | null }, signal?: AbortSignal) {
+  const rows = await request<{
+    id?: number; name?: string; firstname?: string; lastname?: string; photo?: string;
+    birth?: { date?: string };
+    career?: { team?: { name?: string }; start?: string | null; end?: string | null }[];
+  }>('coachs', { team: teamId }, 86400, signal)
+  const name = normalizePlayerSearchName(coach.name)
+  const candidates = rows.filter((row) =>
+    (!coach.dateOfBirth || !row.birth?.date || coach.dateOfBirth === row.birth.date) &&
+    [row.name, [row.firstname, row.lastname].filter(Boolean).join(' ')].some((label) =>
+      label && normalizePlayerSearchName(label) === name))
+  if (candidates.length !== 1) return null
+  const matched = candidates[0]
+  const expectedPhoto = `https://media.api-sports.io/football/coachs/${matched.id}.png`
+  return {
+    photo: matched.id && matched.photo === expectedPhoto ? matched.photo : undefined,
+    career: matched.career?.flatMap(({ team, start, end }) => team?.name ? [{
+      name: team.name, from: start ?? undefined, to: end ?? undefined,
+    }] : []),
+  }
 }
 
 export async function getApiFootballTeamSquad(

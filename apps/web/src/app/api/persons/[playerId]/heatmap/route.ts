@@ -20,18 +20,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
   })
   if (latest) {
     const entries = await prisma.playerPitchPoint.findMany({
-      where: { playerId, source: latest.source, season: latest.season },
-      orderBy: [{ date: 'desc' }, { externalId: 'asc' }],
-      select: { x: true, y: true, xG: true, externalMatchId: true },
+      where: { playerId, source: shots ? { in: [...sources] } : latest.source, season: latest.season },
+      orderBy: [{ date: 'desc' }, { source: 'asc' }, { externalId: 'asc' }],
+      select: { x: true, y: true, xG: true, externalMatchId: true, source: true },
     })
+    const byMatch = new Map<string, Map<string, typeof entries>>()
+    for (const entry of entries) {
+      const providers = byMatch.get(entry.externalMatchId) ?? new Map()
+      const points = providers.get(entry.source) ?? []
+      points.push(entry)
+      providers.set(entry.source, points)
+      byMatch.set(entry.externalMatchId, providers)
+    }
+    // Both verified shot imports use the local fixture ID. Keep the most complete
+    // provider's points per fixture so a shot appears only once in the season map.
+    const points = [...byMatch.values()].flatMap((providers) =>
+      [...providers.values()].sort((a, b) => b.length - a.length)[0] ?? [])
+    const pointSources = new Set(points.map((point) => point.source))
     return NextResponse.json({
-      available: entries.length > 0,
-      points: entries.map(({ x, y, xG }) => ({ x, y, xG, intensity: 1 })),
-      source: {
+      available: points.length > 0,
+      points: points.map(({ x, y, xG }) => ({ x, y, xG, intensity: 1 })),
+      source: pointSources.size > 1 ? 'verified-shot-sources' : {
         UNDERSTAT_SHOTS: 'understat-shots', WYSCOUT_OPEN_DATA: 'wyscout-open-data',
         SOCCER_DATA_SHOTS: 'soccer-data-shots', SOCCER_DATA_TOUCHES: 'soccer-data-touches',
-      }[latest.source],
-      season: latest.season, matchCount: new Set(entries.map((point) => point.externalMatchId)).size,
+      }[points[0]?.source ?? latest.source],
+      season: latest.season, matchCount: byMatch.size,
     }, { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } })
   }
   if (shots) {

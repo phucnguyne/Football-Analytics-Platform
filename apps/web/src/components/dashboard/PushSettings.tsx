@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 
@@ -47,9 +47,10 @@ async function readPushState(publicKey: string): Promise<PushState> {
   return state
 }
 
-export function PushSettings({ publicKey }: { publicKey: string | null }) {
+export function PushSettings({ publicKey, compact = false }: { publicKey: string | null; compact?: boolean }) {
   const t = useTranslations('Dashboard')
   const locale = useLocale()
+  const descriptionId = useId()
   const [state, setState] = useState<PushState | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const current = state?.publicKey === publicKey ? state : null
@@ -100,10 +101,11 @@ export function PushSettings({ publicKey }: { publicKey: string | null }) {
   }
 
   return (
-    <div className="space-y-2 border-t pt-3">
-      <p className="text-sm text-muted-foreground">{t('pushDescription')}</p>
+    <div className={compact ? 'space-y-1' : 'space-y-2 border-t pt-3'}>
+      <p id={descriptionId} className={compact ? 'sr-only' : 'text-sm text-muted-foreground'}>{t('pushDescription')}</p>
       {current?.available ? (
-        <Button size="sm" type="button" variant="outline" disabled={busyKey === publicKey || !current.registration} onClick={toggle}>
+        <Button size="sm" type="button" variant="outline" aria-describedby={descriptionId}
+          disabled={busyKey === publicKey || !current.registration} onClick={toggle}>
           {t(current.enabled ? 'disablePush' : 'enablePush')}
         </Button>
       ) : (!publicKey || current?.available === false) && <p className="text-xs text-muted-foreground">{t('pushUnavailable')}</p>}

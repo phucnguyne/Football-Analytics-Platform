@@ -284,6 +284,7 @@ model Match {
   winProbHome Float?
   winProbDraw Float?
   winProbAway Float?
+  winProbKey  String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

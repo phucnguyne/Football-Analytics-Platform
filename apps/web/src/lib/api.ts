@@ -215,11 +215,14 @@ function normalizeTeam(t: FootballDataTeam): Team {
     history:   `Established in ${t.founded || 'unknown'}. ${t.name} is a renowned football club with a rich legacy in both domestic and international competitions.`,
     owner:     "Local Supporters Trust & Investor Group",
     sponsor:   "Global Tech Solutions",
-    coach:     t.coach ? {
+    coach:     t.coach?.id && t.coach.name ? {
       id: String(t.coach.id),
       name: t.coach.name,
       dateOfBirth: t.coach.dateOfBirth ?? undefined,
       nationality: t.coach.nationality ?? undefined,
+      photo: t.coach.photo && /^https:\/\/media\.api-sports\.io\/football\/coachs\/[1-9]\d*\.png$/.test(t.coach.photo)
+        ? t.coach.photo : undefined,
+      career: t.coach.career,
     } : undefined
   }
 }

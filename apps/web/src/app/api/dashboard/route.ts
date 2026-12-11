@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { getUserId } from '@/lib/auth'
+import { competitions, defaultCompetition } from '@/lib/competition-seasons'
 import { isEntityId, upcomingStatuses } from '@/lib/dashboard'
+
+const domesticLeagueIds = competitions
+  .filter(({ code }) => code !== 'CL' && code !== 'WC')
+  .map(({ id }) => id)
 
 const matchSelect = {
   id: true,
@@ -20,10 +25,25 @@ export async function GET() {
   })
   const ids = favorites.map(({ entityId }) => Number(entityId)).filter(isEntityId)
 
-  const [teams, fixtures, recent] = await Promise.all([
+  const [favoriteTeams, fixtures, recent] = await Promise.all([
     prisma.team.findMany({
       where: { id: { in: ids } },
-      select: { id: true, name: true },
+      select: {
+        id: true, name: true, shortName: true, crest: true,
+        standings: {
+          where: {
+            type: 'TOTAL',
+            position: { gt: 0 },
+            season: {
+              isCurrent: true,
+              league: { OR: [{ id: { in: domesticLeagueIds } }, { name: defaultCompetition.name }] },
+            },
+          },
+          orderBy: [{ season: { startDate: 'desc' } }, { updatedAt: 'desc' }, { id: 'asc' }],
+          take: 1,
+          select: { position: true, season: { select: { league: { select: { name: true } } } } },
+        },
+      },
       orderBy: { name: 'asc' },
     }),
     prisma.match.findMany({
@@ -51,6 +71,10 @@ export async function GET() {
     }),
   ])
 
+  const teams = favoriteTeams.map(({ standings: [row], ...team }) => ({
+    ...team,
+    standing: row ? { position: row.position, league: row.season.league.name } : null,
+  }))
   const predictions = recent.map(({ match, correct, ...entry }) => {
     const { status, score, ...fixture } = match
     const result = score?.winner === 'HOME' ? 'HOME_WIN'
