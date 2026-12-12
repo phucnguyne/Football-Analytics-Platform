@@ -14,10 +14,10 @@ import { TeamCrest } from '@/components/teams/TeamCrest'
 import { DataExport } from '@/components/ui/DataExport'
 import { DesignSelect } from '@/components/ui/DesignSelect'
 import { ChartSkeleton } from '@/components/ui/Skeleton'
-import { usePlayer } from '@/hooks/usePlayers'
 import { useTeams } from '@/hooks/useTeams'
 import { defaultCompetition } from '@/lib/competition-seasons'
 import { isGoalkeeper, normalizeRadarMetric, playerMetricValue, playerRadarMetrics, playerTableMetrics, type PlayerMetricValues } from '@/lib/player-metrics'
+import { playerPositionGroup, type PlayerPositionGroup } from '@/lib/player-position'
 import { MAX_SEARCH_LENGTH, MIN_SEARCH_LENGTH, searchPlayerNames } from '@/lib/search'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +32,8 @@ interface Person {
   id: number
   name: string
   position?: string | null
+  section?: string | null
+  positionGroup?: PlayerPositionGroup | null
   shirtNumber?: number | null
   photo?: string | null
   team?: { id: number; name: string; shortName?: string; crest?: string | null } | null
@@ -50,15 +52,41 @@ interface Comparison {
 
 const tones = { A: 'var(--accent)', B: 'var(--info)' } as const
 
-function PlayerPicker({ side, selection, selected, onChange }: {
-  side: 'A' | 'B'; selection: Selection; selected?: Person; onChange: (selection: Selection) => void
+function comparisonPosition(player?: Person) {
+  return player?.positionGroup === undefined
+    ? playerPositionGroup(player?.position, player?.section)
+    : player.positionGroup
+}
+
+function useSelectedPerson(selection: Selection, compared: ComparedPerson | undefined, loadProfile: boolean) {
+  const selected = compared ?? selection.player
+  const { data, isLoading } = useQuery<Person & { currentTeam?: Person['team'] }>({
+    queryKey: ['compare-player', selection.playerId],
+    enabled: !!selection.playerId && !selected && loadProfile,
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`/api/persons/${selection.playerId}?view=identity`, { signal })
+      if (!response.ok) throw new Error('Could not load player identity')
+      return response.json()
+    },
+  })
+  const player = selected ?? (data && { ...data, team: data.team ?? data.currentTeam })
+  return { player, isLoading }
+}
+
+function PlayerPicker({ side, selection, player, otherId, requiredPosition, loadingPosition, onChange }: {
+  side: 'A' | 'B'
+  selection: Selection
+  player?: Person
+  otherId?: number
+  requiredPosition: PlayerPositionGroup | null
+  loadingPosition: boolean
+  onChange: (selection: Selection) => void
 }) {
   const t = useTranslations('Compare')
   const label = t(side === 'A' ? 'playerA' : 'playerB')
   const { data: teams, isError: teamsError } = useTeams(selection.competition)
-  const comparisonPlayer = selected?.id === selection.playerId ? selected : undefined
-  const pickedPlayer = selection.player?.id === selection.playerId ? selection.player : undefined
-  const { data: profile } = usePlayer(comparisonPlayer || pickedPlayer || !selection.playerId ? '' : String(selection.playerId))
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const [open, setOpen] = useState(false)
@@ -66,20 +94,24 @@ function PlayerPicker({ side, selection, selected, onChange }: {
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const clearRef = useRef<HTMLButtonElement>(null)
-  const player = comparisonPlayer ?? pickedPlayer ?? (Number(profile?.id) === selection.playerId ? profile : undefined)
-  const team = comparisonPlayer?.team ?? pickedPlayer?.team ?? teams?.find((club) => Number(club.id) === selection.teamId)
+  const team = player?.team ?? teams?.find((club) => Number(club.id) === selection.teamId)
   const color = tones[side]
   const searchText = search.trim()
   const hasTeam = !!selection.teamId
-  const showSearch = open && (hasTeam || searchText.length >= MIN_SEARCH_LENGTH)
+  const canSearch = !otherId || !!requiredPosition
+  const showSearch = canSearch && open && (hasTeam || searchText.length >= MIN_SEARCH_LENGTH)
+  const positionLabel = requiredPosition ? t('positionName', { position: requiredPosition }) : ''
+  const selectedPosition = comparisonPosition(player)
+  const positionHintId = otherId ? `${listId}-position` : undefined
   const waiting = !hasTeam && searchText !== term
   const query = hasTeam ? '' : term
   const { data, isError, isFetching, refetch } = useQuery<{ players: Person[] }>({
-    queryKey: ['compare-roster', selection.competition, selection.teamId, query],
+    queryKey: ['compare-roster', selection.competition, selection.teamId, query, requiredPosition],
     enabled: !selection.playerId && showSearch && !waiting, staleTime: 5 * 60_000, retry: false,
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ query, limit: hasTeam ? '100' : '15', competition: selection.competition })
       if (selection.teamId) params.set('teamId', String(selection.teamId))
+      if (requiredPosition) params.set('position', requiredPosition)
       const response = await fetch(`/api/persons?${params}`, { signal })
       if (!response.ok) throw new Error('Could not load players')
       return response.json()
@@ -92,7 +124,9 @@ function PlayerPicker({ side, selection, selected, onChange }: {
     return () => clearTimeout(timer)
   }, [hasTeam, searchText])
 
-  const options = showSearch && !waiting && data ? (hasTeam ? searchPlayerNames(data.players, searchText) : data.players) : []
+  const matches = showSearch && !waiting && data ? (hasTeam ? searchPlayerNames(data.players, searchText) : data.players) : []
+  const options = matches.filter((choice) => choice.id !== otherId &&
+    (!requiredPosition || comparisonPosition(choice) === requiredPosition))
   const activeOption = options[activeIndex]
   const activeId = activeOption ? `${listId}-${activeOption.id}` : undefined
   useEffect(() => {
@@ -128,13 +162,13 @@ function PlayerPicker({ side, selection, selected, onChange }: {
       </div>
       {selection.playerId ? (
         <div className="flex items-center gap-4 p-4">
-          <PlayerPhoto playerId={selection.playerId} teamId={selection.teamId ?? pickedPlayer?.team?.id}
-            name={player?.name ?? label} photo={pickedPlayer?.photo} loading="eager"
+          <PlayerPhoto playerId={selection.playerId} teamId={selection.teamId ?? player?.team?.id}
+            name={player?.name ?? label} photo={player?.photo} loading="eager"
             className="size-16 shrink-0 rounded-full border border-design-line" />
           {player ? (
             <div className="min-w-0">
               <Link href={`/players/${selection.playerId}`} className="block truncate text-xl font-black uppercase italic hover:text-design-accent-text">{player.name}</Link>
-              <p className="text-sm text-design-mute">{player.position?.replaceAll('_', ' ')}</p>
+              {selectedPosition && <p className="text-sm text-design-mute first-letter:uppercase">{t('positionName', { position: selectedPosition })}</p>}
               {team && <p className="mt-1 flex items-center gap-1.5 text-xs"><TeamCrest team={team} size={16} />{team.shortName || team.name}</p>}
             </div>
           ) : <Link href={`/players/${selection.playerId}`} className="font-mono text-sm text-design-mute">#{selection.playerId}</Link>}
@@ -163,6 +197,7 @@ function PlayerPicker({ side, selection, selected, onChange }: {
           <div className="relative">
             <input ref={inputRef} type="search" role="combobox" autoComplete="off" maxLength={MAX_SEARCH_LENGTH}
               aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={options.length ? listId : undefined}
+              aria-describedby={positionHintId} disabled={!canSearch}
               aria-activedescendant={activeId} value={search} placeholder={t('search')} aria-label={t(side === 'A' ? 'searchA' : 'searchB')}
               onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(event) => {
                 setSearch(event.target.value)
@@ -186,7 +221,7 @@ function PlayerPicker({ side, selection, selected, onChange }: {
                   event.preventDefault()
                   selectPlayer(activeOption ?? options[0])
                 }
-              }} className="h-11 w-full border border-design-line bg-design-panel px-3 text-sm placeholder:text-design-mute focus:border-design-accent-text" />
+              }} className="h-11 w-full border border-design-line bg-design-panel px-3 text-sm placeholder:text-design-mute focus:border-design-accent-text disabled:opacity-60" />
             {!!options.length && (
               <ul id={listId} role="listbox" aria-label={label}
                 className="absolute inset-x-0 top-full z-10 max-h-64 overflow-y-auto overscroll-contain border border-design-line bg-design-panel shadow-xl">
@@ -206,15 +241,20 @@ function PlayerPicker({ side, selection, selected, onChange }: {
               </ul>
             )}
           </div>
+          {otherId && <p id={positionHintId} role="status" className="text-xs text-design-mute">
+            {positionLabel ? t('positionFilter', { position: positionLabel }) : t(loadingPosition ? 'positionLoading' : 'positionUnavailable')}
+          </p>}
           {teamsError && <p className="text-xs text-design-mute">{t('clubsUnavailable')}</p>}
-          {open && !hasTeam && searchText.length > 0 && searchText.length < MIN_SEARCH_LENGTH && (
+          {canSearch && open && !hasTeam && searchText.length > 0 && searchText.length < MIN_SEARCH_LENGTH && (
             <p role="status" className="text-xs text-design-mute">{t('searchMinimum', { count: MIN_SEARCH_LENGTH })}</p>
           )}
           {showSearch && !options.length && (
             waiting || isFetching ? <p role="status" className="text-xs text-design-mute">{t('searching')}</p>
               : isError ? <p role="alert" className="text-xs text-design-live">{t('searchError')}{' '}
                 <button type="button" className="underline" onClick={() => void refetch()}>{t('retrySearch')}</button>
-              </p> : data && <p role="status" className="text-xs text-design-mute">{t(hasTeam ? 'noMatches' : 'noCompetitionMatches')}</p>
+              </p> : data && <p role="status" className="text-xs text-design-mute">
+                {positionLabel ? t('noPositionMatches', { position: positionLabel }) : t(hasTeam ? 'noMatches' : 'noCompetitionMatches')}
+              </p>
           )}
         </div>
       )}
@@ -316,7 +356,7 @@ export function PlayerComparisonDashboard(props: Props) {
   const teamA = a.teamId ?? a.player?.team?.id
   const teamB = b.teamId ?? b.player?.team?.id
   const same = !!a.playerId && a.playerId === b.playerId
-  const { data, isLoading, isError } = useQuery<Comparison>({
+  const { data, isLoading, isError, error } = useQuery<Comparison>({
     queryKey: ['player-comparison', a.playerId, b.playerId, teamA, teamB, a.competition, b.competition],
     enabled: !!a.playerId && !!b.playerId && !same, retry: false,
     queryFn: async ({ signal }) => {
@@ -324,10 +364,19 @@ export function PlayerComparisonDashboard(props: Props) {
       if (teamA) { params.set('p1TeamId', String(teamA)); params.set('p1Competition', a.competition) }
       if (teamB) { params.set('p2TeamId', String(teamB)); params.set('p2Competition', b.competition) }
       const response = await fetch(`/api/persons/compare?${params}`, { signal })
+      if (response.status === 422) {
+        const { error } = await response.json()
+        throw new Error(error)
+      }
       if (!response.ok) throw new Error('Unable to compare players')
       return response.json()
     },
   })
+  const loadProfile = !a.playerId || !b.playerId || same || isError
+  const left = useSelectedPerson(a, data?.player1, loadProfile)
+  const right = useSelectedPerson(b, data?.player2, loadProfile)
+  const comparisonError = error?.message === 'incompatiblePositions' || error?.message === 'positionUnavailable'
+    ? error.message : 'unavailable'
 
   function change(side: '1' | '2', next: Selection) {
     (side === '1' ? setA : setB)(next)
@@ -360,9 +409,11 @@ export function PlayerComparisonDashboard(props: Props) {
   return (
     <div className="design-reference space-y-6 text-design-fg">
       <div data-reveal-grid className="relative grid gap-3 md:grid-cols-2">
-        <PlayerPicker side="A" selection={a} selected={data?.player1} onChange={(next) => change('1', next)} />
+        <PlayerPicker side="A" selection={a} player={left.player} otherId={b.playerId}
+          requiredPosition={comparisonPosition(right.player)} loadingPosition={right.isLoading} onChange={(next) => change('1', next)} />
         <span className="pointer-events-none absolute top-1/2 left-1/2 z-10 hidden -translate-1/2 bg-design-bg px-2 py-1 text-xl font-black italic md:block" aria-hidden="true">VS</span>
-        <PlayerPicker side="B" selection={b} selected={data?.player2} onChange={(next) => change('2', next)} />
+        <PlayerPicker side="B" selection={b} player={right.player} otherId={a.playerId}
+          requiredPosition={comparisonPosition(left.player)} loadingPosition={left.isLoading} onChange={(next) => change('2', next)} />
       </div>
 
       {!a.playerId || !b.playerId || same ? (
@@ -373,7 +424,7 @@ export function PlayerComparisonDashboard(props: Props) {
           <p className="mt-2 text-sm text-design-mute">{t('choose')}</p>
         </div>
       ) : isLoading ? <ChartSkeleton className="h-72" />
-        : isError || !data ? <p role="alert" className="border border-design-live/30 bg-design-panel p-5 text-sm text-design-live">{t('unavailable')}</p>
+        : isError || !data ? <p role="alert" className="border border-design-live/30 bg-design-panel p-5 text-sm text-design-live">{t(comparisonError)}</p>
           : (
             <>
               <div data-reveal-grid className="grid items-start gap-4 lg:grid-cols-[1fr_1.3fr]">

@@ -13,11 +13,12 @@ type OptaProfile = Pick<PlayerOptaSeason, 'exportedAt' | 'matchesPlayed' | 'minu
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ playerId: string }> }
 ) {
   const { playerId } = await params
   const id = Number(playerId)
+  const identityOnly = req.nextUrl.searchParams.get('view') === 'identity'
 
   try {
     if (playerId.startsWith('lineup-')) {
@@ -35,7 +36,7 @@ export async function GET(
           include: { team: true },
           orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { from: { sort: 'desc', nulls: 'last' } }],
         },
-        stats: true,
+        stats: !identityOnly,
       }
     })
 
@@ -50,6 +51,13 @@ export async function GET(
     }
     if (isPlaceholderPlayerName(player.name)) {
       return NextResponse.json({ error: 'not found' }, { status: 404 })
+    }
+    if (identityOnly) {
+      const team = player.teams[0]?.team
+      return NextResponse.json({
+        id: player.id, name: player.name, position: player.position, photo: player.photo,
+        team: team ? { id: team.id, name: team.name, shortName: team.shortName, crest: team.crest } : null,
+      }, { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } })
     }
 
     const trustedStats = player.stats?.dataSource === 'REAL' ? player.stats : null

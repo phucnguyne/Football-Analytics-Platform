@@ -208,10 +208,14 @@ for (const [method, summary] of [['get', 'Check followed-team status'], ['put', 
 }
 
 add('/api/persons', 'get', 'Player directory or team squad', {
-  tag: 'Players', params: [search, teamId, query('limit', { ...integer, minimum: 1, maximum: 50, default: 25 }, 'Maximum number of players')],
+  tag: 'Players', params: [search, teamId, query('limit', { ...integer, minimum: 1, maximum: 100, default: 25 }, 'Maximum number of players (50 without a club)'),
+    query('position', { ...text, enum: ['GOALKEEPER', 'DEFENDER', 'MIDFIELDER', 'FORWARD'] }, 'Filter by position group')],
   schema: playerList, failures: [400, 404, 500, 503],
 })
-add('/api/persons/{playerId}', 'get', 'Player profile and statistics', { tag: 'Players', schema: ref('Player'), failures: [400, 404, 500] })
+add('/api/persons/{playerId}', 'get', 'Player profile and statistics', {
+  tag: 'Players', schema: ref('Player'), failures: [400, 404, 500],
+  params: [query('view', { ...text, enum: ['identity'] }, 'Return name, position and club without player statistics')],
+})
 for (const [subpath, summary] of [
   ['career', 'Career timeline and source labels'], ['form', 'Recent player form'], ['heatmap', 'Player heatmap'],
   ['similar', 'Similar player profiles'],
@@ -220,11 +224,11 @@ add('/api/persons/{playerId}/photo', 'get', 'Redirect to a player photo or retur
   tag: 'Players', media: 'image/svg+xml', schema: text, params: [teamId], failures: [400],
   extraResponses: { 307: { description: 'Redirect to the verified player portrait' } },
 })
-add('/api/persons/compare', 'get', 'Compare two players', {
+add('/api/persons/compare', 'get', 'Compare two players in the same position group', {
   tag: 'Players', params: [
     query('p1', id, 'First player ID', true), query('p2', id, 'Second player ID', true),
     query('p1TeamId', id, 'First player team context'), query('p2TeamId', id, 'Second player team context'),
-  ], failures: [400, 404, 502],
+  ], failures: [400, 404, 422, 502],
 })
 
 add('/api/predictions/season', 'get', 'Season predictions', { tag: 'Predictions', access: 'session', failures: [400, 502, 503] })
