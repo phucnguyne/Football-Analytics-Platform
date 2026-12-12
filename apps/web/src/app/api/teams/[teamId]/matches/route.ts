@@ -38,13 +38,14 @@ export async function GET(
         awayTeam: true,
         score: true,
         league: true,
+        season: { select: { year: true, endDate: true, isCurrent: true } },
       },
-      orderBy: { utcDate: 'desc' },
+      orderBy: [{ utcDate: 'desc' }, { id: 'desc' }],
       take: limitParam ? parseInt(limitParam) : undefined,
     })
 
     return NextResponse.json({
-      matches: matches.map(toMatchResponse),
+      matches: matches.map((match) => ({ ...toMatchResponse(match), season: match.season })),
     })
   } catch (error) {
     console.error('Error fetching team matches:', error)

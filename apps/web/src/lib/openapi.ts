@@ -198,7 +198,10 @@ for (const [segment, summary, field, schema] of [
 
 add('/api/teams/{teamId}', 'get', 'Team profile including squad and club colors', { tag: 'Teams', schema: ref('Team'), failures: [400, 404, 500] })
 add('/api/teams/{teamId}/matches', 'get', 'Team match history', {
-  tag: 'Teams', params: [status, query('limit', integer, 'Maximum number of matches')], schema: listMatches, failures: [400, 500],
+  tag: 'Teams', params: [status, query('limit', integer, 'Maximum number of matches')], failures: [400, 500],
+  schema: object({ matches: list({ allOf: [ref('Match'), object({
+    season: nullable(object({ year: integer, endDate: dateTime, isCurrent: { type: 'boolean' } })),
+  })] }) }),
 })
 add('/api/teams/{teamId}/scouting', 'get', 'Team scouting report with source labels', { tag: 'Teams', failures: [400, 404, 503] })
 for (const [method, summary] of [['get', 'Check followed-team status'], ['put', 'Follow a team'], ['delete', 'Unfollow a team']] as const) {
