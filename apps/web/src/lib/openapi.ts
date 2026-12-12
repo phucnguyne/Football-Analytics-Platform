@@ -126,22 +126,38 @@ add('/api/admin', 'get', 'Administration overview and directories', {
     query('role', adminRole, 'Filter accounts by role'),
   ],
 })
-add('/api/admin/users/{userId}', 'patch', 'Change an account role or revoke its sessions', {
+add('/api/admin/users/{userId}', 'patch', 'Change an account role, revoke its sessions, or grant Stars', {
   tag: 'Administration', access: 'admin', concealAccess: true, success: 204, failures: [400, 503],
   extraResponses: { 409: { description: 'Conflicting role or action targeting your own account', content: json(ref('Error')) } },
   body: { oneOf: [
     object({ action: { ...text, const: 'role' }, role: adminRole, expectedRole: adminRole }),
     object({ action: { ...text, const: 'revoke-sessions' } }),
+    object({ action: { ...text, const: 'grant-stars' }, amount: { ...integer, minimum: 1, maximum: 10000 }, requestId: { ...text, format: 'uuid' } }),
   ] },
 })
+const accountProfile = object({ displayName: nullable(text), nextEditAt: nullable(dateTime) })
+const dashboardFixtures = {
+  fixtures: list(object({ id, utcDate: dateTime, homeTeam: object({ name: text }), awayTeam: object({ name: text }) })),
+  nextFixtureCursor: nullable(text),
+}
 add('/api/dashboard', 'get', 'Personal dashboard', {
-  access: 'session', schema: object({
+  access: 'session', failures: [400, 404], params: [query('after', text, 'Use nextFixtureCursor to load the next page of fixtures only'),
+    query('team', id, 'Load fixtures for one followed team only')],
+  schema: { anyOf: [object({
     teams: list(object({
       id, name: text, shortName: text, crest: nullable(text),
       standing: nullable(object({ position: integer, league: text })),
     })),
-    fixtures: list(ref('Match')), predictions: list(generic), pushPublicKey: nullable(text),
-  }),
+    ...dashboardFixtures, fixtureCount: integer, stars: integer,
+    fixturesByTeam: { type: 'object', additionalProperties: object({ ...dashboardFixtures, fixtureCount: integer }) },
+    predictions: list(generic), pushPublicKey: nullable(text), profile: accountProfile,
+  }), object(dashboardFixtures)] },
+})
+add('/api/account/profile', 'patch', 'Change your display name', {
+  tag: 'Authentication', access: 'session', failures: [400, 403],
+  body: object({ displayName: { ...text, minLength: 1, maxLength: 60 } }),
+  schema: object({ profile: accountProfile }),
+  extraResponses: { 429: { description: 'The display name was changed less than seven days ago', content: json(object({ error: text, profile: accountProfile })) } },
 })
 add('/api/openapi', 'get', 'OpenAPI document')
 add('/api/docs', 'get', 'Swagger UI', { media: 'text/html', schema: text })
@@ -235,11 +251,19 @@ add('/api/persons/compare', 'get', 'Compare two players in the same position gro
 })
 
 add('/api/predictions/season', 'get', 'Season predictions', { tag: 'Predictions', access: 'session', failures: [400, 502, 503] })
+const predictionGoals = { ...integer, minimum: 0, maximum: 99 }
+const matchPick = object({ mode: { ...text, enum: ['RESULT', 'SCORE'] }, prediction,
+  homeGoals: nullable(predictionGoals), awayGoals: nullable(predictionGoals), stake: integer, payout: nullable(integer),
+  correct: nullable({ type: 'boolean' }) })
 add('/api/predictions/matches/{matchId}', 'get', 'Read a personal match prediction', {
-  tag: 'Predictions', access: 'session', schema: object({ prediction: nullable(prediction) }), failures: [400],
+  tag: 'Predictions', access: 'session', schema: object({ prediction: nullable(prediction), picks: list(matchPick), stars: integer }), failures: [400],
 })
-add('/api/predictions/matches/{matchId}', 'put', 'Save a match prediction before kickoff', {
-  tag: 'Predictions', access: 'session', body: object({ prediction }), schema: object({ prediction }), failures: [400, 409],
+add('/api/predictions/matches/{matchId}', 'put', 'Place a match prediction for one Star before kickoff', {
+  tag: 'Predictions', access: 'session', body: { oneOf: [
+    object({ mode: { ...text, const: 'RESULT' }, prediction }, ['prediction']),
+    object({ mode: { ...text, const: 'SCORE' }, homeGoals: predictionGoals, awayGoals: predictionGoals }),
+  ] }, schema: object({ prediction, pick: matchPick, stars: integer }), failures: [400],
+  extraResponses: { 409: { description: 'Predictions closed, insufficient Stars or a different pick is already saved for this mode', content: json(ref('Error')) } },
 })
 
 const endpoint = { ...text, format: 'uri', maxLength: 2048 }

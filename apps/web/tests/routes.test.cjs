@@ -18,7 +18,8 @@ jest.mock('@app/database/src/client', () => ({
     },
     playerPitchPoint: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     team: { findMany: jest.fn(), findUnique: jest.fn() },
-    match: { findMany: jest.fn() },
+    match: { findMany: jest.fn(), count: jest.fn() },
+    user: { findUnique: jest.fn() },
     liveFeedState: { findUnique: jest.fn().mockResolvedValue(null) },
     favorite: { findMany: jest.fn() },
     prediction: { findMany: jest.fn() },
@@ -513,6 +514,8 @@ test('dashboard rejects an anonymous request before reading favorites', async ()
 
 test('dashboard returns club crests and current domestic ranks for followed teams', async () => {
   getUserId.mockResolvedValueOnce('user-1')
+  prisma.user.findUnique.mockResolvedValueOnce({ displayName: 'Supporter', username: null, profileUpdatedAt: null })
+  prisma.match.count.mockResolvedValueOnce(0)
   prisma.favorite.findMany.mockResolvedValueOnce([{ entityId: '12' }, { entityId: '36' }])
   prisma.team.findMany.mockResolvedValueOnce([
     { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png',
@@ -524,7 +527,9 @@ test('dashboard returns club crests and current domestic ranks for followed team
 
   const response = await dashboard.GET()
   expect(response.headers.get('cache-control')).toBe('private, no-store')
-  expect((await response.json()).teams).toEqual([
+  const result = await response.json()
+  expect(result.profile).toEqual({ displayName: 'Supporter', nextEditAt: null })
+  expect(result.teams).toEqual([
     { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png', standing: { position: 5, league: 'La Liga' } },
     { id: 36, name: 'Other Club', shortName: 'Other', crest: null, standing: null },
   ])

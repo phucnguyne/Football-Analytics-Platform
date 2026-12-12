@@ -22,6 +22,7 @@ export type AdminUser = {
   verified: boolean
   createdAt: string
   activeSessions: number
+  stars: number
 }
 
 export type AdminComment = {
@@ -38,3 +39,4 @@ export type AdminList<T> = { rows: T[]; hasMore: boolean }
 export type AdminUserAction =
   | { action: 'role'; role: AdminRole; expectedRole: AdminRole }
   | { action: 'revoke-sessions' }
+  | { action: 'grant-stars'; amount: number; requestId: string }

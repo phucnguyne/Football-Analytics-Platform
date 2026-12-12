@@ -20,6 +20,8 @@ import { MatchComments } from "@/components/matches/MatchComments";
 import { MatchInsight } from "@/components/matches/MatchInsight";
 import { SharedPrediction } from "@/components/matches/SharePrediction";
 import { MatchPredictionForm } from "@/components/dashboard/MatchPredictionForm";
+import { StadiumPhoto } from "@/components/teams/StadiumPhoto";
+import { getClubBrand } from "@/lib/club-stadiums";
 import { AlgorithmicPrediction } from "@/components/matches/AlgorithmicPrediction";
 import { TacticalInsights, type TacticalData } from "@/components/tactics/TacticalInsights";
 import { applyLiveSubstitutions, matchEvents } from "@/lib/match-detail";
@@ -58,6 +60,7 @@ async function matchSection<T>(id: string, section: string, signal: AbortSignal)
 export default function MatchDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id: routeId } = use(params);
   const t = useTranslations("Match");
+  const teamText = useTranslations("Team");
   const format = useFormatter();
   const now = useNow({ updateInterval: 30_000 }).getTime();
   const queryClient = useQueryClient();
@@ -159,11 +162,15 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
   ].filter(({ available }) => available);
   const referee = match.referees?.find((person) => person.type === "REFEREE");
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const homeStadium = getClubBrand(String(match.homeTeam.id), match.homeTeam.name)?.stadium;
+  const showStadium = homeStadium && (match.venue
+    ? match.venue.trim().toLowerCase() === homeStadium.name.toLowerCase()
+    : match.competition?.code !== "WC");
 
   return (
     <>
       <section data-no-reveal className="relative isolate overflow-hidden border-b bg-card">
-      <Image src={stadium} alt="" fill sizes="100vw" className="-z-20 object-cover object-[center_62%] opacity-30" />
+      {!showStadium && <Image src={stadium} alt="" fill sizes="100vw" className="-z-20 object-cover object-[center_62%] opacity-30" />}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(115deg,color-mix(in_srgb,var(--color-secondary)_22%,var(--color-background)),transparent_65%),linear-gradient(0deg,var(--color-background),transparent_85%)]" />
       <Container className="py-5 sm:py-8">
       <Link href="/matches" className="mb-4 inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-primary sm:mb-6">
@@ -187,7 +194,12 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
             <Link key={team.id} href={`/teams/${team.id}`}
               className={`row-start-1 flex min-w-0 flex-col items-center gap-2 text-sm font-black uppercase italic transition-colors hover:text-primary sm:gap-3 lg:px-1 lg:text-2xl ${index === 0 ? "col-start-1 lg:flex-row-reverse" : "col-start-3 lg:flex-row"}`}>
               <TeamCrest team={team} size={72} className="max-h-12 max-w-12 sm:max-h-none sm:max-w-none" />
-              <span className="min-w-0 break-words">{team.shortName || team.name}</span>
+              <span className="min-w-0 break-words">
+                <span className="mb-1 block text-[10px] tracking-wider text-muted-foreground not-italic sm:text-xs">
+                  {t(index === 0 ? "homeSide" : "awaySide")}
+                </span>
+                {team.shortName || team.name}
+              </span>
             </Link>
           ))}
           <div className="broadcast-panel col-start-2 row-start-1 min-w-20 rounded-sm bg-card/90 px-2.5 py-3 text-center backdrop-blur md:min-w-42 md:px-5 md:py-4">
@@ -225,10 +237,12 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
 
       <Container className="py-6 sm:py-8">
       <Suspense><SharedPrediction /></Suspense>
-      {beforeKickoff && positiveId && <MatchPredictionForm matchId={Number(id)} />}
+      {positiveId && <MatchPredictionForm key={id} matchId={Number(id)} open={beforeKickoff}
+        homeName={match.homeTeam.shortName || match.homeTeam.name} awayName={match.awayTeam.shortName || match.awayTeam.name} />}
       {beforeKickoff && match.prediction && (
         <AlgorithmicPrediction prediction={match.prediction} inputs={match.predictionInputs} homeTeamName={match.homeTeam.shortName || match.homeTeam.name} awayTeamName={match.awayTeam.shortName || match.awayTeam.name} />
       )}
+      {showStadium && <StadiumPhoto stadium={homeStadium} label={teamText('homeStadium')} className="mb-6" />}
 
       {sections.length > 1 && (
         <nav aria-label={t("detailNavigation")} className="sticky top-[var(--site-header-height)] z-20 mb-5 flex gap-2 overflow-x-auto border-b bg-background/95 py-2 backdrop-blur [scrollbar-width:thin]">

@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
         ...paging,
         where: { role, ...(q ? { OR: [{ username: contains }, { email: contains }] } : {}) },
         select: {
-          id: true, email: true, username: true, role: true, emailVerified: true, createdAt: true,
+          id: true, email: true, username: true, role: true, emailVerified: true, createdAt: true, stars: true,
           _count: { select: { sessions: { where: active } } },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

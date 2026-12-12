@@ -5,20 +5,27 @@ import { getUserId } from '@/lib/auth'
 import { isEntityId, predictionChoices } from '@/lib/dashboard'
 
 type Context = { params: Promise<{ matchId: string }> }
-const choiceSchema = z.object({ prediction: z.enum(predictionChoices) })
+const goals = z.number().int().min(0).max(99)
+const choiceSchema = z.union([
+  z.object({ mode: z.literal('RESULT').default('RESULT'), prediction: z.enum(predictionChoices) }).strict(),
+  z.object({ mode: z.literal('SCORE'), homeGoals: goals, awayGoals: goals }).strict(),
+])
+const pickFields = {
+  mode: true, prediction: true, homeGoals: true, awayGoals: true, correct: true, stake: true, payout: true,
+} as const
+const headers = { 'Cache-Control': 'private, no-store' }
 
 export async function GET(_request: Request, { params }: Context) {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const matchId = Number((await params).matchId)
   if (!isEntityId(matchId)) return NextResponse.json({ error: 'invalid match id' }, { status: 400 })
-  const record = await prisma.prediction.findUnique({
-    where: { userId_matchId: { userId, matchId } },
-    select: { prediction: true },
-  })
-  return NextResponse.json({ prediction: record?.prediction ?? null }, {
-    headers: { 'Cache-Control': 'private, no-store' },
-  })
+  const [picks, user] = await Promise.all([
+    prisma.prediction.findMany({ where: { userId, matchId }, select: pickFields }),
+    prisma.user.findUnique({ where: { id: userId }, select: { stars: true } }),
+  ])
+  if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers })
+  return NextResponse.json({ picks, stars: user.stars, prediction: picks.find(({ mode }) => mode === 'RESULT')?.prediction ?? null }, { headers })
 }
 
 export async function PUT(request: Request, { params }: Context) {
@@ -30,23 +37,44 @@ export async function PUT(request: Request, { params }: Context) {
   const body = choiceSchema.safeParse(await request.json().catch(() => null))
   if (!body.success) return NextResponse.json({ error: 'invalid prediction' }, { status: 400 })
 
-  // Lock the fixture row during the write so a concurrent status change cannot
-  // move the match into play between checking eligibility and saving the pick.
-  const prediction = body.data.prediction
-  const saved = await prisma.$transaction(async (tx) => {
-    const [match] = await tx.$queryRaw<{ open: boolean }[]>`
-      SELECT status IN ('SCHEDULED', 'TIMED')
-        AND "utcDate" > (clock_timestamp() AT TIME ZONE 'UTC') AS open
+  const selection = body.data
+  const mode = selection.mode
+  const homeGoals = selection.mode === 'SCORE' ? selection.homeGoals : null
+  const awayGoals = selection.mode === 'SCORE' ? selection.awayGoals : null
+  const prediction = selection.mode === 'RESULT' ? selection.prediction
+    : selection.homeGoals > selection.awayGoals ? 'HOME_WIN'
+    : selection.homeGoals < selection.awayGoals ? 'AWAY_WIN' : 'DRAW'
+
+  const result = await prisma.$transaction(async (tx) => {
+    // Match first, then wallet. The result writer takes the same lock order.
+    const [match] = await tx.$queryRaw<{ eligible: boolean; utcDate: Date }[]>`
+      SELECT status IN ('SCHEDULED', 'TIMED') AS eligible, "utcDate"
       FROM matches WHERE id = ${matchId} FOR SHARE
     `
-    if (!match?.open) return false
-    await tx.prediction.upsert({
-      where: { userId_matchId: { userId, matchId } },
-      create: { userId, matchId, prediction, confidence: 0 },
-      update: { prediction, correct: null, createdAt: new Date() },
+    if (!match?.eligible) return { error: 'closed', status: 409 } as const
+    const [user] = await tx.$queryRaw<{ stars: number }[]>`
+      SELECT stars FROM users WHERE id = ${userId} FOR UPDATE
+    `
+    if (!user) return { error: 'unauthorized', status: 401 } as const
+    const where = { userId_matchId_mode: { userId, matchId, mode } }
+    const previous = await tx.prediction.findUnique({ where, select: pickFields })
+    if (previous?.stake) {
+      if (previous.prediction !== prediction || previous.homeGoals !== homeGoals || previous.awayGoals !== awayGoals) {
+        return { error: 'alreadyPlaced', status: 409 } as const
+      }
+      return { pick: previous, stars: user.stars }
+    }
+    const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`
+    if (match.utcDate <= clock.now) return { error: 'closed', status: 409 } as const
+    if (user.stars < 1) return { error: 'insufficientStars', status: 409 } as const
+
+    const data = { prediction, homeGoals, awayGoals, stake: 1, correct: null, createdAt: clock.now }
+    const pick = await tx.prediction.upsert({
+      where, create: { ...data, userId, matchId, mode, confidence: 0 }, update: data, select: pickFields,
     })
-    return true
+    await tx.user.update({ where: { id: userId }, data: { stars: { decrement: 1 } } })
+    return { pick, stars: user.stars - 1 }
   })
-  if (!saved) return NextResponse.json({ error: 'match prediction is closed' }, { status: 409 })
-  return NextResponse.json({ prediction })
+  if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status, headers })
+  return NextResponse.json({ ...result, prediction: result.pick.prediction }, { headers })
 }
