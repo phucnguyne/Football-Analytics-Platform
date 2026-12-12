@@ -1,0 +1,130 @@
+<style>
+  #fa-dashboard-layouts {
+    --fa-bg:#10141c; --fa-panel:#151d2a; --fa-line:#293446;
+    --fa-text:#f0f4fa; --fa-muted:#a0afc4; --fa-lime:#a9ee63;
+  }
+  #fa-dashboard-layouts .fa-preview {
+    background:var(--fa-bg); color:var(--fa-text);
+    padding:clamp(14px, 3vw, 30px); min-height:326px;
+    box-sizing:border-box; font:14px/1.4 system-ui, sans-serif;
+  }
+  #fa-dashboard-layouts .fa-preview h3 {
+    margin:0 0 9px; font:800 12px/1.4 ui-monospace, monospace;
+    letter-spacing:.065em; text-transform:uppercase;
+  }
+  #fa-dashboard-layouts .fa-split {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:14px}
+  #fa-dashboard-layouts .fa-stack {display:grid;gap:14px;align-content:start}
+  #fa-dashboard-layouts .fa-band {margin-bottom:16px}
+  #fa-dashboard-layouts .fa-panel {min-width:0;background:var(--fa-panel);border:1px solid var(--fa-line);padding:14px}
+  #fa-dashboard-layouts .fa-clubs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #fa-dashboard-layouts .fa-club {padding:8px 10px;border-inline-start:1px solid var(--fa-line);overflow-wrap:anywhere;font-weight:800}
+  #fa-dashboard-layouts .fa-club:first-child {border:0;padding-inline-start:0}
+  #fa-dashboard-layouts .fa-code {display:block;font:900 italic clamp(23px, 5vw, 56px)/1.03 system-ui, sans-serif;color:transparent;-webkit-text-stroke:1px var(--fa-text)}
+  #fa-dashboard-layouts .fa-club:first-child .fa-code {-webkit-text-stroke-color:var(--fa-lime)}
+  #fa-dashboard-layouts .fa-rows {list-style:none;margin:0;padding:0}
+  #fa-dashboard-layouts .fa-rows li {display:flex;flex-wrap:wrap;gap:3px 10px;align-items:baseline;justify-content:space-between;border-top:1px solid var(--fa-line);padding:9px 0}
+  #fa-dashboard-layouts .fa-rows small {color:var(--fa-muted);font:12px ui-monospace, monospace}
+  #fa-dashboard-layouts .fa-rows .fa-good {color:var(--fa-lime)}
+  #fa-dashboard-layouts .fa-timeline li {padding:16px 0}
+  #fa-dashboard-layouts .fa-mini-clubs {display:flex;gap:6px;flex-wrap:wrap}
+  #fa-dashboard-layouts .fa-mini-clubs span {border:1px solid var(--fa-line);padding:3px 6px;font:700 12px ui-monospace, monospace}
+  #fa-dashboard-layouts .fa-tabs {display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid var(--fa-line);margin-bottom:12px}
+  #fa-dashboard-layouts .fa-tabs label {display:flex;align-items:center;gap:5px;min-height:36px;padding:4px 7px;font-weight:700;color:var(--fa-muted)}
+  #fa-dashboard-layouts .fa-tabs input {margin:0;accent-color:var(--fa-lime)}
+  #fa-dashboard-layouts .fa-tab-panel {display:none}
+  #fa-dashboard-layouts .fa-preview:has(#fa-tab-schedule:checked) #fa-tab-fixtures,
+  #fa-dashboard-layouts .fa-preview:has(#fa-tab-followed:checked) #fa-tab-clubs,
+  #fa-dashboard-layouts .fa-preview:has(#fa-tab-picks:checked) #fa-tab-predictions {display:block}
+  #fa-dashboard-layouts .fa-tabs label:has(:checked) {color:var(--fa-lime);box-shadow:inset 0 -2px var(--fa-lime)}
+  @media (max-width:570px) {
+    #fa-dashboard-layouts .fa-preview {min-height:455px}
+    #fa-dashboard-layouts .fa-split {grid-template-columns:minmax(0,1fr)}
+  }
+</style>
+<div id="fa-dashboard-layouts" class="viz-carousel viz-dotted-background" aria-label="Ba phương án phần dưới Dashboard" data-previous-label="Phương án trước" data-next-label="Phương án sau">
+  <section data-variant="Dải câu lạc bộ" aria-label="A · Dải câu lạc bộ">
+    <div class="fa-preview">
+      <div class="fa-band">
+        <h3>Đội yêu thích</h3>
+        <div class="fa-clubs">
+          <div class="fa-club"><span class="fa-code" aria-hidden="true">ARS</span>Arsenal</div>
+          <div class="fa-club"><span class="fa-code" aria-hidden="true">LIV</span>Liverpool</div>
+          <div class="fa-club"><span class="fa-code" aria-hidden="true">NEW</span>Newcastle</div>
+        </div>
+      </div>
+      <div class="fa-split">
+        <div class="fa-panel">
+          <h3>Lịch sắp tới</h3>
+          <ul class="fa-rows">
+            <li><strong>Arsenal – Chelsea</strong><small>Thứ Bảy</small></li>
+            <li><strong>Newcastle – Liverpool</strong><small>Chủ Nhật</small></li>
+          </ul>
+        </div>
+        <div class="fa-panel">
+          <h3>Dự đoán gần đây</h3>
+          <ul class="fa-rows">
+            <li><strong>Arsenal – Everton</strong><small class="fa-good">Đúng</small></li>
+            <li><strong>Liverpool – Fulham</strong><small>Chờ kết quả</small></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section data-variant="Lịch làm trọng tâm" aria-label="B · Lịch làm trọng tâm" hidden>
+    <div class="fa-preview">
+      <div class="fa-split">
+        <div class="fa-panel fa-timeline">
+          <h3>Lịch sắp tới</h3>
+          <ul class="fa-rows">
+            <li><strong>Arsenal – Chelsea</strong><small>Thứ Bảy</small></li>
+            <li><strong>Newcastle – Liverpool</strong><small>Chủ Nhật</small></li>
+            <li><strong>Liverpool – Brighton</strong><small>Thứ Tư</small></li>
+            <li><strong>Arsenal – Fulham</strong><small>Thứ Năm</small></li>
+          </ul>
+        </div>
+        <div class="fa-stack">
+          <div class="fa-panel">
+            <h3>Đội yêu thích</h3>
+            <div class="fa-mini-clubs"><span>Arsenal</span><span>Liverpool</span><span>Newcastle</span></div>
+          </div>
+          <div class="fa-panel">
+            <h3>Dự đoán gần đây</h3>
+            <ul class="fa-rows">
+              <li><strong>Arsenal – Everton</strong><small class="fa-good">Đúng</small></li>
+              <li><strong>Liverpool – Fulham</strong><small>Chờ kết quả</small></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section data-variant="Theo tab" aria-label="C · Theo tab" hidden>
+    <div class="fa-preview">
+      <div class="fa-tabs" role="group" aria-label="Nội dung hiển thị">
+        <label><input type="radio" name="fa-bottom-view" id="fa-tab-schedule" checked>Lịch sắp tới</label>
+        <label><input type="radio" name="fa-bottom-view" id="fa-tab-followed">Đội yêu thích</label>
+        <label><input type="radio" name="fa-bottom-view" id="fa-tab-picks">Dự đoán</label>
+      </div>
+      <div class="fa-panel fa-tab-panel fa-timeline" id="fa-tab-fixtures">
+        <ul class="fa-rows" aria-label="Lịch sắp tới">
+          <li><strong>Arsenal – Chelsea</strong><small>Thứ Bảy</small></li>
+          <li><strong>Newcastle – Liverpool</strong><small>Chủ Nhật</small></li>
+          <li><strong>Liverpool – Brighton</strong><small>Thứ Tư</small></li>
+        </ul>
+      </div>
+      <div class="fa-panel fa-tab-panel" id="fa-tab-clubs">
+        <div class="fa-clubs">
+          <div class="fa-club"><span class="fa-code" aria-hidden="true">ARS</span>Arsenal</div>
+          <div class="fa-club"><span class="fa-code" aria-hidden="true">LIV</span>Liverpool</div>
+          <div class="fa-club"><span class="fa-code" aria-hidden="true">NEW</span>Newcastle</div>
+        </div>
+      </div>
+      <div class="fa-panel fa-tab-panel" id="fa-tab-predictions">
+        <ul class="fa-rows" aria-label="Dự đoán gần đây">
+          <li><strong>Arsenal – Everton</strong><small class="fa-good">Đúng</small></li>
+          <li><strong>Liverpool – Fulham</strong><small>Chờ kết quả</small></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>

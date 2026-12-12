@@ -1,19 +1,20 @@
 'use client'
 import { useTranslations } from 'next-intl'
-import { Suspense, use, useMemo } from 'react'
+import { Suspense, use } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Container } from '@/components/ui/grid'
 import { useQuery } from '@tanstack/react-query'
 import { getTeam, getTeamAllMatches } from '@/lib/api'
 import { TeamCrest } from '@/components/teams/TeamCrest'
 import { CoachPhoto } from '@/components/teams/CoachPhoto'
+import { StadiumPhoto } from '@/components/teams/StadiumPhoto'
+import { getClubBrand } from '@/lib/club-stadiums'
 import { FollowTeamButton } from '@/components/dashboard/FollowTeamButton'
 import { PageSkeleton } from '@/components/ui/Skeleton'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
-import { MatchCard } from '@/components/matches/MatchCard'
+import { TeamMatchHistory } from '@/components/teams/TeamMatchHistory'
 import { getCompetition } from '@/lib/competition-seasons'
 import Link from 'next/link'
-import type { Match } from '@/types/TypesBarrel'
 
 export default function TeamDetailsPage({ params }: { params: Promise<{ teamId: string }> }) {
   return <Suspense fallback={<PageSkeleton variant="detail" />}><TeamDetails params={params} /></Suspense>
@@ -31,26 +32,15 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
     enabled: !!teamId
   })
 
-  const { data: matches } = useQuery({
+  const history = useQuery({
     queryKey: ['team-matches', teamId],
     queryFn: () => getTeamAllMatches(teamId),
     enabled: !!teamId
   })
 
-  // Group matches by competition name
-  const matchesByCompetition = useMemo(() => {
-    if (!matches) return []
-    const groups: Record<string, Match[]> = {}
-    matches.forEach(m => {
-      const compName = m.competition?.name || 'Other'
-      if (!groups[compName]) groups[compName] = []
-      groups[compName].push(m)
-    })
-    return Object.entries(groups).map(([comp, matchList]) => ({ comp, matches: matchList }))
-  }, [matches])
-
   if (isLoading) return <PageSkeleton variant="detail" />
   if (isError || !team) return <ErrorMessage />
+  const homeStadium = getClubBrand(team.id, team.name)?.stadium ?? team.homeStadium
 
   return (
     <Container size="2xl" className="py-10">
@@ -70,6 +60,9 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
           <p className="text-xl text-muted-foreground">{team.shortName}</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
+          <a href="#team-match-history" className="inline-flex items-center justify-center rounded-xl border bg-card px-4 py-3 font-semibold transition-colors hover:border-primary/60">
+            {t('results')}
+          </a>
           <Link
             href={playersHref}
             className="px-6 py-3 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition-colors shadow-lg text-center"
@@ -84,6 +77,8 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
           </Link>
         </div>
       </div>
+
+      {homeStadium && <StadiumPhoto stadium={homeStadium} label={t('homeStadium')} className="mb-8" />}
 
       {/* Info cards */}
       <div className="grid md:grid-cols-2 gap-8 mb-12">
@@ -140,32 +135,12 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
         )}
       </div>
 
-      {/* Full Season Matches History - grouped by competition */}
-      <div>
-        <h2 className="text-2xl font-bold mb-6">{t('results')}</h2>
-        
-        {matchesByCompetition.length === 0 && (
-          <p className="text-muted-foreground text-center py-8">{t('noMatches')}</p>
-        )}
-
-        <div className="space-y-10">
-          {matchesByCompetition.map(({ comp, matches: compMatches }) => (
-            <div key={comp}>
-              <div className="flex items-center gap-3 mb-6">
-                <span className="text-lg font-semibold text-primary">{comp}</span>
-                <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full">{compMatches.length} matches</span>
-                <div className="flex-1 h-px bg-border" />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {compMatches.map((match: Match) => (
-                  <MatchCard key={match.id} match={match} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {history.isPending || history.isError ? (
+        <section id="team-match-history" className="scroll-mt-24 space-y-4">
+          <h2 className="text-2xl font-black sm:text-3xl">{t('results')}</h2>
+          {history.isPending ? <PageSkeleton variant="table" /> : <ErrorMessage onRetry={history.refetch} />}
+        </section>
+      ) : <TeamMatchHistory key={teamId} teamId={Number(teamId)} matches={history.data} />}
     </Container>
   )
 }

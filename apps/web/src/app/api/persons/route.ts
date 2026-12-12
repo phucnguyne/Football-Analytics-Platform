@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchPlayers } from "@/services/player.service";
 import { getCompetition } from "@/lib/competition-seasons";
+import { playerPositionGroups } from "@/lib/player-position";
 import { MAX_SEARCH_LENGTH } from "@/lib/search";
 
 const cacheControl = {
@@ -18,6 +19,11 @@ export async function GET(req: NextRequest) {
     ? Math.min(teamIdParam ? 100 : 50, Math.max(1, parsedLimit))
     : 25;
   const teamId = teamIdParam ? Number.parseInt(teamIdParam, 10) : undefined;
+  const positionParam = searchParams.get("position");
+  const position = playerPositionGroups.find((group) => group === positionParam);
+  if (positionParam !== null && !position) {
+    return NextResponse.json({ error: "invalid player position group" }, { status: 400 });
+  }
 
   if (
     teamIdParam &&
@@ -28,7 +34,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const competition = getCompetition(searchParams.get("competition"))?.code;
-    const result = await searchPlayers({ query, limit, teamId, competition });
+    const result = await searchPlayers({ query, limit, teamId, competition, position });
     return NextResponse.json(result.data, {
       status: result.status,
       headers: result.cache ? { "Cache-Control": cacheControl[result.cache] } : undefined,

@@ -4,6 +4,7 @@ import type { Position } from '@app/database'
 import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
+import { completeCoachProfile } from '@/lib/coach-profile'
 import {
   apiFootballPlayerNameMatches,
   getApiFootballLeagueId,
@@ -42,7 +43,8 @@ export async function GET(
         }
       )
       if (!res.ok) return NextResponse.json({ error: 'upstream error' }, { status: res.status })
-      return NextResponse.json(await res.json())
+      const data: FootballDataTeamDetail = await res.json()
+      return NextResponse.json({ ...data, coach: completeCoachProfile(id, data.coach) })
     }
 
     const knownPlayers = team.players.filter(({ player }) => !isPlaceholderPlayerName(player.name))
@@ -106,7 +108,7 @@ export async function GET(
     return NextResponse.json({
       ...toTeamResponse(team),
       crest: team.crest ?? externalData?.crest ?? null,
-      coach: externalData?.coach?.name ? { ...externalData.coach, ...apiTeam?.coach } : null,
+      coach: completeCoachProfile(id, externalData?.coach, apiTeam?.coach),
       clubColors: externalData?.clubColors ?? null,
       homeStadium: apiTeam?.stadium,
       squad: externalSquadWithPhotos.length > 0 ? externalSquadWithPhotos : dbSquad,

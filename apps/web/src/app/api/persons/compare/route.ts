@@ -7,7 +7,8 @@ import { env } from '@/lib/env'
 import { apiFootballSeasonYear, getApiFootballLeagueId, getPlayerSeasonMetricsForTeam, type PlayerSeasonMetrics } from '@/lib/api-football'
 import { getCompetition } from '@/lib/competition-seasons'
 import { getPlayerComparisonSeasons } from '@/lib/player-seasons'
-import { isGoalkeeper, playerMetricValue, playerTableMetrics } from '@/lib/player-metrics'
+import { playerMetricValue, playerTableMetrics } from '@/lib/player-metrics'
+import { playerPositionGroup } from '@/lib/player-position'
 
 interface ProviderPerson {
   id: number
@@ -50,7 +51,7 @@ async function getPlayer(id: number) {
   return {
     id: person.id,
     name: person.name,
-    position: person.position ?? person.section ?? 'Unknown',
+    position: playerPositionGroup(person.position, person.section),
     dateOfBirth: person.dateOfBirth,
     nationality: person.nationality,
     shirtNumber: person.shirtNumber,
@@ -118,6 +119,9 @@ async function load(req: NextRequest) {
   if (!Number.isInteger(p1Id) || !Number.isInteger(p2Id) || p1Id <= 0 || p2Id <= 0) {
     return NextResponse.json({ error: 'both p1 and p2 are required and must be valid integers' }, { status: 400 })
   }
+  if (p1Id === p2Id) {
+    return NextResponse.json({ error: 'choose two different players' }, { status: 400 })
+  }
 
   try {
     const [p1, p2] = await Promise.all([
@@ -127,6 +131,15 @@ async function load(req: NextRequest) {
 
     if (!p1 || !p2 || isPlaceholderPlayerName(p1.name) || isPlaceholderPlayerName(p2.name)) {
       return NextResponse.json({ error: 'one or both players not found' }, { status: 404 })
+    }
+
+    const position1 = playerPositionGroup(p1.position)
+    const position2 = playerPositionGroup(p2.position)
+    if (!position1 || !position2) {
+      return NextResponse.json({ error: 'positionUnavailable' }, { status: 422 })
+    }
+    if (position1 !== position2) {
+      return NextResponse.json({ error: 'incompatiblePositions' }, { status: 422 })
     }
 
     type DatabaseComparisonStats = NonNullable<typeof p1.stats> &
@@ -237,13 +250,11 @@ async function load(req: NextRequest) {
 
     const player1 = formatPlayer(p1, selected1, team1)
     const player2 = formatPlayer(p2, selected2, team2)
-    const firstGoalkeeper = isGoalkeeper(p1.position)
-    const secondGoalkeeper = isGoalkeeper(p2.position)
-    const rightMetrics = playerTableMetrics(secondGoalkeeper)
-    const metricsAvailable = !!pair && playerTableMetrics(firstGoalkeeper).some((key) => rightMetrics.includes(key) &&
+    const goalkeeper = position1 === 'GOALKEEPER'
+    const metricsAvailable = !!pair && playerTableMetrics(goalkeeper).some((key) =>
       playerMetricValue(player1?.stats, key) !== null && playerMetricValue(player2?.stats, key) !== null,
     )
-    const verdictMetricsAvailable = !!pair && !firstGoalkeeper && !secondGoalkeeper && (
+    const verdictMetricsAvailable = !!pair && !goalkeeper && (
       ['xG', 'progressivePasses', 'tacklesPer90'] as const
     ).some((key) =>
       typeof player1?.stats?.[key] === 'number' &&

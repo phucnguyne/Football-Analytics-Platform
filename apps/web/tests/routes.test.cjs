@@ -18,7 +18,8 @@ jest.mock('@app/database/src/client', () => ({
     },
     playerPitchPoint: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     team: { findMany: jest.fn(), findUnique: jest.fn() },
-    match: { findMany: jest.fn() },
+    match: { findMany: jest.fn(), count: jest.fn() },
+    user: { findUnique: jest.fn() },
     liveFeedState: { findUnique: jest.fn().mockResolvedValue(null) },
     favorite: { findMany: jest.fn() },
     prediction: { findMany: jest.fn() },
@@ -229,10 +230,36 @@ test('player comparison keeps database errors in the server log', async () => {
   }
 })
 
+test.each([
+  ['FORWARD', 'GOALKEEPER', 'incompatiblePositions'],
+  ['MIDFIELDER', 'DEFENDER', 'incompatiblePositions'],
+  ['FORWARD', null, 'positionUnavailable'],
+])('comparison validates %s and %s before loading stats', async (position1, position2, error) => {
+  prisma.player.findUnique
+    .mockResolvedValueOnce({ id: 1, name: 'First', position: position1 })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: position2 })
+
+  const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2'))
+  expect(response.status).toBe(422)
+  expect(await response.json()).toEqual({ error })
+  expect(prisma.playerMatchStat.findMany).not.toHaveBeenCalled()
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
+})
+
+test('requests only identity fields for a preselected player', async () => {
+  const player = { id: 1, name: 'First', position: 'FORWARD', photo: null }
+  const team = { id: 10, name: 'Club A', shortName: 'Club A', crest: null }
+  prisma.player.findUnique.mockResolvedValueOnce({ ...player, teams: [{ team }] })
+  const response = await profile.GET(request('/api/persons/1?view=identity'), { params: Promise.resolve({ playerId: '1' }) })
+  expect(await response.json()).toEqual({ ...player, team })
+  expect(prisma.playerMatchStat.findMany).not.toHaveBeenCalled()
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
+})
+
 test('comparison requests the selected clubs for the same season and withholds unverified fallback stats', async () => {
   prisma.player.findUnique
-    .mockResolvedValueOnce({ id: 1, name: 'First', teams: [], stats: { dataSource: null, goals: 12 } })
-    .mockResolvedValueOnce({ id: 2, name: 'Second', teams: [], stats: { dataSource: null, goals: 9 } })
+    .mockResolvedValueOnce({ id: 1, name: 'First', position: 'FORWARD', teams: [], stats: { dataSource: null, goals: 12 } })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'FORWARD', teams: [], stats: { dataSource: null, goals: 9 } })
   prisma.team.findUnique
     .mockResolvedValueOnce({ id: 10, name: 'Club A' })
     .mockResolvedValueOnce({ id: 20, name: 'Club B' })
@@ -250,8 +277,8 @@ test('comparison requests the selected clubs for the same season and withholds u
 
 test('comparison uses the latest shared recorded season without calling a provider', async () => {
   prisma.player.findUnique
-    .mockResolvedValueOnce({ id: 1, name: 'First', teams: [{ team: { id: 10, name: 'Club A' } }], stats: null })
-    .mockResolvedValueOnce({ id: 2, name: 'Second', teams: [{ team: { id: 20, name: 'Club B' } }], stats: null })
+    .mockResolvedValueOnce({ id: 1, name: 'First', position: 'FORWARD', teams: [{ team: { id: 10, name: 'Club A' } }], stats: null })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'FORWARD', teams: [{ team: { id: 20, name: 'Club B' } }], stats: null })
   const league = { name: 'Premier League' }
   prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([
     { season: { year: 2025, league }, metrics: { matchesPlayed: 24 } },
@@ -270,33 +297,33 @@ test('comparison uses the latest shared recorded season without calling a provid
 test('comparison keeps recorded goalkeeper saves when another match lacks that metric', async () => {
   prisma.player.findUnique
     .mockResolvedValueOnce({ id: 1, name: 'First', position: 'GOALKEEPER', teams: [{ team: { id: 10, name: 'Club A' } }] })
-    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'DEFENDER', teams: [{ team: { id: 20, name: 'Club B' } }] })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'GOALKEEPER', teams: [{ team: { id: 20, name: 'Club B' } }] })
   const match = { season: { id: 1, year: 2026, league: { name: 'Premier League' } } }
   const appearance = { source: 'HIGHLIGHTLY', match, minutes: 90 }
   prisma.playerMatchStat.findMany.mockResolvedValueOnce([
     { ...appearance, saves: null, goalsConceded: 3 },
     { ...appearance, saves: 6, goalsConceded: 1 },
-  ]).mockResolvedValueOnce([{ ...appearance, tackles: 2, interceptions: 1 }])
+  ]).mockResolvedValueOnce([{ ...appearance, saves: 4, goalsConceded: 0 }])
   const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1TeamId=10&p2TeamId=20'))
   expect(await response.json()).toMatchObject({
     comparable: true, statsSource: 'Highlightly',
     player1: { stats: { matchesPlayed: 2, saves: 6, savesPer90: 6, savePercentage: 85.71,
       metricMatches: { saves: 1, savesPer90: 1, savePercentage: 1 } } },
-    player2: { stats: { tacklesTotal: 2, interceptionsTotal: 1 } },
+    player2: { stats: { saves: 4, savesPer90: 4, savePercentage: 100 } },
   })
 })
 
 test.each([true, false])('Opta metrics require the same export for direct comparison (%s)', async sameExport => {
   prisma.player.findUnique
     .mockResolvedValueOnce({ id: 1, name: 'First', position: 'DEFENDER', teams: [{ team: { id: 10, name: 'Club A' } }] })
-    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'GOALKEEPER', teams: [{ team: { id: 20, name: 'Club B' } }] })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'DEFENDER', teams: [{ team: { id: 20, name: 'Club B' } }] })
   const season = { year: 2026, league: { name: 'Premier League' } }
   const exportedAt = new Date('2026-12-05T12:00:00Z')
   prisma.playerOptaSeason.findMany.mockResolvedValueOnce([
     { season, exportedAt, matchesPlayed: 3, minutesPlayed: 180, metrics: { tacklesTotal: 8, interceptionsTotal: 0, xGTotal: 1 } },
   ]).mockResolvedValueOnce([{
     season, exportedAt: sameExport ? exportedAt : new Date('2026-12-06T12:00:00Z'),
-    matchesPlayed: 2, minutesPlayed: 180, metrics: { saves: 10, savePercentage: 80 },
+    matchesPlayed: 2, minutesPlayed: 180, metrics: { tacklesTotal: 6, interceptionsTotal: 2 },
   }])
   apiFootball.getPlayerSeasonMetricsForTeam.mockResolvedValue(null)
   const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1TeamId=10&p2TeamId=20&p1Competition=PL&p2Competition=PL'))
@@ -305,7 +332,7 @@ test.each([true, false])('Opta metrics require the same export for direct compar
     comparable: sameExport, statsSource: sameExport ? 'Opta' : null,
     player1: { stats: { tacklesTotal: 8, tacklesPer90: 4, interceptionsTotal: 0, xG: 0.5, progressivePasses: null },
       statsContext: { source: 'Opta', season: 2026, exportedAt: exportedAt.toISOString() } },
-    player2: { stats: { savesPer90: 5, savePercentage: 80, tacklesTotal: null } },
+    player2: { stats: { tacklesPer90: 3, interceptionsTotal: 2, savesPer90: null } },
   })
   expect(prisma.playerOptaSeason.findMany).toHaveBeenCalledWith(expect.objectContaining({
     where: expect.objectContaining({ playerId: 1, teamId: 10 }),
@@ -313,8 +340,8 @@ test.each([true, false])('Opta metrics require the same export for direct compar
 })
 
 test('comparison uses recorded appearances for a legacy league ID and retains one-sided statistics', async () => {
-  const first = { id: 1, name: 'First', teams: [{ team: { id: 10, name: 'Club A' } }] }
-  const second = { id: 2, name: 'Second', teams: [{ team: { id: 20, name: 'Club B' } }] }
+  const first = { id: 1, name: 'First', position: 'FORWARD', teams: [{ team: { id: 10, name: 'Club A' } }] }
+  const second = { id: 2, name: 'Second', position: 'FORWARD', teams: [{ team: { id: 20, name: 'Club B' } }] }
   const season = { id: 1, year: 2026, league: { name: 'Premier League' } }
   const appearance = { source: 'HIGHLIGHTLY', match: { season }, minutes: 90, goals: 0, assists: 1, shots: 3, passes: 40, passesCompleted: 30 }
   const path = '/api/persons/compare?p1=1&p2=2&p1Competition=PL&p2Competition=PL'
@@ -360,8 +387,8 @@ test('comparison aggregates recorded goalkeeper saves and keeps missing keeper s
 
 test('comparison requests season metrics for each selected league', async () => {
   prisma.player.findUnique
-    .mockResolvedValueOnce({ id: 1, name: 'First', teams: [{ team: { id: 81, name: 'Barcelona' } }], stats: null })
-    .mockResolvedValueOnce({ id: 2, name: 'Second', teams: [{ team: { id: 5, name: 'Bayern München' } }], stats: null })
+    .mockResolvedValueOnce({ id: 1, name: 'First', position: 'FORWARD', teams: [{ team: { id: 81, name: 'Barcelona' } }], stats: null })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'FORWARD', teams: [{ team: { id: 5, name: 'Bayern München' } }], stats: null })
   prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([])
   apiFootball.getPlayerSeasonMetricsForTeam
     .mockResolvedValueOnce({ matchesPlayed: 22 })
@@ -487,6 +514,8 @@ test('dashboard rejects an anonymous request before reading favorites', async ()
 
 test('dashboard returns club crests and current domestic ranks for followed teams', async () => {
   getUserId.mockResolvedValueOnce('user-1')
+  prisma.user.findUnique.mockResolvedValueOnce({ displayName: 'Supporter', username: null, profileUpdatedAt: null })
+  prisma.match.count.mockResolvedValueOnce(0)
   prisma.favorite.findMany.mockResolvedValueOnce([{ entityId: '12' }, { entityId: '36' }])
   prisma.team.findMany.mockResolvedValueOnce([
     { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png',
@@ -498,7 +527,9 @@ test('dashboard returns club crests and current domestic ranks for followed team
 
   const response = await dashboard.GET()
   expect(response.headers.get('cache-control')).toBe('private, no-store')
-  expect((await response.json()).teams).toEqual([
+  const result = await response.json()
+  expect(result.profile).toEqual({ displayName: 'Supporter', nextEditAt: null })
+  expect(result.teams).toEqual([
     { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png', standing: { position: 5, league: 'La Liga' } },
     { id: 36, name: 'Other Club', shortName: 'Other', crest: null, standing: null },
   ])

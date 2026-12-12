@@ -7,6 +7,7 @@ const userIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/)
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('role'), role: z.enum(adminRoles), expectedRole: z.enum(adminRoles) }),
   z.object({ action: z.literal('revoke-sessions') }),
+  z.object({ action: z.literal('grant-stars'), amount: z.number().int().min(1).max(10_000), requestId: z.string().uuid() }).strict(),
 ])
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ userId: string }> }) {
@@ -14,8 +15,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ us
     const { userId } = await params
     const parsed = actionSchema.safeParse(await request.json().catch(() => null))
     if (!parsed.success || !userIdSchema.safeParse(userId).success) return adminJson({ error: 'Invalid action' }, 400)
-    if (userId === session.user.id) return adminJson({ error: 'Cannot manage your own account here' }, 409)
     const change = parsed.data
+    if (userId === session.user.id && change.action !== 'grant-stars') return adminJson({ error: 'Cannot manage your own account here' }, 409)
 
     const result = await prisma.$transaction(async (tx) => {
       // Serialize account administration so two admins cannot revoke each other's authority.
@@ -30,6 +31,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ us
         SELECT role FROM public.users WHERE id = ${userId} FOR UPDATE
       `
       if (!target) return { status: 404, error: 'Account not found' }
+      if (change.action === 'grant-stars') {
+        const data = { id: change.requestId, amount: change.amount, adminId: session.user.id, userId }
+        const inserted = await tx.starGrant.createMany({ data: [data], skipDuplicates: true })
+        if (inserted.count) {
+          await tx.user.update({ where: { id: userId }, data: { stars: { increment: change.amount } } })
+        } else {
+          const previous = await tx.starGrant.findUnique({ where: { id: data.id } })
+          if (previous?.userId !== userId || previous.amount !== data.amount || previous.adminId !== data.adminId) {
+            return { status: 409, error: 'Grant request already used' }
+          }
+        }
+        return { status: 204 }
+      }
       if (change.action === 'role') {
         if (target.role !== change.expectedRole) return { status: 409, error: 'Account role changed' }
         if (target.role === change.role) return { status: 204, revoked: 0 }
@@ -40,9 +54,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ us
       return { status: 204, revoked: count }
     })
     if (result.error) return adminJson({ error: result.error }, result.status)
-    console.info(JSON.stringify({
-      event: 'admin_account_action', actorId: session.user.id, userId, ...change, revokedSessions: result.revoked,
-    }))
+    console.info(JSON.stringify({ event: 'admin_account_action', actorId: session.user.id, userId, ...change,
+      revokedSessions: result.revoked }))
     return new Response(null, { status: 204, headers: adminHeaders })
   })
 }

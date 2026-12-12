@@ -766,6 +766,8 @@ fetching the shot map again.
 Use `--skip-shot-maps` when backfilling player stats for fixtures with verified
 shot maps from another provider. Saved Soccer Data shots still link to players
 as box scores arrive.
+Use `--missing-box-scores` to select fixtures with no verified player box score.
+Omit this option to retry previously imported box scores with unresolved players.
 
 Premier League fixture predictions and season simulations share a Poisson
 model with a 365-day half-life and a six-match prior. The model uses

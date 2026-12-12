@@ -10,19 +10,20 @@ import { Container } from '@/components/ui/grid'
 import { PageSkeleton } from '@/components/ui/Skeleton'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { DashboardOverview } from '@/components/dashboard/DashboardOverview'
+import { DashboardFixtures } from '@/components/dashboard/DashboardFixtures'
 import { PlatformOverview } from '@/components/dashboard/PlatformOverview'
+import { ProfileEditor } from '@/components/dashboard/ProfileEditor'
+import { PredictionHistory } from '@/components/dashboard/PredictionHistory'
 import { PushSettings } from '@/components/dashboard/PushSettings'
 import { DesignArrow } from '@/components/home/DesignScoreCard'
-import { SharePrediction } from '@/components/matches/SharePrediction'
 import { TeamCrest } from '@/components/teams/TeamCrest'
-import { predictionLabels, type DashboardData } from '@/lib/dashboard'
+import type { DashboardData } from '@/lib/dashboard'
 import { loginLink } from '@/lib/login-link'
 
 export default function DashboardPage() {
   const t = useTranslations('Dashboard')
   const common = useTranslations('Common')
   const nav = useTranslations('Navigation')
-  const search = useTranslations('Search')
   const format = useFormatter()
   const { data: session, status } = useSession()
   const userId = session?.user?.id
@@ -61,11 +62,12 @@ export default function DashboardPage() {
     )
   }
 
-  const { teams, fixtures, predictions, pushPublicKey } = dashboard.data
+  const { teams, fixtureCount, fixturesByTeam, predictions, pushPublicKey, profile, stars } = dashboard.data
   return (
     <div className="design-reference bg-design-bg text-design-fg">
       <Container className="space-y-6 py-7">
-        <DashboardOverview name={session?.user?.name} teams={teams} fixtures={fixtures} predictions={predictions} actions={
+        <DashboardOverview name={profile.displayName} teams={teams} fixtureCount={fixtureCount} predictions={predictions}
+          profileAction={<ProfileEditor userId={userId} profile={profile} />} actions={
           <>
             {adminLink}
             <Button variant="outline" size="sm" onClick={() => {
@@ -75,6 +77,7 @@ export default function DashboardPage() {
             <PushSettings key={userId} publicKey={pushPublicKey} compact />
           </>
         } />
+        <PredictionHistory predictions={predictions} stars={stars} />
         <section id="favorite-teams" className="dashboard-panel">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="dashboard-panel-title">{t('favoriteTeams')}</h2>
@@ -107,48 +110,7 @@ export default function DashboardPage() {
             </ul>
           ) : <p className="mt-4 text-sm text-design-mute">{t('noTeams')}</p>}
         </section>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
-          <section id="upcoming-matches" className="dashboard-panel">
-            <h2 className="dashboard-panel-title">{t('upcomingMatches')}</h2>
-            {fixtures.length ? (
-              <ul className="mt-3 divide-y divide-design-line">
-                {fixtures.map(({ id, homeTeam, awayTeam, utcDate }) => (
-                  <li key={id}>
-                    <Link href={`/matches/${id}`} className="design-link-edge flex min-h-14 items-center justify-between gap-3 px-2 py-3 text-sm hover:bg-design-panel2/70 hover:text-design-accent-text">
-                      <span className="min-w-0">
-                        <span className="block font-semibold wrap-break-word">{search('fixture', { home: homeTeam.name, away: awayTeam.name })}</span>
-                        <time dateTime={utcDate} className="mt-0.5 block font-mono text-xs text-design-mute">
-                          {format.dateTime(new Date(utcDate), { dateStyle: 'medium', timeStyle: 'short', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-                        </time>
-                      </span>
-                      <DesignArrow className="design-card-arrow" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="mt-4 text-sm text-design-mute">{t('noFixtures')}</p>}
-          </section>
-          <section id="recent-predictions" className="dashboard-panel">
-            <h2 className="dashboard-panel-title">{t('recentPredictions')}</h2>
-            {predictions.length ? (
-              <ul className="mt-3 divide-y divide-design-line">
-                {predictions.map(({ id, match, prediction, correct }) => (
-                  <li key={id} className="grid min-h-14 items-center gap-x-3 gap-y-1.5 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto]">
-                    <Link href={`/matches/${match.id}`} className="w-fit min-w-0 font-semibold wrap-break-word hover:text-design-accent-text sm:col-start-1 sm:row-start-1">
-                      {search('fixture', { home: match.homeTeam.name, away: match.awayTeam.name })}
-                    </Link>
-                    <span data-correct={correct ?? undefined} className="text-xs text-design-mute sm:col-start-1 sm:row-start-2 xl:col-start-2 xl:row-start-1 data-[correct=true]:text-design-accent-text">
-                      {t(predictionLabels[prediction])} · {t(correct === null ? 'pending' : correct ? 'correct' : 'incorrect')}
-                    </span>
-                    <div className="min-w-0 sm:col-start-2 sm:row-span-2 sm:row-start-1 xl:col-start-3 xl:row-span-1">
-                      <SharePrediction matchId={match.id} prediction={prediction} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="mt-4 text-sm text-design-mute">{t('noPredictions')}</p>}
-          </section>
-        </div>
+        <DashboardFixtures key={userId} teams={teams} fixturesByTeam={fixturesByTeam} />
         <PlatformOverview />
       </Container>
     </div>

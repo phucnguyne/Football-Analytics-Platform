@@ -18,6 +18,7 @@ const prisma = require('@app/database/src/client').default
 const { getApiFootballTeamSquad } = require('@/lib/api-football')
 const { GET } = require('@/app/api/persons/route')
 const { GET: photo } = require('@/app/api/persons/[playerId]/photo/route')
+const { GET: teamDetails } = require('@/app/api/teams/[teamId]/route')
 
 const team = { id: 57, name: 'Arsenal FC', shortName: 'Arsenal', crest: null }
 const officialPlayer = { id: 101, name: 'Martin Ødegaard', position: 'Midfielder' }
@@ -57,7 +58,29 @@ test('searches a competition roster when no local profiles match', async () => {
     expect.objectContaining({ id: 102, team: expect.objectContaining({ id: 86 }) }),
   ])
   expect(global.fetch).toHaveBeenCalledWith('https://provider.example/competitions/PD/teams', expect.any(Object))
-  expect(prisma.player.findMany).not.toHaveBeenCalled()
+  expect(prisma.player.findMany).toHaveBeenCalledWith({
+    where: { id: { in: [102] } }, select: { id: true, position: true },
+  })
+})
+
+test.each(['teamId=57', 'competition=PD'])('player search filters positions before the limit (%s)', async (scope) => {
+  const squad = [
+    { id: 101, name: 'Alex Able', position: 'Goalkeeper' },
+    { id: 102, name: 'Alex Bell', position: 'Attacker' },
+    { id: 103, name: 'Alex Cole', position: 'Unknown', section: 'Offence' },
+  ]
+  const club = { ...team, squad }
+  global.fetch.mockResolvedValue(Response.json({ ...club, teams: [club] }))
+  // The stored position also governs the comparison endpoint for this ID.
+  prisma.player.findMany.mockImplementation(async (args) =>
+    args.where.id ? [{ id: 102, position: 'DEFENDER' }] : [],
+  )
+
+  const response = await GET(new NextRequest('http://localhost/api/persons?query=alex&limit=1&position=FORWARD&' + scope))
+  expect(response.status).toBe(200)
+  expect((await response.json()).players).toEqual([
+    expect.objectContaining({ id: 103, positionGroup: 'FORWARD' }),
+  ])
 })
 
 test('an unmatched search term returns an empty result without calling API-Football', async () => {
@@ -216,4 +239,28 @@ test('coach photo and career use the verified person from the matched club', asy
   await expect(getApiFootballTeamAndSquad('Arsenal FC', undefined, 39, { name: 'Mikel Arteta', dateOfBirth: '1982-03-26' }))
     .resolves.toMatchObject({ coach: { photo, career: [{ name: 'Arsenal', from: '2019-12-20' }] } })
   expect(String(global.fetch.mock.calls[2][0])).toBe('https://squad.example/coachs?team=42')
+})
+
+test('the Arsenal team API supplies the verified coach profile if API-Football returns no team', async () => {
+  const coach = { id: 179744, name: 'Mikel Arteta', dateOfBirth: '1982-03-26', nationality: 'Spain' }
+  const params = { params: Promise.resolve({ teamId: '57' }) }
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [] })
+  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+    ? { ...team, coach } : { response: [] }))
+
+  const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), params)
+  expect(response.status).toBe(200)
+  expect((await response.json()).coach).toMatchObject({
+    id: coach.id,
+    photo: 'https://media.api-sports.io/football/coachs/7248.png',
+    career: [
+      { name: 'Arsenal', role: 'head-coach', from: '2019-12-20' },
+      { name: 'Manchester City', role: 'assistant-coach', from: '2016-07', to: '2019-12-20' },
+    ],
+  })
+
+  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+    ? { ...team, coach: { ...coach, id: coach.id + 1 } } : { response: [] }))
+  const differentCoach = await teamDetails(new NextRequest('http://localhost/api/teams/57'), params)
+  expect((await differentCoach.json()).coach.photo).toBeUndefined()
 })

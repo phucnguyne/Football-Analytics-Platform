@@ -19,6 +19,7 @@ import type {
   MatchStatus,
   Position,
 } from '../types/TypesBarrel'
+import type { TeamHistoryMatch } from '../types/football-data'
 
 // ── Simple in-memory cache ────────────────────────────────────
 const cache = new Map<string, { data: unknown; ts: number }>()
@@ -162,11 +163,11 @@ export function getMatch(matchId: string): Promise<FootballDataMatchDetail> {
   return fdFetch<FootballDataMatchDetail>(`/matches/${matchId}`)
 }
 
-/** All matches for a team in the current/recent season */
-export async function getTeamAllMatches(teamId: string): Promise<Match[]> {
-  return cached(`matches:team:all:${teamId}`, async () => {
-    const data = await fdFetch<{ matches: FootballDataMatch[] }>(`/teams/${teamId}/matches`)
-    return (data.matches ?? []).map(normalizeMatch)
+/** All recorded fixtures and results for a club. */
+export async function getTeamAllMatches(teamId: string): Promise<TeamHistoryMatch[]> {
+  return cached(`matches:team:history:${teamId}`, async () => {
+    const data = await fdFetch<{ matches: TeamHistoryMatch[] }>(`/teams/${teamId}/matches`)
+    return data.matches ?? []
   })
 }
 

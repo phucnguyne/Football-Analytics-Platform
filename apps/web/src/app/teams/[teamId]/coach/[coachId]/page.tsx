@@ -19,7 +19,14 @@ export default function CoachPage({ params }: { params: Promise<{ teamId: string
   if (isLoading) return <PageSkeleton variant="detail" />
   if (isError) return <ErrorMessage onRetry={refetch} />
   const coach = team?.coach?.id === coachId ? team.coach : undefined
-  const date = (value: string) => format.dateTime(new Date(value), { dateStyle: 'medium', timeZone: 'UTC' })
+  const date = (value: string) => {
+    const parsed = new Date(value)
+    if (!Number.isFinite(parsed.getTime())) return '—'
+    return format.dateTime(parsed, {
+      year: 'numeric', month: 'short', timeZone: 'UTC',
+      ...(value.length > 7 && { day: 'numeric' }),
+    })
+  }
 
   return (
     <Container size="2xl" className="space-y-5 py-10">
@@ -28,26 +35,37 @@ export default function CoachPage({ params }: { params: Promise<{ teamId: string
       </Link>
       {coach ? (
         <>
-          <header className="broadcast-panel flex flex-wrap items-center gap-5 p-5">
-            <CoachPhoto photo={coach.photo} name={coach.name} size={96} />
+          <header className="broadcast-panel flex flex-wrap items-center gap-5 p-5 sm:gap-8 sm:p-8">
+            <CoachPhoto photo={coach.photo} name={coach.name} size={128} />
             <div>
               <div className="text-sm text-muted-foreground">{t('coach')}</div>
-              <h1 className="text-3xl font-bold">{coach.name}</h1>
-              {coach.nationality && <p>{coach.nationality}</p>}
-              {coach.dateOfBirth && <p>{t('coachBirthDate', { date: date(coach.dateOfBirth) })}</p>}
+              <h1 className="mb-3 text-3xl font-bold sm:text-4xl">{coach.name}</h1>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {coach.nationality && <span>{coach.nationality}</span>}
+                {coach.dateOfBirth && <span>{t('coachBirthDate', { date: date(coach.dateOfBirth) })}</span>}
+              </div>
             </div>
           </header>
-          {!!coach.career?.length && <section className="broadcast-panel p-5">
+          <section className="broadcast-panel p-5 sm:px-8">
             <h2 className="mb-2 text-lg font-bold">{t('coachCareer')}</h2>
-            <ul className="divide-y">
-              {coach.career.map(({ name, from, to }) => (
-                <li key={`${name}:${from}:${to}`} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
-                  <span>{name}</span>
-                  {(from || to) && <span className="text-sm text-muted-foreground">{from ? date(from) : '—'} – {to ? date(to) : '—'}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>}
+            {coach.career?.length ? (
+              <ul className="divide-y">
+                {coach.career.map(({ name, from, to, role, teamId: careerTeamId, source }) => (
+                  <li key={`${name}:${from}:${to}`} className="flex flex-wrap items-start justify-between gap-2 py-3">
+                    <div>
+                      {careerTeamId ? <Link href={`/teams/${careerTeamId}`} className="font-semibold hover:underline">{name}</Link>
+                        : <span className="font-semibold">{name}</span>}
+                      {role && <p className="text-sm text-muted-foreground">{t(role === 'head-coach' ? 'headCoachRole' : 'assistantCoachRole')}</p>}
+                    </div>
+                    <div className="space-y-1 text-sm text-muted-foreground sm:text-right">
+                      {(from || to) && <p>{from ? date(from) : '—'} – {to ? date(to) : String(careerTeamId) === teamId ? t('currentTenure') : '—'}</p>}
+                      {source && <a href={source.url} className="underline underline-offset-2">{source.name}</a>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-muted-foreground">{t('noCoachCareer')}</p>}
+          </section>
         </>
       ) : <p className="text-muted-foreground">{t('noCoach')}</p>}
     </Container>

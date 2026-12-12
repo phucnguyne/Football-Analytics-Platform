@@ -126,22 +126,38 @@ add('/api/admin', 'get', 'Administration overview and directories', {
     query('role', adminRole, 'Filter accounts by role'),
   ],
 })
-add('/api/admin/users/{userId}', 'patch', 'Change an account role or revoke its sessions', {
+add('/api/admin/users/{userId}', 'patch', 'Change an account role, revoke its sessions, or grant Stars', {
   tag: 'Administration', access: 'admin', concealAccess: true, success: 204, failures: [400, 503],
   extraResponses: { 409: { description: 'Conflicting role or action targeting your own account', content: json(ref('Error')) } },
   body: { oneOf: [
     object({ action: { ...text, const: 'role' }, role: adminRole, expectedRole: adminRole }),
     object({ action: { ...text, const: 'revoke-sessions' } }),
+    object({ action: { ...text, const: 'grant-stars' }, amount: { ...integer, minimum: 1, maximum: 10000 }, requestId: { ...text, format: 'uuid' } }),
   ] },
 })
+const accountProfile = object({ displayName: nullable(text), nextEditAt: nullable(dateTime) })
+const dashboardFixtures = {
+  fixtures: list(object({ id, utcDate: dateTime, homeTeam: object({ name: text }), awayTeam: object({ name: text }) })),
+  nextFixtureCursor: nullable(text),
+}
 add('/api/dashboard', 'get', 'Personal dashboard', {
-  access: 'session', schema: object({
+  access: 'session', failures: [400, 404], params: [query('after', text, 'Use nextFixtureCursor to load the next page of fixtures only'),
+    query('team', id, 'Load fixtures for one followed team only')],
+  schema: { anyOf: [object({
     teams: list(object({
       id, name: text, shortName: text, crest: nullable(text),
       standing: nullable(object({ position: integer, league: text })),
     })),
-    fixtures: list(ref('Match')), predictions: list(generic), pushPublicKey: nullable(text),
-  }),
+    ...dashboardFixtures, fixtureCount: integer, stars: integer,
+    fixturesByTeam: { type: 'object', additionalProperties: object({ ...dashboardFixtures, fixtureCount: integer }) },
+    predictions: list(generic), pushPublicKey: nullable(text), profile: accountProfile,
+  }), object(dashboardFixtures)] },
+})
+add('/api/account/profile', 'patch', 'Change your display name', {
+  tag: 'Authentication', access: 'session', failures: [400, 403],
+  body: object({ displayName: { ...text, minLength: 1, maxLength: 60 } }),
+  schema: object({ profile: accountProfile }),
+  extraResponses: { 429: { description: 'The display name was changed less than seven days ago', content: json(object({ error: text, profile: accountProfile })) } },
 })
 add('/api/openapi', 'get', 'OpenAPI document')
 add('/api/docs', 'get', 'Swagger UI', { media: 'text/html', schema: text })
@@ -198,7 +214,10 @@ for (const [segment, summary, field, schema] of [
 
 add('/api/teams/{teamId}', 'get', 'Team profile including squad and club colors', { tag: 'Teams', schema: ref('Team'), failures: [400, 404, 500] })
 add('/api/teams/{teamId}/matches', 'get', 'Team match history', {
-  tag: 'Teams', params: [status, query('limit', integer, 'Maximum number of matches')], schema: listMatches, failures: [400, 500],
+  tag: 'Teams', params: [status, query('limit', integer, 'Maximum number of matches')], failures: [400, 500],
+  schema: object({ matches: list({ allOf: [ref('Match'), object({
+    season: nullable(object({ year: integer, endDate: dateTime, isCurrent: { type: 'boolean' } })),
+  })] }) }),
 })
 add('/api/teams/{teamId}/scouting', 'get', 'Team scouting report with source labels', { tag: 'Teams', failures: [400, 404, 503] })
 for (const [method, summary] of [['get', 'Check followed-team status'], ['put', 'Follow a team'], ['delete', 'Unfollow a team']] as const) {
@@ -208,10 +227,14 @@ for (const [method, summary] of [['get', 'Check followed-team status'], ['put', 
 }
 
 add('/api/persons', 'get', 'Player directory or team squad', {
-  tag: 'Players', params: [search, teamId, query('limit', { ...integer, minimum: 1, maximum: 50, default: 25 }, 'Maximum number of players')],
+  tag: 'Players', params: [search, teamId, query('limit', { ...integer, minimum: 1, maximum: 100, default: 25 }, 'Maximum number of players (50 without a club)'),
+    query('position', { ...text, enum: ['GOALKEEPER', 'DEFENDER', 'MIDFIELDER', 'FORWARD'] }, 'Filter by position group')],
   schema: playerList, failures: [400, 404, 500, 503],
 })
-add('/api/persons/{playerId}', 'get', 'Player profile and statistics', { tag: 'Players', schema: ref('Player'), failures: [400, 404, 500] })
+add('/api/persons/{playerId}', 'get', 'Player profile and statistics', {
+  tag: 'Players', schema: ref('Player'), failures: [400, 404, 500],
+  params: [query('view', { ...text, enum: ['identity'] }, 'Return name, position and club without player statistics')],
+})
 for (const [subpath, summary] of [
   ['career', 'Career timeline and source labels'], ['form', 'Recent player form'], ['heatmap', 'Player heatmap'],
   ['similar', 'Similar player profiles'],
@@ -220,19 +243,27 @@ add('/api/persons/{playerId}/photo', 'get', 'Redirect to a player photo or retur
   tag: 'Players', media: 'image/svg+xml', schema: text, params: [teamId], failures: [400],
   extraResponses: { 307: { description: 'Redirect to the verified player portrait' } },
 })
-add('/api/persons/compare', 'get', 'Compare two players', {
+add('/api/persons/compare', 'get', 'Compare two players in the same position group', {
   tag: 'Players', params: [
     query('p1', id, 'First player ID', true), query('p2', id, 'Second player ID', true),
     query('p1TeamId', id, 'First player team context'), query('p2TeamId', id, 'Second player team context'),
-  ], failures: [400, 404, 502],
+  ], failures: [400, 404, 422, 502],
 })
 
 add('/api/predictions/season', 'get', 'Season predictions', { tag: 'Predictions', access: 'session', failures: [400, 502, 503] })
+const predictionGoals = { ...integer, minimum: 0, maximum: 99 }
+const matchPick = object({ mode: { ...text, enum: ['RESULT', 'SCORE'] }, prediction,
+  homeGoals: nullable(predictionGoals), awayGoals: nullable(predictionGoals), stake: integer, payout: nullable(integer),
+  correct: nullable({ type: 'boolean' }) })
 add('/api/predictions/matches/{matchId}', 'get', 'Read a personal match prediction', {
-  tag: 'Predictions', access: 'session', schema: object({ prediction: nullable(prediction) }), failures: [400],
+  tag: 'Predictions', access: 'session', schema: object({ prediction: nullable(prediction), picks: list(matchPick), stars: integer }), failures: [400],
 })
-add('/api/predictions/matches/{matchId}', 'put', 'Save a match prediction before kickoff', {
-  tag: 'Predictions', access: 'session', body: object({ prediction }), schema: object({ prediction }), failures: [400, 409],
+add('/api/predictions/matches/{matchId}', 'put', 'Place a match prediction for one Star before kickoff', {
+  tag: 'Predictions', access: 'session', body: { oneOf: [
+    object({ mode: { ...text, const: 'RESULT' }, prediction }, ['prediction']),
+    object({ mode: { ...text, const: 'SCORE' }, homeGoals: predictionGoals, awayGoals: predictionGoals }),
+  ] }, schema: object({ prediction, pick: matchPick, stars: integer }), failures: [400],
+  extraResponses: { 409: { description: 'Predictions closed, insufficient Stars or a different pick is already saved for this mode', content: json(ref('Error')) } },
 })
 
 const endpoint = { ...text, format: 'uri', maxLength: 2048 }

@@ -6,11 +6,12 @@ import { useFormatter, useTranslations } from 'next-intl'
 import { clubPresentation } from '@/components/teams/club-presentation'
 import type { DashboardData } from '@/lib/dashboard'
 
-export function DashboardOverview({ name, teams, fixtures, predictions, actions }: {
+export function DashboardOverview({ name, teams, fixtureCount, predictions, profileAction, actions }: {
   name?: string | null
   teams: DashboardData['teams']
-  fixtures: DashboardData['fixtures']
+  fixtureCount: number
   predictions: DashboardData['predictions']
+  profileAction: ReactNode
   actions: ReactNode
 }) {
   const t = useTranslations('Dashboard')
@@ -21,7 +22,7 @@ export function DashboardOverview({ name, teams, fixtures, predictions, actions 
     : '—'
   const totals = [
     { label: 'favoriteTeams', value: teams.length, href: '#favorite-teams' },
-    { label: 'upcomingMatches', value: fixtures.length, href: '#upcoming-matches' },
+    { label: 'upcomingMatches', value: fixtureCount, href: '#upcoming-matches' },
     { label: 'recentPredictions', value: predictions.length, href: '#recent-predictions' },
   ] as const
 
@@ -48,7 +49,8 @@ export function DashboardOverview({ name, teams, fixtures, predictions, actions 
             <span>FA PRO</span>
             <span>{t('member')}</span>
           </div>
-          <h2 className="mt-5 text-2xl font-black wrap-break-word uppercase italic sm:text-4xl">{name || t('member')}</h2>
+          <h2 className="mt-5 text-2xl font-black wrap-break-word italic sm:text-4xl">{name || t('member')}</h2>
+          <div className="mt-3">{profileAction}</div>
           <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
             <dl aria-label={t('recentPredictions')} className="flex gap-4 font-mono tabular-nums">
               <div>

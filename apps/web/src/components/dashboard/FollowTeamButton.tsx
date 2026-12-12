@@ -30,9 +30,9 @@ export function FollowTeamButton({ teamId }: { teamId: number }) {
       if (!res.ok) throw new Error()
       return res.json() as Promise<{ favorite: boolean }>
     },
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       client.setQueryData(queryKey, result)
-      void client.invalidateQueries({ queryKey: ['dashboard', userId] })
+      await client.invalidateQueries({ queryKey: ['dashboard', userId] })
     },
   })
 

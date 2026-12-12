@@ -48,3 +48,8 @@ jobs:
           DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
           HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
         run: pnpm --filter @app/database exec tsx scripts/import-player-matches.ts --source=highlightly --current-season --fill-gaps "--league=Premier League" --recent-hours=72 --limit=20 --requests=25 --write
+      - name: Import verified yellow and red card totals
+        if: ${{ !cancelled() && (steps.details.outcome == 'success' || steps.details.outcome == 'failure') }}
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+        run: pnpm --filter @app/database exec tsx scripts/sync-match-details.ts --source=archive --extended --current-season "--league=Premier League" --recent-hours=72 --write

@@ -13,6 +13,7 @@ const interval = Number(arg('interval-ms') ?? 6700)
 const write = process.argv.includes('--write')
 const touches = process.argv.includes('--touches')
 const missingShotMaps = process.argv.includes('--missing-shot-maps')
+const missingBoxScores = process.argv.includes('--missing-box-scores')
 const shotMapsOnly = process.argv.includes('--shot-maps-only')
 const skipShotMaps = process.argv.includes('--skip-shot-maps')
 const competition = 'competition_705uv6jm8myn'
@@ -62,10 +63,11 @@ async function run() {
   if (!key) throw new Error('SOCCER_DATA_CO_API_KEY is required for api.soccer-data.co')
   if (touches && shotMapsOnly) throw new Error('--shot-maps-only cannot be combined with --touches')
   if (skipShotMaps && shotMapsOnly) throw new Error('--skip-shot-maps cannot be combined with --shot-maps-only')
+  if (missingBoxScores && shotMapsOnly) throw new Error('--missing-box-scores cannot be combined with --shot-maps-only')
   if (!Number.isSafeInteger(season) || season < 1992 || !Number.isSafeInteger(budget) || budget < 1 ||
     !Number.isSafeInteger(interval) || interval < 1000 || (singleMatch !== undefined && (!Number.isSafeInteger(singleMatch) || singleMatch < 1)) ||
     (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1 || matchday > 38))) {
-    throw new Error('Specify --season=YYYY, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --touches, --missing-shot-maps, --shot-maps-only, --skip-shot-maps and --write')
+    throw new Error('Specify --season=YYYY, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --touches, --missing-shot-maps, --missing-box-scores, --shot-maps-only, --skip-shot-maps and --write')
   }
   const requests = analyticsRequests(budget, interval)
   async function fetchData<T>(path: string, params: Record<string, string> = {}, allowMissing = false): Promise<T | null> {
@@ -98,12 +100,14 @@ async function run() {
     orderBy: [{ utcDate: 'desc' }, { id: 'desc' }],
   })
   if (!matches.length) throw new Error('No completed Premier League fixtures match these arguments')
-  const fixtures = missingShotMaps ? matches.filter((match) => {
-    const saved = readMatchCoverage(match.rawData).shots
-    return !saved?.values.length || saved.fingerprint !== fixtureFingerprint(match)
+  const fixtures = missingShotMaps || missingBoxScores ? matches.filter((match) => {
+    const { shots, soccerDataBoxScore } = readMatchCoverage(match.rawData)
+    const fingerprint = fixtureFingerprint(match)
+    return (!missingShotMaps || !shots?.values.length || shots.fingerprint !== fingerprint) &&
+      (!missingBoxScores || !soccerDataBoxScore?.players.length || soccerDataBoxScore.fingerprint !== fingerprint)
   }) : matches
   if (!fixtures.length) {
-    console.log('All selected fixtures already have verified shot maps')
+    console.log(missingBoxScores ? 'No selected fixtures are missing the requested coverage' : 'All selected fixtures already have verified shot maps')
     return
   }
   const roster = shotMapsOnly ? [] : await db.player.findMany({

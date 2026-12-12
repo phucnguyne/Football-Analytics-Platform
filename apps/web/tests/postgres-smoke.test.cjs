@@ -1,4 +1,4 @@
-const { generateKeyPairSync, randomUUID } = require('node:crypto')
+const { createHash, generateKeyPairSync, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { createServer } = require('node:http')
 const { resolve } = require('node:path')
@@ -21,8 +21,10 @@ else test.skip('PostgreSQL smoke checks (set RUN_POSTGRES_SMOKE=1)', () => {})
 
 function runPostgresChecks() {
   const app = 'https://smoke.example'
-  const password = 'Smoke password with a unique pine umbrella and 37 trucks!'
-  const nextPassword = 'Smoke password with 93 frogs and a purple telescope!'
+  const password = 'mosslope'
+  const nextPassword = 'ricehill'
+  const compromisedPassword = 'password'
+  const compromisedDigest = createHash('sha1').update(compromisedPassword).digest('hex').toUpperCase()
   const origin = { origin: app, 'content-type': 'application/json' }
 
   describe('PostgreSQL smoke checks', () => {
@@ -43,6 +45,8 @@ function runPostgresChecks() {
     }
     const favorite = require('@/app/api/favorites/[teamId]/route')
     const dashboard = require('@/app/api/dashboard/route')
+    const profile = require('@/app/api/account/profile/route')
+    const matchPrediction = require('@/app/api/predictions/matches/[matchId]/route')
     const stats = require('@/app/api/platform-stats/route')
     const administration = require('@/app/api/admin/route')
     const accountAction = require('@/app/api/admin/users/[userId]/route')
@@ -66,6 +70,9 @@ function runPostgresChecks() {
     const newFixtureId = 1_990_415
     const oldFixtureId = 1_990_416
     const pushFixtureId = 1_990_419
+    const dashboardFixtureIds = Array.from({ length: 15 }, (_, index) => 1_990_430 + index)
+    const dashboardOtherFixture = 1_990_446
+    const dashboardOtherTeam = 1_990_447
     const firstPlayer = 1_990_413
     const secondPlayer = 1_990_414
     const ambiguousPlayer = 1_990_417
@@ -121,6 +128,9 @@ function runPostgresChecks() {
       })
       global.fetch = jest.fn(async (url, options) => {
         if (String(url).startsWith('https://api.pwnedpasswords.com/range/')) {
+          if (String(url).endsWith(`/${compromisedDigest.slice(0, 5)}`)) {
+            return new Response(`${compromisedDigest.slice(5)}:1`)
+          }
           return new Response('0'.repeat(35) + ':0')
         }
         if (url === 'https://api.resend.com/emails') {
@@ -147,7 +157,7 @@ function runPostgresChecks() {
       } })
       await prisma.player.createMany({ data: [
         { id: firstPlayer, name: 'Smoke Player One', position: 'FORWARD' },
-        { id: secondPlayer, name: 'Smoke Player Two', position: 'MIDFIELDER' },
+        { id: secondPlayer, name: 'Smoke Player Two', position: 'FORWARD' },
       ] })
       await prisma.playerTeam.createMany({ data: [
         { playerId: firstPlayer, teamId: home }, { playerId: secondPlayer, teamId: away },
@@ -166,12 +176,12 @@ function runPostgresChecks() {
       try {
         await prisma.user.deleteMany({ where: { email: { endsWith: '@example.com', mode: 'insensitive' } } })
         await prisma.authToken.deleteMany({ where: { email: { endsWith: '@example.com' } } })
-        await prisma.match.deleteMany({ where: { id: { in: [fixtureId, newFixtureId, oldFixtureId, pushFixtureId] } } })
+        await prisma.match.deleteMany({ where: { id: { in: [fixtureId, newFixtureId, oldFixtureId, pushFixtureId, ...dashboardFixtureIds, dashboardOtherFixture] } } })
         await prisma.standing.deleteMany({ where: { teamId: { in: [home, away] } } })
         await prisma.teamSeason.deleteMany({ where: { teamId: { in: [home, away] } } })
         await prisma.player.deleteMany({ where: { id: { in: [firstPlayer, secondPlayer, ambiguousPlayer, optaPlayer] } } })
         if (oldSeason) await prisma.season.delete({ where: { id: oldSeason.id } })
-        await prisma.team.deleteMany({ where: { id: { in: [home, away] } } })
+        await prisma.team.deleteMany({ where: { id: { in: [home, away, dashboardOtherTeam] } } })
       } finally {
         await prisma.$disconnect()
       }
@@ -192,6 +202,9 @@ function runPostgresChecks() {
       expect((await send(auth.reset, confirmation)).status).toBe(400)
       expect((await send(auth.verify, { ...confirmation, email: email('other') })).status).toBe(400)
       expect((await send(auth.verify, confirmation, { ...origin, origin: 'https://other.example' })).status).toBe(403)
+      const tooShort = await send(auth.verify, { ...confirmation, password: password.slice(0, 7) })
+      expect(tooShort.status).toBe(400)
+      expect(await tooShort.json()).toEqual({ error: 'invalidPasswordLength' })
       const redemptions = await Promise.all([send(auth.verify, confirmation), send(auth.verify, confirmation)])
       expect(redemptions.map((response) => response.status).sort()).toEqual([200, 400])
       const success = redemptions.find((response) => response.ok)
@@ -230,6 +243,9 @@ function runPostgresChecks() {
       expect((await send(auth.forgot, { email: email('unknown') })).status).toBe(202)
       await sendAccountEmails()
       const reset = { email: address, code: readCode(address, 'Reset your password'), password: nextPassword }
+      const compromised = await send(auth.reset, { ...reset, password: compromisedPassword })
+      expect(compromised.status).toBe(400)
+      expect(await compromised.json()).toEqual({ error: 'invalidPassword' })
       expect((await send(auth.reset, reset)).status).toBe(200)
       expect((await send(auth.reset, reset)).status).toBe(400)
       expect(await prisma.pushSubscription.findUnique({ where: { endpoint: pushEndpoint } })).toBeNull()
@@ -239,6 +255,114 @@ function runPostgresChecks() {
       expect(await credentials(address)).toBeNull()
       expect((await credentials(address, nextPassword)).id).toBe(user.id)
     }, 25_000)
+
+    test('a display name uses the signed-in account and can change only once per rolling week', async () => {
+      const user = await prisma.user.create({ data: { email: email('profile'), username: 'legacy-profile-name', emailVerified: new Date() } })
+      const change = (displayName, headers = origin) => profile.PATCH(new Request(app + '/api/account/profile', {
+        method: 'PATCH', headers, body: JSON.stringify({ displayName }),
+      }))
+      await viewer(null)
+      expect((await change('An')).status).toBe(401)
+      await viewer(await issue(user))
+      expect((await (await dashboard.GET()).json()).profile).toEqual({ displayName: user.username, nextEditAt: null })
+      expect((await change('   ')).status).toBe(400)
+      expect((await change('An', { ...origin, origin: 'https://other.example' })).status).toBe(403)
+
+      const edits = await Promise.all([change('Nguyễn An'), change('Minh Anh')])
+      expect(edits.map(({ status }) => status).sort()).toEqual([200, 429])
+      const { profile: saved } = await edits.find(({ ok }) => ok).json()
+      expect(await edits.find(({ status }) => status === 429).json()).toEqual({ error: 'profileEditCooldown', profile: saved })
+      expect(await (await change(saved.displayName)).json()).toEqual({ profile: saved })
+      expect((await (await dashboard.GET()).json()).profile).toEqual(saved)
+
+      await prisma.user.update({ where: { id: user.id }, data: { profileUpdatedAt: new Date(Date.now() - 7 * 86_400_000) } })
+      expect((await change('Mai An')).status).toBe(200)
+    })
+
+    test('dashboard returns a group for each followed club with independent fixture pagination', async () => {
+      const user = await prisma.user.create({ data: { email: email('dashboard'), emailVerified: new Date() } })
+      await viewer(await issue(user))
+      await prisma.favorite.create({ data: { userId: user.id, entityType: 'TEAM', entityId: String(home) } })
+      const utcDate = new Date(Date.now() + 3_600_000)
+      await prisma.match.createMany({ data: dashboardFixtureIds.map((id) => ({
+        id, utcDate, status: 'TIMED', leagueId, seasonId: season.id, homeTeamId: home, awayTeamId: away,
+      })) })
+
+      const first = await (await dashboard.GET()).json()
+      expect(first.fixtureCount).toBe(15)
+      expect(first.fixtures.map(({ id }) => id)).toEqual(dashboardFixtureIds.slice(0, 12))
+      expect(first.fixturesByTeam[home].fixtureCount).toBe(15)
+      expect(first.fixturesByTeam[home].fixtures.map(({ id }) => id)).toEqual(dashboardFixtureIds.slice(0, 4))
+      const next = await (await dashboard.GET(new Request(`${app}/api/dashboard?${new URLSearchParams({ after: first.nextFixtureCursor })}`))).json()
+      expect(next.fixtures.map(({ id }) => id)).toEqual(dashboardFixtureIds.slice(12))
+      expect(next.nextFixtureCursor).toBeNull()
+      await prisma.team.create({ data: { id: dashboardOtherTeam, name: 'Other followed club', shortName: 'Other' } })
+      await prisma.match.create({ data: { id: dashboardOtherFixture, utcDate: new Date(+utcDate + 3600_000), status: 'TIMED',
+        leagueId, seasonId: season.id, homeTeamId: dashboardOtherTeam, awayTeamId: away } })
+      const filtered = new Request(`${app}/api/dashboard?team=${dashboardOtherTeam}`)
+      expect((await dashboard.GET(filtered)).status).toBe(404)
+      expect((await favorite.PUT(new Request(app, { method: 'PUT' }), { params: Promise.resolve({ teamId: String(dashboardOtherTeam) }) })).status).toBe(200)
+      const updated = await (await dashboard.GET()).json()
+      expect(updated.fixtureCount).toBe(16)
+      expect(updated.fixturesByTeam[dashboardOtherTeam].fixtureCount).toBe(1)
+      expect(updated.fixturesByTeam[dashboardOtherTeam].fixtures.map(({ id }) => id)).toEqual([dashboardOtherFixture])
+      expect(updated.fixturesByTeam[home]).toEqual(first.fixturesByTeam[home])
+      const homePage = await (await dashboard.GET(new Request(`${app}/api/dashboard?${new URLSearchParams({
+        team: String(home), after: updated.fixturesByTeam[home].nextFixtureCursor,
+      })}`))).json()
+      expect(homePage.fixtures.map(({ id }) => id)).toEqual(dashboardFixtureIds.slice(4, 8))
+      expect((await (await dashboard.GET(filtered)).json()).fixtures.map(({ id }) => id)).toEqual([dashboardOtherFixture])
+      await prisma.match.deleteMany({ where: { id: { in: dashboardFixtureIds } } })
+    })
+
+    test('admin grants, concurrent picks, results and refunds charge and settle Stars exactly once', async () => {
+      const user = await prisma.user.create({ data: { email: email('star-user'), emailVerified: new Date() } })
+      const admin = await prisma.user.create({ data: { email: email('star-admin'), emailVerified: new Date(), role: 'ADMIN' } })
+      const [matchId, cancelledId] = dashboardFixtureIds
+      await prisma.match.createMany({ data: [matchId, cancelledId].map((id) => ({
+        id, utcDate: new Date(Date.now() + 3_600_000), status: 'TIMED', leagueId, seasonId: season.id, homeTeamId: home, awayTeamId: away,
+      })) })
+      const [userToken, adminToken] = await Promise.all([issue(user), issue(admin)])
+      const requestId = randomUUID()
+      const grant = () => accountAction.PATCH(new Request(app, {
+        method: 'PATCH', headers: origin, body: JSON.stringify({ action: 'grant-stars', requestId, amount: 3 }),
+      }), { params: Promise.resolve({ userId: user.id }) })
+      const place = (body, id = matchId) => matchPrediction.PUT(new Request(app, {
+        method: 'PUT', headers: origin, body: JSON.stringify(body),
+      }), { params: Promise.resolve({ matchId: String(id) }) })
+      const balance = async () => (await prisma.user.findUnique({ where: { id: user.id }, select: { stars: true } })).stars
+
+      await viewer(userToken)
+      expect((await grant()).status).toBe(404)
+      expect(await (await place({ prediction: 'HOME_WIN' })).json()).toEqual({ error: 'insufficientStars' })
+      await viewer(adminToken)
+      expect((await Promise.all([grant(), grant()])).map((r) => r.status)).toEqual([204, 204])
+      expect(await balance()).toBe(3)
+
+      await viewer(userToken)
+      const duplicates = await Promise.all([place({ prediction: 'HOME_WIN' }), place({ prediction: 'HOME_WIN' })])
+      expect(duplicates.map((r) => r.status)).toEqual([200, 200])
+      expect(await balance()).toBe(2)
+      expect(await (await place({ prediction: 'DRAW' })).json()).toEqual({ error: 'alreadyPlaced' })
+      expect((await place({ mode: 'SCORE', homeGoals: 3, awayGoals: 1 })).status).toBe(200)
+      expect((await place({ prediction: 'AWAY_WIN' }, cancelledId)).status).toBe(200)
+      expect(await balance()).toBe(0)
+
+      await prisma.$transaction(async (tx) => {
+        await tx.match.update({ where: { id: matchId }, data: { status: 'FINISHED' } })
+        await tx.matchScore.create({ data: { matchId, homeTeamGoals: 2, awayTeamGoals: 1, winner: 'HOME' } })
+      })
+      await prisma.match.update({ where: { id: cancelledId }, data: { status: 'CANCELLED' } })
+      expect(await balance()).toBe(3)
+      expect((await (await dashboard.GET()).json()).predictions).toEqual(expect.arrayContaining([
+        expect.objectContaining({ match: expect.objectContaining({ id: matchId }), mode: 'RESULT', correct: true, payout: 2 }),
+        expect.objectContaining({ match: expect.objectContaining({ id: matchId }), mode: 'SCORE', correct: false, payout: 0 }),
+        expect.objectContaining({ match: expect.objectContaining({ id: cancelledId }), correct: null, payout: 1 }),
+      ]))
+      await prisma.matchScore.update({ where: { matchId }, data: { homeTeamGoals: 3 } })
+      expect(await balance()).toBe(3)
+      await prisma.match.deleteMany({ where: { id: { in: [matchId, cancelledId] } } })
+    })
 
     test('administration rejects unauthorized users, revokes accounts, and preserves an administrator in concurrent writes', async () => {
       async function createAccount(label, role) {
@@ -276,7 +400,7 @@ function runPostgresChecks() {
       expect(response.headers.get('cache-control')).toBe('private, no-store')
       expect(await response.json()).toEqual({
         rows: [{ id: account.id, email: account.email, role: 'USER', username: null, verified: true,
-          createdAt: account.createdAt.toISOString(), activeSessions: 1 }], hasMore: false,
+          createdAt: account.createdAt.toISOString(), activeSessions: 1, stars: 0 }], hasMore: false,
       })
       expect((await list('view=users&page=-1')).status).toBe(400)
       expect((await change(admin.id, demote)).status).toBe(409)
@@ -576,12 +700,14 @@ function runPostgresChecks() {
     test('Compare supports shared data and reports when common data is missing', async () => {
       const request = new NextRequest(`${app}/api/persons/compare?p1=${firstPlayer}&p2=${secondPlayer}`)
       let response = await compare.GET(request)
+      expect(response.status).toBe(200)
       expect(await response.json()).toMatchObject({ metricsAvailable: false, verdict: null })
       await prisma.playerSeasonSnapshot.createMany({ data: [
         { playerId: firstPlayer, teamId: home, seasonId: season.id, metrics: { shotsPer90: 1.5 } },
         { playerId: secondPlayer, teamId: away, seasonId: season.id, metrics: { shotsPer90: 0.5 } },
       ] })
       response = await compare.GET(request)
+      expect(response.status).toBe(200)
       expect(await response.json()).toMatchObject({ metricsAvailable: true, statsSeason: season.year })
     })
 

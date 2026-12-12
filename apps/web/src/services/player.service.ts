@@ -14,6 +14,7 @@ import { isPlaceholderPlayerName } from "@/lib/data-source";
 import { env } from "@/lib/env";
 import { getCompetition } from "@/lib/competition-seasons";
 import { apiFootballPlayerPhoto } from "@/lib/player-photo";
+import { playerPositionGroup, type PlayerPositionGroup } from "@/lib/player-position";
 import {
   apiFootballPlayerNameMatches,
   getApiFootballLeagueId,
@@ -26,6 +27,7 @@ type PlayerSearchHit = {
   id: number;
   name: string;
   position: string;
+  positionGroup: PlayerPositionGroup | null;
   shirtNumber: number | null;
   photo: string | null;
   nationality?: string | null;
@@ -99,7 +101,7 @@ async function recordedShirtNumbers(teamId: number, roster: ReadonlyArray<{ id: 
   return numbers;
 }
 
-async function searchTeamPlayers(teamId: number, query: string, limit: number, competition?: string): Promise<PlayerSearchResult> {
+async function searchTeamPlayers(teamId: number, query: string, limit: number, competition?: string, position?: PlayerPositionGroup): Promise<PlayerSearchResult> {
   const [localTeam, official] = await Promise.all([
     prisma.team.findUnique({
       where: { id: teamId },
@@ -158,9 +160,10 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
   }
 
   roster.push(...supplemental.filter(({ id }) => profiles.get(id)?.length === 1));
-  const visible = searchPlayerNames(roster, query).slice(0, limit);
+  const ranked = searchPlayerNames(roster, query);
+  const additionalPositions = await getStoredPositions(ranked.filter(({ id }) => !localById.has(id)));
 
-  const hits = visible.map((player) => {
+  const hits = ranked.map((player) => {
     const candidates = profiles.get(player.id);
     const apiPlayer = candidates?.length === 1 ? candidates[0] : null;
     const local = localById.get(player.id);
@@ -168,13 +171,14 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
       id: player.id,
       name: player.name,
       position: apiPlayer?.position || player.position || local?.position || "",
+      positionGroup: playerPositionGroup(local?.position ?? additionalPositions.get(player.id) ?? player.position, player.section),
       shirtNumber: (officialIds.has(player.id) ? player.shirtNumber : null) ?? apiPlayer?.number
         ?? local?.teams?.[0]?.shirtNumber ?? local?.shirtNumber ?? null,
       photo: apiFootballPlayerPhoto(local?.apiFootballId) ?? apiPlayer?.photo ?? player.photo ?? local?.photo ?? null,
       nationality: player.nationality ?? local?.nationality ?? null,
       team: { id: team.id, name: team.name, shortName: team.shortName, crest: team.crest },
     };
-  });
+  }).filter((player) => !position || player.positionGroup === position).slice(0, limit);
   if (localTeam && hits.some((player) => player.shirtNumber == null)) {
     const numbers = await recordedShirtNumbers(teamId, roster).catch(() => new Map<number, number>());
     for (const hit of hits) hit.shirtNumber ??= numbers.get(hit.id) ?? null;
@@ -187,7 +191,15 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
 
 type Competition = NonNullable<ReturnType<typeof getCompetition>>;
 
-async function findPlayerIds(name: string, limit: number, competition?: Competition) {
+async function getStoredPositions(players: ReadonlyArray<{ id: number }>) {
+  const rows = players.length ? await prisma.player.findMany({
+    where: { id: { in: players.map(({ id }) => id) } },
+    select: { id: true, position: true },
+  }) : [];
+  return new Map(rows.map(({ id, position }) => [id, position]));
+}
+
+async function findPlayerIds(name: string, limit: number, competition?: Competition, position?: PlayerPositionGroup) {
   const words = name.split(' ');
   const league = competition ? Prisma.sql`
     AND EXISTS (
@@ -209,6 +221,7 @@ async function findPlayerIds(name: string, limit: number, competition?: Competit
     ) names
     WHERE p.name !~* '\\m(Goalkeeper|Defender|Midfielder|Forward)\\s+[0-9]+$'
       AND ${Prisma.join(contains, ' AND ')} ${league}
+      ${position ? Prisma.sql`AND p.position = ${position}::"Position"` : Prisma.empty}
     ORDER BY CASE WHEN search_name = ${name} THEN 0
       WHEN search_name LIKE ${`${escapeSearchTerm(name)}%`} THEN 1
       WHEN ${Prisma.join(wordStarts, ' AND ')} THEN 2 ELSE 3 END,
@@ -217,7 +230,7 @@ async function findPlayerIds(name: string, limit: number, competition?: Competit
   `;
 }
 
-async function searchOfficialCompetition(competition: Competition, query: string, limit: number): Promise<PlayerSearchResult> {
+async function searchOfficialCompetition(competition: Competition, query: string, limit: number, position?: PlayerPositionGroup): Promise<PlayerSearchResult> {
   try {
     const response = await fetch(`${env.FOOTBALL_DATA_API_URL}/competitions/${competition.code}/teams`, {
       redirect: 'error', headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
@@ -231,12 +244,19 @@ async function searchOfficialCompetition(competition: Competition, query: string
         for (const player of officialSquad({ id, name, ...club })) {
           hits.set(player.id, {
             id: player.id, name: player.name, position: player.position ?? '',
+            positionGroup: playerPositionGroup(player.position, player.section),
             shirtNumber: player.shirtNumber ?? null, photo: player.photo ?? null, nationality: player.nationality,
             team: { id, name, shortName, crest },
           });
         }
       }
-      return { data: { players: searchPlayerNames([...hits.values()], query).slice(0, limit) }, cache: 'short' };
+      const ranked = searchPlayerNames([...hits.values()], query);
+      const storedPositions = await getStoredPositions(ranked);
+      const players = ranked.map((player) => ({
+        ...player,
+        positionGroup: storedPositions.get(player.id) ?? player.positionGroup,
+      })).filter((player) => !position || player.positionGroup === position).slice(0, limit);
+      return { data: { players }, cache: 'short' };
     }
   } catch {
     // The picker can retry if the competition's roster is temporarily unavailable.
@@ -249,13 +269,15 @@ export async function searchPlayers({
   limit,
   teamId,
   competition,
+  position,
 }: {
   query: string;
   limit: number;
   teamId?: number;
   competition?: string;
+  position?: PlayerPositionGroup;
 }): Promise<PlayerSearchResult> {
-  if (teamId) return searchTeamPlayers(teamId, query, limit, competition);
+  if (teamId) return searchTeamPlayers(teamId, query, limit, competition, position);
 
   const league = getCompetition(competition ?? null);
   const membership: Prisma.PlayerTeamWhereInput | undefined = league ? {
@@ -265,13 +287,17 @@ export async function searchPlayers({
   } : undefined;
   const searchName = normalizePlayerSearchName(query);
   if (query && !searchName) return { data: { players: [] }, cache: 'short' };
-  const matches = searchName ? await findPlayerIds(searchName, limit, league) : undefined;
+  const matches = searchName ? await findPlayerIds(searchName, limit, league, position) : undefined;
   if (matches?.length === 0) {
-    return league ? searchOfficialCompetition(league, query, limit) : { data: { players: [] }, cache: 'short' };
+    return league ? searchOfficialCompetition(league, query, limit, position) : { data: { players: [] }, cache: 'short' };
   }
 
   const players = await prisma.player.findMany({
-    where: matches ? { id: { in: matches.map(({ id }) => id) } } : membership ? { teams: { some: membership } } : undefined,
+    where: {
+      id: matches ? { in: matches.map(({ id }) => id) } : undefined,
+      teams: membership ? { some: membership } : undefined,
+      position,
+    },
     select: {
       id: true,
       name: true,
@@ -300,6 +326,7 @@ export async function searchPlayers({
     id: p.id,
     name: p.name,
     position: p.position,
+    positionGroup: p.position,
     shirtNumber: p.shirtNumber,
     photo: apiFootballPlayerPhoto(p.apiFootballId) ?? p.photo,
     team: p.teams[0]?.team
@@ -312,6 +339,6 @@ export async function searchPlayers({
       : null,
   }));
 
-  return league && !formatted.length ? searchOfficialCompetition(league, query, limit)
+  return league && !formatted.length ? searchOfficialCompetition(league, query, limit, position)
     : { data: { players: formatted }, cache: "short" };
 }

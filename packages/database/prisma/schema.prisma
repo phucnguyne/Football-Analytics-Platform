@@ -18,7 +18,10 @@ model User {
   emailVerified DateTime?
   password      String?
   username      String?   @unique
+  displayName   String?   @db.VarChar(60)
+  profileUpdatedAt DateTime? @db.Timestamptz(3)
   avatar        String?
+  stars         Int       @default(0)
   role          Role      @default(USER)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -30,6 +33,8 @@ model User {
   pushSubscriptions PushSubscription[]
   matchComments MatchComment[]
   authTokens AuthToken[]
+  starGrants  StarGrant[] @relation("StarRecipient")
+  issuedStars StarGrant[] @relation("StarIssuer")
 
   @@map("users")
 }
@@ -647,12 +652,18 @@ model Prediction {
   matchId    Int
   match      Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
   prediction PredResult
+  mode       PredictionMode @default(RESULT)
+  homeGoals  Int?
+  awayGoals  Int?
+  stake      Int        @default(0)
+  payout     Int?
   confidence Float
   correct    Boolean?
   createdAt  DateTime   @default(now())
 
-  @@unique([userId, matchId])
+  @@unique([userId, matchId, mode])
   @@index([userId])
+  @@index([matchId])
   @@map("predictions")
 }
 
@@ -660,6 +671,24 @@ enum PredResult {
   HOME_WIN
   AWAY_WIN
   DRAW
+}
+
+enum PredictionMode {
+  RESULT
+  SCORE
+}
+
+model StarGrant {
+  id        String   @id @db.Uuid
+  userId    String
+  user      User     @relation("StarRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  adminId   String?
+  admin     User?    @relation("StarIssuer", fields: [adminId], references: [id], onDelete: SetNull)
+  amount    Int
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("star_grants")
 }
 
 // ── Sync Log ──────────────────────────────────────────────────────────────────
