@@ -157,7 +157,7 @@ function runPostgresChecks() {
       } })
       await prisma.player.createMany({ data: [
         { id: firstPlayer, name: 'Smoke Player One', position: 'FORWARD' },
-        { id: secondPlayer, name: 'Smoke Player Two', position: 'MIDFIELDER' },
+        { id: secondPlayer, name: 'Smoke Player Two', position: 'FORWARD' },
       ] })
       await prisma.playerTeam.createMany({ data: [
         { playerId: firstPlayer, teamId: home }, { playerId: secondPlayer, teamId: away },
@@ -700,12 +700,14 @@ function runPostgresChecks() {
     test('Compare supports shared data and reports when common data is missing', async () => {
       const request = new NextRequest(`${app}/api/persons/compare?p1=${firstPlayer}&p2=${secondPlayer}`)
       let response = await compare.GET(request)
+      expect(response.status).toBe(200)
       expect(await response.json()).toMatchObject({ metricsAvailable: false, verdict: null })
       await prisma.playerSeasonSnapshot.createMany({ data: [
         { playerId: firstPlayer, teamId: home, seasonId: season.id, metrics: { shotsPer90: 1.5 } },
         { playerId: secondPlayer, teamId: away, seasonId: season.id, metrics: { shotsPer90: 0.5 } },
       ] })
       response = await compare.GET(request)
+      expect(response.status).toBe(200)
       expect(await response.json()).toMatchObject({ metricsAvailable: true, statsSeason: season.year })
     })
 
