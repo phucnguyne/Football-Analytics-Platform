@@ -24,6 +24,7 @@ export interface FootballDataPerson {
   id: number
   name: string
   position?: string | null
+  section?: string | null
   dateOfBirth?: string | null
   nationality?: string | null
   shirtNumber?: number | null
@@ -63,8 +64,10 @@ export interface FootballDataScorePeriod {
 }
 
 export interface FootballDataScore {
+  winner?: 'HOME_TEAM' | 'AWAY_TEAM' | 'DRAW' | null
   fullTime?: FootballDataScorePeriod
   halfTime?: FootballDataScorePeriod
+  penalties?: FootballDataScorePeriod
 }
 
 export interface FootballDataMatch {
@@ -78,6 +81,10 @@ export interface FootballDataMatch {
   awayTeam: FootballDataTeam
   competition?: FootballDataCompetition
   score?: FootballDataScore
+}
+
+export interface TeamHistoryMatch extends FootballDataMatch {
+  season?: { year: number; endDate: string; isCurrent: boolean } | null
 }
 
 export interface FootballDataMatchEvent {

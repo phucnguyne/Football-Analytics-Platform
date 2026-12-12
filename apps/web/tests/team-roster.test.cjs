@@ -58,7 +58,29 @@ test('searches a competition roster when no local profiles match', async () => {
     expect.objectContaining({ id: 102, team: expect.objectContaining({ id: 86 }) }),
   ])
   expect(global.fetch).toHaveBeenCalledWith('https://provider.example/competitions/PD/teams', expect.any(Object))
-  expect(prisma.player.findMany).not.toHaveBeenCalled()
+  expect(prisma.player.findMany).toHaveBeenCalledWith({
+    where: { id: { in: [102] } }, select: { id: true, position: true },
+  })
+})
+
+test.each(['teamId=57', 'competition=PD'])('player search filters positions before the limit (%s)', async (scope) => {
+  const squad = [
+    { id: 101, name: 'Alex Able', position: 'Goalkeeper' },
+    { id: 102, name: 'Alex Bell', position: 'Attacker' },
+    { id: 103, name: 'Alex Cole', position: 'Unknown', section: 'Offence' },
+  ]
+  const club = { ...team, squad }
+  global.fetch.mockResolvedValue(Response.json({ ...club, teams: [club] }))
+  // The stored position also governs the comparison endpoint for this ID.
+  prisma.player.findMany.mockImplementation(async (args) =>
+    args.where.id ? [{ id: 102, position: 'DEFENDER' }] : [],
+  )
+
+  const response = await GET(new NextRequest('http://localhost/api/persons?query=alex&limit=1&position=FORWARD&' + scope))
+  expect(response.status).toBe(200)
+  expect((await response.json()).players).toEqual([
+    expect.objectContaining({ id: 103, positionGroup: 'FORWARD' }),
+  ])
 })
 
 test('an unmatched search term returns an empty result without calling API-Football', async () => {
