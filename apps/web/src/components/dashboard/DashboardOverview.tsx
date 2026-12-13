@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { useFormatter, useTranslations } from 'next-intl'
-import { clubPresentation } from '@/components/teams/club-presentation'
+import { TeamCrest } from '@/components/teams/TeamCrest'
 import type { DashboardData } from '@/lib/dashboard'
 
 export function DashboardOverview({ name, teams, fixtureCount, predictions, profileAction, actions }: {
@@ -16,10 +16,12 @@ export function DashboardOverview({ name, teams, fixtureCount, predictions, prof
 }) {
   const t = useTranslations('Dashboard')
   const format = useFormatter()
-  const scored = predictions.filter(({ correct }) => correct !== null)
-  const accuracy = scored.length
-    ? format.number(scored.filter(({ correct }) => correct).length / scored.length, { style: 'percent', maximumFractionDigits: 0 })
+  const decided = predictions.filter(({ correct }) => correct !== null)
+  const accuracy = decided.length
+    ? format.number(decided.filter(({ correct }) => correct).length / decided.length, { style: 'percent', maximumFractionDigits: 0 })
     : '—'
+  const visibleTeams = teams.slice(0, 3)
+  const remainingTeams = teams.length - visibleTeams.length
   const totals = [
     { label: 'favoriteTeams', value: teams.length, href: '#favorite-teams' },
     { label: 'upcomingMatches', value: fixtureCount, href: '#upcoming-matches' },
@@ -58,17 +60,30 @@ export function DashboardOverview({ name, teams, fixtureCount, predictions, prof
                 <dd className="text-xl font-bold">{accuracy}</dd>
               </div>
               <div>
-                <dt className="text-[10px] font-semibold uppercase">{t('scoredPredictions')}</dt>
-                <dd className="text-xl font-bold">{format.number(scored.length)}</dd>
+                <dt className="text-[10px] font-semibold uppercase">{t('decidedPredictions')}</dt>
+                <dd className="text-xl font-bold">{format.number(decided.length)}</dd>
               </div>
             </dl>
-            <div className="flex -space-x-1.5" aria-hidden="true">
-              {teams.slice(0, 3).map((team) => (
-                <span key={team.id} title={team.name} className="grid size-8 place-items-center rounded-full border-2 border-action bg-[#141e2d] font-mono text-[9px] font-bold text-white">
-                  {clubPresentation(team.name).code}
-                </span>
-              ))}
-            </div>
+            {visibleTeams.length > 0 && (
+              <ul aria-label={t('favoriteTeams')} className="isolate flex -space-x-1">
+                {visibleTeams.map((team) => (
+                  <li key={team.id}>
+                    <Link href={`/teams/${team.id}`} aria-label={team.name} title={team.name}
+                      className="relative grid size-9 place-items-center rounded-full border-2 border-action bg-white outline-offset-1 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-action-foreground">
+                      <TeamCrest team={team} size={23} />
+                    </Link>
+                  </li>
+                ))}
+                {remainingTeams > 0 && (
+                  <li>
+                    <Link href="#favorite-teams" aria-label={t('moreFavoriteTeams', { count: remainingTeams })}
+                      className="relative grid h-9 min-w-9 place-items-center rounded-full border-2 border-action bg-[#141e2d] px-1 font-mono text-xs font-bold text-white outline-offset-1 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-action-foreground">
+                      +{format.number(remainingTeams)}
+                    </Link>
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
         </section>
         <div className="flex flex-wrap items-start gap-2">{actions}</div>
