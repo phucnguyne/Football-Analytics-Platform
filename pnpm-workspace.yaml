@@ -1,6 +1,11 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+overrides:
+  # NextAuth uses the Credentials provider here. Its optional SMTP peer points to the patched release.
+  'next-auth@4.24.15>nodemailer': ^10.6.7
+
 allowBuilds:
   '@parcel/watcher': false
   '@prisma/client': false
