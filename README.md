@@ -769,6 +769,22 @@ as box scores arrive.
 Use `--missing-box-scores` to select fixtures with no verified player box score.
 Omit this option to retry previously imported box scores with unresolved players.
 
+PitchAPI provides player action heatmaps for a whole fixture in one request on
+its free plan. Set `PITCH_API_KEY` in `packages/database/.env.development` and
+apply the database migrations before writing heatmaps.
+
+```bash
+pnpm db:import-pitch-api development --season=2026 --write
+```
+
+Omit `--write` to preview an import. Use `--match=ID` or `--limit=N` to check a
+sample. Reruns resume from the fixtures with missing grids. Use `--refresh` to
+recheck previously imported fixtures. The import verifies the league, season,
+teams, kickoff, final score and roster identity. It stores the action count for
+each cell in the player's attacking frame. Player Profile displays the source,
+number of matches and total actions. [PitchAPI heatmaps](https://pitchapi.dev/docs/matches) ·
+[PitchAPI terms](https://pitchapi.dev/terms)
+
 Premier League fixture predictions and season simulations share a Poisson
 model with a 365-day half-life and a six-match prior. The model uses
 [OpenFootball results](https://github.com/openfootball/football.json) from

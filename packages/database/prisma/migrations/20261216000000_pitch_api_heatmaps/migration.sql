@@ -1,0 +1,2 @@
+ALTER TYPE "PlayerPitchSource" ADD VALUE 'PITCH_API_ACTIONS';
+ALTER TABLE "player_pitch_points" ADD COLUMN "count" INTEGER NOT NULL DEFAULT 1;

@@ -12,7 +12,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
     return NextResponse.json({ error: 'invalid id' }, { status: 400 })
   }
   const shots = new URL(request.url).searchParams.get('view') === 'shots'
-  const sources = shots ? ['UNDERSTAT_SHOTS', 'SOCCER_DATA_SHOTS'] as const : ['WYSCOUT_OPEN_DATA', 'SOCCER_DATA_TOUCHES'] as const
+  const sources = shots ? ['UNDERSTAT_SHOTS', 'SOCCER_DATA_SHOTS'] as const
+    : ['WYSCOUT_OPEN_DATA', 'SOCCER_DATA_TOUCHES', 'PITCH_API_ACTIONS'] as const
   const latest = await prisma.playerPitchPoint.findFirst({
     where: { playerId, source: { in: [...sources] } },
     orderBy: [{ season: 'desc' }, { date: 'desc' }, { source: 'desc' }],
@@ -20,12 +21,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
   })
   if (latest) {
     const entries = await prisma.playerPitchPoint.findMany({
-      where: { playerId, source: shots ? { in: [...sources] } : latest.source, season: latest.season },
+      where: { playerId, source: { in: [...sources] }, season: latest.season },
       orderBy: [{ date: 'desc' }, { source: 'asc' }, { externalId: 'asc' }],
-      select: { x: true, y: true, xG: true, externalMatchId: true, source: true },
+      select: { x: true, y: true, xG: true, count: true, externalMatchId: true, source: true },
     })
+    const matchSets = new Map<string, Set<string>>()
+    for (const entry of entries) {
+      const matches = matchSets.get(entry.source) ?? new Set()
+      matches.add(entry.externalMatchId)
+      matchSets.set(entry.source, matches)
+    }
+    let primary = latest.source
+    const pitchMatches = matchSets.get('PITCH_API_ACTIONS')?.size ?? 0
+    if (!shots && pitchMatches) {
+      const previous = entries.find(entry => entry.source !== 'PITCH_API_ACTIONS')?.source
+      primary = previous && (matchSets.get(previous)?.size ?? 0) > pitchMatches ? previous : 'PITCH_API_ACTIONS'
+    }
     const byMatch = new Map<string, Map<string, typeof entries>>()
     for (const entry of entries) {
+      if (!shots && entry.source !== primary) continue
       const providers = byMatch.get(entry.externalMatchId) ?? new Map()
       const points = providers.get(entry.source) ?? []
       points.push(entry)
@@ -37,12 +51,24 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
     const points = [...byMatch.values()].flatMap((providers) =>
       [...providers.values()].sort((a, b) => b.length - a.length)[0] ?? [])
     const pointSources = new Set(points.map((point) => point.source))
+    let mapPoints: { x: number; y: number; xG: number | null; intensity: number; count?: number }[] =
+      points.map(({ x, y, xG }) => ({ x, y, xG, intensity: 1 }))
+    if (!shots && primary === 'PITCH_API_ACTIONS') {
+      const cells = new Map<string, { x: number; y: number; count: number }>()
+      for (const { x, y, count } of points) {
+        const key = `${x}:${y}`
+        cells.set(key, { x, y, count: (cells.get(key)?.count ?? 0) + count })
+      }
+      const peak = Math.max(1, ...[...cells.values()].map(cell => cell.count))
+      mapPoints = [...cells.values()].map(cell => ({ ...cell, xG: null, intensity: cell.count / peak }))
+    }
     return NextResponse.json({
       available: points.length > 0,
-      points: points.map(({ x, y, xG }) => ({ x, y, xG, intensity: 1 })),
+      points: mapPoints,
       source: pointSources.size > 1 ? 'verified-shot-sources' : {
         UNDERSTAT_SHOTS: 'understat-shots', WYSCOUT_OPEN_DATA: 'wyscout-open-data',
         SOCCER_DATA_SHOTS: 'soccer-data-shots', SOCCER_DATA_TOUCHES: 'soccer-data-touches',
+        PITCH_API_ACTIONS: 'pitch-api-actions',
       }[points[0]?.source ?? latest.source],
       season: latest.season, matchCount: byMatch.size,
     }, { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } })

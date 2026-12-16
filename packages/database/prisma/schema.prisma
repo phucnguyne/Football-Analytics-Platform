@@ -604,6 +604,7 @@ enum PlayerPitchSource {
   UNDERSTAT_SHOTS
   SOCCER_DATA_SHOTS
   SOCCER_DATA_TOUCHES
+  PITCH_API_ACTIONS
 }
 
 model PlayerPitchPoint {
@@ -617,6 +618,7 @@ model PlayerPitchPoint {
   x             Float
   y             Float
   xG            Float?
+  count         Int @default(1)
 
   @@id([source, externalId])
   @@index([playerId, source, season, date])
