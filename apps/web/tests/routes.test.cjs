@@ -132,15 +132,30 @@ test('player shot map keeps source and coverage distinct from action events', as
 test('touch maps retain their season, source and distinct match count', async () => {
   prisma.playerPitchPoint.findFirst.mockResolvedValueOnce({ season: 2026, source: 'SOCCER_DATA_TOUCHES' })
   prisma.playerPitchPoint.findMany.mockResolvedValueOnce([
-    { x: 11, y: 40, xG: null, externalMatchId: '10' },
-    { x: 43, y: 63, xG: null, externalMatchId: '10' },
-    { x: 11, y: 40, xG: null, externalMatchId: '11' },
+    { source: 'SOCCER_DATA_TOUCHES', x: 11, y: 40, xG: null, externalMatchId: '10' },
+    { source: 'SOCCER_DATA_TOUCHES', x: 43, y: 63, xG: null, externalMatchId: '10' },
+    { source: 'SOCCER_DATA_TOUCHES', x: 11, y: 40, xG: null, externalMatchId: '11' },
   ])
   const result = await heatmap.GET(request('/api/persons/1/heatmap'), { params: Promise.resolve({ playerId: '1' }) })
   expect(await result.json()).toMatchObject({ source: 'soccer-data-touches', available: true, season: 2026, matchCount: 2 })
   expect(prisma.playerPitchPoint.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-    where: { playerId: 1, source: 'SOCCER_DATA_TOUCHES', season: 2026 },
+    where: { playerId: 1, source: { in: ['WYSCOUT_OPEN_DATA', 'SOCCER_DATA_TOUCHES', 'PITCH_API_ACTIONS'] }, season: 2026 },
   }))
+})
+
+test('a PitchAPI heatmap keeps action counts and chooses one source for the season', async () => {
+  prisma.playerPitchPoint.findFirst.mockResolvedValueOnce({ season: 2026, source: 'SOCCER_DATA_TOUCHES' })
+  prisma.playerPitchPoint.findMany.mockResolvedValueOnce([
+    { source: 'SOCCER_DATA_TOUCHES', x: 80, y: 40, count: 1, xG: null, externalMatchId: '11' },
+    { source: 'PITCH_API_ACTIONS', x: 11, y: 40, count: 6, xG: null, externalMatchId: '10' },
+    { source: 'PITCH_API_ACTIONS', x: 11, y: 40, count: 4, xG: null, externalMatchId: '11' },
+    { source: 'PITCH_API_ACTIONS', x: 22, y: 50, count: 5, xG: null, externalMatchId: '11' },
+  ])
+  const result = await heatmap.GET(request('/api/persons/1/heatmap'), { params: Promise.resolve({ playerId: '1' }) })
+  expect(await result.json()).toMatchObject({
+    source: 'pitch-api-actions', available: true, season: 2026, matchCount: 2,
+    points: [{ x: 11, y: 40, count: 10, intensity: 1 }, { x: 22, y: 50, count: 5, intensity: 0.5 }],
+  })
 })
 
 test('a player shot map combines verified fixtures and uses one provider per fixture', async () => {

@@ -30,7 +30,7 @@ type MapView = 'heatmap' | 'shots'
 function usePlayerPitchMap(playerId: number, view: MapView) {
   return useQuery<{
     available: boolean
-    points: (HeatPoint & { xG?: number | null })[]
+    points: (HeatPoint & { xG?: number | null; count?: number })[]
     source: string
     season?: number
     matchCount: number
@@ -56,16 +56,18 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
   const { points, zones } = useMemo(() => {
     const points = data?.points ?? []
     const counts = points.reduce((acc, point) => {
-      acc.left += point.y < 33 ? 1 : 0
-      acc.center += point.y >= 33 && point.y <= 67 ? 1 : 0
-      acc.right += point.y > 67 ? 1 : 0
-      acc.defensive += point.x < 33 ? 1 : 0
-      acc.middle += point.x >= 33 && point.x <= 67 ? 1 : 0
-      acc.attacking += point.x > 67 ? 1 : 0
-      acc.box += point.x > 82 && point.y > 20 && point.y < 80 ? 1 : 0
+      const count = point.count ?? 1
+      acc.total += count
+      acc.left += point.y < 33 ? count : 0
+      acc.center += point.y >= 33 && point.y <= 67 ? count : 0
+      acc.right += point.y > 67 ? count : 0
+      acc.defensive += point.x < 33 ? count : 0
+      acc.middle += point.x >= 33 && point.x <= 67 ? count : 0
+      acc.attacking += point.x > 67 ? count : 0
+      acc.box += point.x > 82 && point.y > 20 && point.y < 80 ? count : 0
       return acc
-    }, { left: 0, center: 0, right: 0, defensive: 0, middle: 0, attacking: 0, box: 0 })
-    const total = points.length
+    }, { left: 0, center: 0, right: 0, defensive: 0, middle: 0, attacking: 0, box: 0, total: 0 })
+    const total = counts.total
     return {
       points,
       zones: {
@@ -92,6 +94,7 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
   const providers: Record<string, string> = {
     'understat-shots': 'Understat via pl-catalogue', 'wyscout-open-data': 'Wyscout Open Data',
     'soccer-data-shots': 'Soccer Data', 'soccer-data-touches': 'Soccer Data',
+    'pitch-api-actions': 'PitchAPI',
     'verified-shot-sources': 'Soccer Data · Understat via pl-catalogue',
     'statsbomb-open-data': 'StatsBomb Open Data', 'recorded-events': t('recordedEvents'),
   }
@@ -107,7 +110,8 @@ export function PlayerHeatmapCard({ player }: PlayerHeatmapCardProps) {
           {data?.available && (
             <p className="text-xs text-muted-foreground mt-0.5">
               {t('mapCoverage', { count: data.matchCount })}
-              {data.source === 'soccer-data-touches' && ` · ${t('mapActions', { count: zones.totalTouches })}`}
+              {(data.source === 'soccer-data-touches' || data.source === 'pitch-api-actions') &&
+                ` · ${t('mapActions', { count: zones.totalTouches })}`}
             </p>
           )}
         </div>

@@ -27,7 +27,8 @@
     "import-player-matches": "tsx scripts/sync-current-env.ts --player-matches",
     "import-player-pitch": "tsx scripts/sync-current-env.ts --player-pitch",
     "import-player-opta": "tsx scripts/sync-current-env.ts --player-opta",
-    "import-soccer-data": "tsx scripts/sync-current-env.ts --soccer-data"
+    "import-soccer-data": "tsx scripts/sync-current-env.ts --soccer-data",
+    "import-pitch-api": "tsx scripts/sync-current-env.ts --pitch-api"
   },
   "dependencies": {
     "@app/config": "workspace:*",
