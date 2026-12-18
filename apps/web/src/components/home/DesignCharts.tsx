@@ -26,19 +26,25 @@ export function Radar({ series, size = 280, labels }: { series: { name: string; 
     const a = (Math.PI * 2 * i) / n - Math.PI / 2
     return [c + Math.cos(a) * R * (v / 100), c + Math.sin(a) * R * (v / 100)]
   }
+  const labelFontSize = 10
+  const axisLabels = labels.map((label, i) => {
+    const [x, y] = pt(i, 100)
+    const [textX, textY] = pt(i, 122)
+    return { label, x, y, textX, textY }
+  })
+  // Allow room for the centered monospace labels on both sides of the plot.
+  const halfWidth = Math.ceil(Math.max(c, ...axisLabels.map(({ label, textX }) =>
+    Math.abs(textX - c) + label.toUpperCase().normalize().length * labelFontSize * 0.35 + 6,
+  )))
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto w-full max-w-[340px]" role="img" aria-label={`Radar: ${series.map((s) => `${s.name} ${labels.map((l, i) => `${l} ${s.data[i]}`).join(', ')}`).join('; ')}`}>
+    <svg viewBox={`${c - halfWidth} 0 ${2 * halfWidth} ${size}`} className="mx-auto w-full max-w-[340px]" role="img" aria-label={`Radar: ${series.map((s) => `${s.name} ${labels.map((l, i) => `${l} ${s.data[i]}`).join(', ')}`).join('; ')}`}>
       {[25, 50, 75, 100].map((v) => <polygon key={v} points={labels.map((_, i) => pt(i, v).join(',')).join(' ')} fill="none" stroke="var(--line)" />)}
-      {labels.map((l, i) => {
-        const [x, y] = pt(i, 100)
-        const [lx, ly] = pt(i, 122)
-        return (
-          <g key={l}>
-            <line x1={c} y1={c} x2={x} y2={y} stroke="var(--line)" />
-            <text x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" className="fill-[var(--mute)] font-mono text-[9px] font-bold uppercase">{l}</text>
-          </g>
-        )
-      })}
+      {axisLabels.map(({ label, x, y, textX, textY }) => (
+        <g key={label}>
+          <line x1={c} y1={c} x2={x} y2={y} stroke="var(--line)" />
+          <text x={textX} y={textY} fontSize={labelFontSize} textAnchor="middle" dominantBaseline="middle" className="fill-[var(--mute)] font-mono font-bold uppercase">{label}</text>
+        </g>
+      ))}
       {series.map((s) => (
         <polygon key={s.name} points={s.data.map((v, i) => pt(i, v).join(',')).join(' ')} fill={s.dashed ? 'none' : s.color} fillOpacity=".18" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? '4 3' : undefined} />
       ))}

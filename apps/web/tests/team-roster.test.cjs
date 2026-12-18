@@ -146,6 +146,18 @@ test('portrait lookup uses the player ID and accepts name matches with a verifie
   expect(response.headers.get('location')).toBe('https://media.api-sports.io/football/players/600.png')
 })
 
+test.each([
+  [1731, 'Gianluigi Donnarumma', '1999-02-25', 1622],
+  [6451, 'Semi Ajayi', '1993-11-09', 2769],
+])('uses the verified portrait for player %i without a provider lookup', async (id, name, dateOfBirth, apiFootballId) => {
+  prisma.player.findUnique.mockResolvedValue({ name, dateOfBirth: new Date(dateOfBirth), photo: null, apiFootballId: null, teams: [] })
+  const response = await photo(new NextRequest(`http://localhost/api/persons/${id}/photo`), {
+    params: Promise.resolve({ playerId: String(id) }),
+  })
+  expect(response.headers.get('location')).toBe(`https://media.api-sports.io/football/players/${apiFootballId}.png`)
+  expect(global.fetch).not.toHaveBeenCalled()
+})
+
 test('a shared comparison link can recover the portrait by the exact player ID in its club roster', async () => {
   prisma.player.findUnique.mockResolvedValue({ name: 'Example Player', apiFootballId: null, teams: [] })
   global.fetch.mockResolvedValue(Response.json({ ...team, squad: [
