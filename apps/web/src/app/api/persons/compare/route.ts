@@ -138,7 +138,7 @@ async function load(req: NextRequest) {
     if (!position1 || !position2) {
       return NextResponse.json({ error: 'positionUnavailable' }, { status: 422 })
     }
-    if (position1 !== position2) {
+    if ((position1 === 'GOALKEEPER') !== (position2 === 'GOALKEEPER')) {
       return NextResponse.json({ error: 'incompatiblePositions' }, { status: 422 })
     }
 

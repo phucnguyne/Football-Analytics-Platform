@@ -63,11 +63,17 @@ test('searches a competition roster when no local profiles match', async () => {
   })
 })
 
-test.each(['teamId=57', 'competition=PD'])('player search filters positions before the limit (%s)', async (scope) => {
+test.each(['teamId=57', 'competition=PD'].flatMap((scope) => [
+  [scope, 'FORWARD', 1, [[103, 'FORWARD']]],
+  [scope, 'OUTFIELD', 3, [[102, 'DEFENDER'], [103, 'FORWARD'], [104, 'MIDFIELDER']]],
+  [scope, 'GOALKEEPER', 1, [[101, 'GOALKEEPER']]],
+]))('player search filters positions before the limit (%s, %s)', async (scope, position, limit, expected) => {
   const squad = [
     { id: 101, name: 'Alex Able', position: 'Goalkeeper' },
     { id: 102, name: 'Alex Bell', position: 'Attacker' },
     { id: 103, name: 'Alex Cole', position: 'Unknown', section: 'Offence' },
+    { id: 104, name: 'Alex Duke', position: 'Midfielder' },
+    { id: 105, name: 'Alex Earl', position: 'Unknown' },
   ]
   const club = { ...team, squad }
   global.fetch.mockResolvedValue(Response.json({ ...club, teams: [club] }))
@@ -76,11 +82,9 @@ test.each(['teamId=57', 'competition=PD'])('player search filters positions befo
     args.where.id ? [{ id: 102, position: 'DEFENDER' }] : [],
   )
 
-  const response = await GET(new NextRequest('http://localhost/api/persons?query=alex&limit=1&position=FORWARD&' + scope))
+  const response = await GET(new NextRequest(`http://localhost/api/persons?query=alex&limit=${limit}&position=${position}&${scope}`))
   expect(response.status).toBe(200)
-  expect((await response.json()).players).toEqual([
-    expect.objectContaining({ id: 103, positionGroup: 'FORWARD' }),
-  ])
+  expect((await response.json()).players.map(({ id, positionGroup }) => [id, positionGroup])).toEqual(expected)
 })
 
 test('an unmatched search term returns an empty result without calling API-Football', async () => {
