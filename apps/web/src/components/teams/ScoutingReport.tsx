@@ -14,7 +14,7 @@ export function ScoutingReport({ report }: { report: ScoutingReportData }) {
   const common = useTranslations('Common')
   const format = useFormatter()
   const { standing, recentForm, keyPlayers } = report
-  const sources = { 'api-football': 'API-Football', highlightly: 'Highlightly', opta: 'Opta', database: t('databaseSource') }
+  const sources = { 'api-football': 'API-Football', highlightly: 'Highlightly', opta: 'Opta', database: t('databaseSource'), 'soccer-data': 'Soccer Data' }
   const source = report.playerStatsSource
 
   return (

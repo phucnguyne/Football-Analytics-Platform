@@ -1,4 +1,4 @@
-export type ScoutingPlayerSource = 'api-football' | 'database' | 'highlightly' | 'opta'
+export type ScoutingPlayerSource = 'api-football' | 'database' | 'highlightly' | 'opta' | 'soccer-data'
 
 export interface ScoutingReportData {
   id: number

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import { hasMatchStats, isHistoricalEventMatch, readVerifiedMatchCards, readVerifiedMatchStatistics } from '@app/database/src/match-coverage'
+import { hasMatchStats, isHistoricalEventMatch, readMatchCoverage, readVerifiedMatchCards, readVerifiedMatchStatistics, type CoverageEvent } from '@app/database/src/match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { getVerifiedArchiveStatistics } from '@/lib/football-data-uk'
 import type { MatchStatistics } from '@/types/football-data'
@@ -16,9 +16,24 @@ const EVENT_WEIGHT: Record<string, number> = {
   PENALTY_MISSED: -2,
 }
 
+type MomentumEvent = { minute: number; type: string; team: 'HOME' | 'AWAY' }
+
+function timelineMomentum(events: CoverageEvent[], homeTeamId: number, awayTeamId: number): MomentumEvent[] {
+  return events.flatMap((event): MomentumEvent[] => {
+    const team = event.team?.id === homeTeamId ? 'HOME' : event.team?.id === awayTeamId ? 'AWAY' : null
+    if (!team || !Number.isInteger(event.minute) || event.minute < 0) return []
+    // Saved goals name the team credited on the scoreboard, including own goals.
+    if (event.eventType === 'goal') return [{ minute: event.minute, type: 'GOAL', team }]
+    if (event.eventType === 'booking' && (event.card === 'YELLOW_CARD' || event.card === 'RED_CARD')) {
+      return [{ minute: event.minute, type: event.card, team }]
+    }
+    return []
+  })
+}
+
 /** Bucket events into 5-minute windows and compute a cumulative momentum value. */
 function buildMomentum(
-  events: { minute: number; type: string; team: string }[],
+  events: MomentumEvent[],
   totalMinutes: number
 ): { minute: number; value: number }[] {
   // Only include events up to the last known minute (or 90 min)
@@ -31,7 +46,7 @@ function buildMomentum(
   }
 
   for (const ev of events) {
-    const bucket = Math.ceil(ev.minute / BUCKET) * BUCKET
+    const bucket = Math.max(BUCKET, Math.ceil(ev.minute / BUCKET) * BUCKET)
     const clampedBucket = Math.min(bucket, maxMinute)
     const w = EVENT_WEIGHT[ev.type] ?? 0
     if (w === 0) continue
@@ -101,8 +116,9 @@ export async function GET(
 
     const saved = readVerifiedMatchStatistics(match.rawData)
     const historical = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
-    const statsBomb = historical && !saved && !hasMatchStats(storedStats)
-      ? (await loadStatsBombCoverage(match)).statistics : undefined
+    const historicalCoverage = historical && !saved && !hasMatchStats(storedStats)
+      ? await loadStatsBombCoverage(match) : undefined
+    const statsBomb = historicalCoverage?.statistics
     const archive = match.status === 'FINISHED' && match.season && !saved && !statsBomb && !hasMatchStats(storedStats)
       ? await getVerifiedArchiveStatistics(match, match.league, match.season).catch(() => undefined) : undefined
     const baseStats = saved?.values ?? statsBomb?.values ?? archive ?? storedStats
@@ -114,14 +130,19 @@ export async function GET(
     }
     const source = saved?.source ?? statsBomb?.source ?? (archive ? 'football-data.co.uk' : 'database')
 
-    // Determine the last event minute to know how far the match ran
-    const verifiedEvents = match.events.filter((event) => event.analyticsSource === 'REAL')
-    const momentumEvents = (verifiedEvents.length ? verifiedEvents : match.events.filter((event) =>
+    const weightedEvents = match.events.filter((event) => Object.hasOwn(EVENT_WEIGHT, event.type))
+    const verifiedEvents = weightedEvents.filter((event) => event.analyticsSource === 'REAL')
+    const storedEvents = verifiedEvents.length ? verifiedEvents : weightedEvents.filter((event) =>
       event.analyticsSource === null && event.type !== 'SHOT',
-    )).filter((event) => Object.prototype.hasOwnProperty.call(EVENT_WEIGHT, event.type))
+    )
+    // Use one feed so an imported goal or card already in the event table is never counted twice.
+    const timeline = match.status === 'FINISHED' && !storedEvents.length
+      ? readMatchCoverage(match.rawData).events ?? historicalCoverage?.events : undefined
+    const momentumEvents = timeline
+      ? timelineMomentum(timeline.values, match.homeTeam.id, match.awayTeam.id) : storedEvents
     const lastEventMinute = Math.max(
       match.minute ?? 0,
-      momentumEvents.at(-1)?.minute ?? 0,
+      momentumEvents.reduce((latest, event) => Math.max(latest, event.minute), 0),
       match.status === 'FINISHED' ? 90 : 0,
     )
 

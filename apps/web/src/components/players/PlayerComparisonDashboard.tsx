@@ -17,7 +17,7 @@ import { ChartSkeleton } from '@/components/ui/Skeleton'
 import { useTeams } from '@/hooks/useTeams'
 import { defaultCompetition } from '@/lib/competition-seasons'
 import { isGoalkeeper, normalizeRadarMetric, playerMetricValue, playerRadarMetrics, playerTableMetrics, type PlayerMetricValues } from '@/lib/player-metrics'
-import { playerPositionGroup, type PlayerPositionGroup } from '@/lib/player-position'
+import { matchesPlayerPosition, playerPositionGroup, type PlayerPositionGroup } from '@/lib/player-position'
 import { MAX_SEARCH_LENGTH, MIN_SEARCH_LENGTH, searchPlayerNames } from '@/lib/search'
 import { cn } from '@/lib/utils'
 
@@ -75,12 +75,12 @@ function useSelectedPerson(selection: Selection, compared: ComparedPerson | unde
   return { player, isLoading }
 }
 
-function PlayerPicker({ side, selection, player, otherId, requiredPosition, loadingPosition, onChange }: {
+function PlayerPicker({ side, selection, player, otherId, otherPosition, loadingPosition, onChange }: {
   side: 'A' | 'B'
   selection: Selection
   player?: Person
   otherId?: number
-  requiredPosition: PlayerPositionGroup | null
+  otherPosition: PlayerPositionGroup | null
   loadingPosition: boolean
   onChange: (selection: Selection) => void
 }) {
@@ -98,20 +98,21 @@ function PlayerPicker({ side, selection, player, otherId, requiredPosition, load
   const color = tones[side]
   const searchText = search.trim()
   const hasTeam = !!selection.teamId
-  const canSearch = !otherId || !!requiredPosition
+  const positionFilter = otherPosition ? (otherPosition === 'GOALKEEPER' ? 'GOALKEEPER' : 'OUTFIELD') : undefined
+  const canSearch = !otherId || !!positionFilter
   const showSearch = canSearch && open && (hasTeam || searchText.length >= MIN_SEARCH_LENGTH)
-  const positionLabel = requiredPosition ? t('positionName', { position: requiredPosition }) : ''
+  const positionLabel = positionFilter ? t('positionName', { position: positionFilter }) : ''
   const selectedPosition = comparisonPosition(player)
   const positionHintId = otherId ? `${listId}-position` : undefined
   const waiting = !hasTeam && searchText !== term
   const query = hasTeam ? '' : term
   const { data, isError, isFetching, refetch } = useQuery<{ players: Person[] }>({
-    queryKey: ['compare-roster', selection.competition, selection.teamId, query, requiredPosition],
+    queryKey: ['compare-roster', selection.competition, selection.teamId, query, positionFilter],
     enabled: !selection.playerId && showSearch && !waiting, staleTime: 5 * 60_000, retry: false,
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ query, limit: hasTeam ? '100' : '15', competition: selection.competition })
       if (selection.teamId) params.set('teamId', String(selection.teamId))
-      if (requiredPosition) params.set('position', requiredPosition)
+      if (positionFilter) params.set('position', positionFilter)
       const response = await fetch(`/api/persons?${params}`, { signal })
       if (!response.ok) throw new Error('Could not load players')
       return response.json()
@@ -126,7 +127,7 @@ function PlayerPicker({ side, selection, player, otherId, requiredPosition, load
 
   const matches = showSearch && !waiting && data ? (hasTeam ? searchPlayerNames(data.players, searchText) : data.players) : []
   const options = matches.filter((choice) => choice.id !== otherId &&
-    (!requiredPosition || comparisonPosition(choice) === requiredPosition))
+    matchesPlayerPosition(comparisonPosition(choice), positionFilter))
   const activeOption = options[activeIndex]
   const activeId = activeOption ? `${listId}-${activeOption.id}` : undefined
   useEffect(() => {
@@ -410,10 +411,10 @@ export function PlayerComparisonDashboard(props: Props) {
     <div className="design-reference space-y-6 text-design-fg">
       <div data-reveal-grid className="relative grid gap-3 md:grid-cols-2">
         <PlayerPicker side="A" selection={a} player={left.player} otherId={b.playerId}
-          requiredPosition={comparisonPosition(right.player)} loadingPosition={right.isLoading} onChange={(next) => change('1', next)} />
+          otherPosition={comparisonPosition(right.player)} loadingPosition={right.isLoading} onChange={(next) => change('1', next)} />
         <span className="pointer-events-none absolute top-1/2 left-1/2 z-10 hidden -translate-1/2 bg-design-bg px-2 py-1 text-xl font-black italic md:block" aria-hidden="true">VS</span>
         <PlayerPicker side="B" selection={b} player={right.player} otherId={a.playerId}
-          requiredPosition={comparisonPosition(left.player)} loadingPosition={left.isLoading} onChange={(next) => change('2', next)} />
+          otherPosition={comparisonPosition(left.player)} loadingPosition={left.isLoading} onChange={(next) => change('2', next)} />
       </div>
 
       {!a.playerId || !b.playerId || same ? (

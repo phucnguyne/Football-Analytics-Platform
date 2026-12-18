@@ -228,7 +228,7 @@ for (const [method, summary] of [['get', 'Check followed-team status'], ['put', 
 
 add('/api/persons', 'get', 'Player directory or team squad', {
   tag: 'Players', params: [search, teamId, query('limit', { ...integer, minimum: 1, maximum: 100, default: 25 }, 'Maximum number of players (50 without a club)'),
-    query('position', { ...text, enum: ['GOALKEEPER', 'DEFENDER', 'MIDFIELDER', 'FORWARD'] }, 'Filter by position group')],
+    query('position', { ...text, enum: ['GOALKEEPER', 'DEFENDER', 'MIDFIELDER', 'FORWARD', 'OUTFIELD'] }, 'Filter by position or all outfield positions')],
   schema: playerList, failures: [400, 404, 500, 503],
 })
 add('/api/persons/{playerId}', 'get', 'Player profile and statistics', {
@@ -243,7 +243,7 @@ add('/api/persons/{playerId}/photo', 'get', 'Redirect to a player photo or retur
   tag: 'Players', media: 'image/svg+xml', schema: text, params: [teamId], failures: [400],
   extraResponses: { 307: { description: 'Redirect to the verified player portrait' } },
 })
-add('/api/persons/compare', 'get', 'Compare two players in the same position group', {
+add('/api/persons/compare', 'get', 'Compare two outfield players or two goalkeepers', {
   tag: 'Players', params: [
     query('p1', id, 'First player ID', true), query('p2', id, 'Second player ID', true),
     query('p1TeamId', id, 'First player team context'), query('p2TeamId', id, 'Second player team context'),

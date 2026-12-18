@@ -17,6 +17,12 @@ type PhotoPlayer = {
 
 const photoHosts = new Set(['media.api-sports.io', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'images.football-data.org'])
 
+// Cross-checked with API-Football profiles by name and date of birth.
+const verifiedPortraits = new Map([
+  [1731, { dateOfBirth: '1999-02-25', apiFootballId: 1622 }], // Gianluigi Donnarumma
+  [6451, { dateOfBirth: '1993-11-09', apiFootballId: 2769 }], // Semi Ajayi
+])
+
 function storedPhoto(value?: string | null) {
   const source = playerPhotoSource(value)
   if (!source?.startsWith('https://')) return undefined
@@ -66,7 +72,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (isPlaceholderPlayerName(person.name)) return unavailablePhoto()
 
     const mapped = apiFootballPlayerPhoto(person.apiFootballId ?? getApiFootballPlayerId(id))
-    let photo = mapped ?? storedPhoto(person.photo)
+    const portrait = verifiedPortraits.get(id)
+    const verifiedPhoto = portrait && portrait.dateOfBirth === person.dateOfBirth
+      ? apiFootballPlayerPhoto(portrait.apiFootballId) : undefined
+    let photo = mapped ?? storedPhoto(person.photo) ?? verifiedPhoto
     const requestedTeam = Number(request.nextUrl.searchParams.get('teamId'))
     const teamId = Number.isSafeInteger(requestedTeam) && requestedTeam > 0 && requestedTeam <= 2_147_483_647
       ? requestedTeam : person.teamId

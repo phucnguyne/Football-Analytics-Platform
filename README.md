@@ -965,8 +965,15 @@ failed readiness probes emit JSON events in the deployment logs.
 
 ## 📄 License
 
-No `LICENSE` file is currently included in this repository. As a result, no
-open-source license or reuse and redistribution terms have been specified.
+Copyright © 2026 phucnguyne. The project's source code is licensed under
+[PolyForm Noncommercial 1.0.0](LICENSE). It permits use, modification and sharing
+for noncommercial purposes under its terms. Contact the project owner for
+commercial permission.
+
+Football data follows the terms of its respective providers. See
+[PitchAPI](https://pitchapi.dev/terms), [Soccer Data](https://soccer-data.co/terms#using-the-data)
+and [pl-catalogue](https://github.com/oladeeayo/pl-catalogue#license-and-attribution)
+for the applicable publication, redistribution and attribution terms.
 
 ---
 

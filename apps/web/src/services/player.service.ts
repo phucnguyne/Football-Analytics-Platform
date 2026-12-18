@@ -14,7 +14,7 @@ import { isPlaceholderPlayerName } from "@/lib/data-source";
 import { env } from "@/lib/env";
 import { getCompetition } from "@/lib/competition-seasons";
 import { apiFootballPlayerPhoto } from "@/lib/player-photo";
-import { playerPositionGroup, type PlayerPositionGroup } from "@/lib/player-position";
+import { matchesPlayerPosition, playerPositionGroup, type PlayerPositionFilter, type PlayerPositionGroup } from "@/lib/player-position";
 import {
   apiFootballPlayerNameMatches,
   getApiFootballLeagueId,
@@ -101,7 +101,7 @@ async function recordedShirtNumbers(teamId: number, roster: ReadonlyArray<{ id: 
   return numbers;
 }
 
-async function searchTeamPlayers(teamId: number, query: string, limit: number, competition?: string, position?: PlayerPositionGroup): Promise<PlayerSearchResult> {
+async function searchTeamPlayers(teamId: number, query: string, limit: number, competition?: string, position?: PlayerPositionFilter): Promise<PlayerSearchResult> {
   const [localTeam, official] = await Promise.all([
     prisma.team.findUnique({
       where: { id: teamId },
@@ -178,7 +178,7 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
       nationality: player.nationality ?? local?.nationality ?? null,
       team: { id: team.id, name: team.name, shortName: team.shortName, crest: team.crest },
     };
-  }).filter((player) => !position || player.positionGroup === position).slice(0, limit);
+  }).filter((player) => matchesPlayerPosition(player.positionGroup, position)).slice(0, limit);
   if (localTeam && hits.some((player) => player.shirtNumber == null)) {
     const numbers = await recordedShirtNumbers(teamId, roster).catch(() => new Map<number, number>());
     for (const hit of hits) hit.shirtNumber ??= numbers.get(hit.id) ?? null;
@@ -199,7 +199,7 @@ async function getStoredPositions(players: ReadonlyArray<{ id: number }>) {
   return new Map(rows.map(({ id, position }) => [id, position]));
 }
 
-async function findPlayerIds(name: string, limit: number, competition?: Competition, position?: PlayerPositionGroup) {
+async function findPlayerIds(name: string, limit: number, competition?: Competition, position?: PlayerPositionFilter) {
   const words = name.split(' ');
   const league = competition ? Prisma.sql`
     AND EXISTS (
@@ -212,6 +212,8 @@ async function findPlayerIds(name: string, limit: number, competition?: Competit
     )` : Prisma.empty;
   const contains = words.map((word) => Prisma.sql`search_name LIKE ${`%${escapeSearchTerm(word)}%`}`);
   const wordStarts = words.map((word) => Prisma.sql`strpos(' ' || search_name, ${` ${word}`}) > 0`);
+  const positionFilter = position === 'OUTFIELD' ? Prisma.sql`AND p.position <> 'GOALKEEPER'::"Position"`
+    : position ? Prisma.sql`AND p.position = ${position}::"Position"` : Prisma.empty;
   return prisma.$queryRaw<{ id: number }[]>`
     SELECT p.id FROM players p
     CROSS JOIN LATERAL (
@@ -221,7 +223,7 @@ async function findPlayerIds(name: string, limit: number, competition?: Competit
     ) names
     WHERE p.name !~* '\\m(Goalkeeper|Defender|Midfielder|Forward)\\s+[0-9]+$'
       AND ${Prisma.join(contains, ' AND ')} ${league}
-      ${position ? Prisma.sql`AND p.position = ${position}::"Position"` : Prisma.empty}
+      ${positionFilter}
     ORDER BY CASE WHEN search_name = ${name} THEN 0
       WHEN search_name LIKE ${`${escapeSearchTerm(name)}%`} THEN 1
       WHEN ${Prisma.join(wordStarts, ' AND ')} THEN 2 ELSE 3 END,
@@ -230,7 +232,7 @@ async function findPlayerIds(name: string, limit: number, competition?: Competit
   `;
 }
 
-async function searchOfficialCompetition(competition: Competition, query: string, limit: number, position?: PlayerPositionGroup): Promise<PlayerSearchResult> {
+async function searchOfficialCompetition(competition: Competition, query: string, limit: number, position?: PlayerPositionFilter): Promise<PlayerSearchResult> {
   try {
     const response = await fetch(`${env.FOOTBALL_DATA_API_URL}/competitions/${competition.code}/teams`, {
       redirect: 'error', headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
@@ -255,7 +257,7 @@ async function searchOfficialCompetition(competition: Competition, query: string
       const players = ranked.map((player) => ({
         ...player,
         positionGroup: storedPositions.get(player.id) ?? player.positionGroup,
-      })).filter((player) => !position || player.positionGroup === position).slice(0, limit);
+      })).filter((player) => matchesPlayerPosition(player.positionGroup, position)).slice(0, limit);
       return { data: { players }, cache: 'short' };
     }
   } catch {
@@ -275,7 +277,7 @@ export async function searchPlayers({
   limit: number;
   teamId?: number;
   competition?: string;
-  position?: PlayerPositionGroup;
+  position?: PlayerPositionFilter;
 }): Promise<PlayerSearchResult> {
   if (teamId) return searchTeamPlayers(teamId, query, limit, competition, position);
 
@@ -296,7 +298,7 @@ export async function searchPlayers({
     where: {
       id: matches ? { in: matches.map(({ id }) => id) } : undefined,
       teams: membership ? { some: membership } : undefined,
-      position,
+      position: position === 'OUTFIELD' ? { not: 'GOALKEEPER' } : position,
     },
     select: {
       id: true,

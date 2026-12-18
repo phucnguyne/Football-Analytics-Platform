@@ -247,7 +247,7 @@ test('player comparison keeps database errors in the server log', async () => {
 
 test.each([
   ['FORWARD', 'GOALKEEPER', 'incompatiblePositions'],
-  ['MIDFIELDER', 'DEFENDER', 'incompatiblePositions'],
+  ['GOALKEEPER', 'MIDFIELDER', 'incompatiblePositions'],
   ['FORWARD', null, 'positionUnavailable'],
 ])('comparison validates %s and %s before loading stats', async (position1, position2, error) => {
   prisma.player.findUnique
@@ -290,22 +290,25 @@ test('comparison requests the selected clubs for the same season and withholds u
   })
 })
 
-test('comparison uses the latest shared recorded season without calling a provider', async () => {
+test.each([
+  ['FORWARD', 'FORWARD'], ['DEFENDER', 'MIDFIELDER'], ['MIDFIELDER', 'FORWARD'], ['FORWARD', 'DEFENDER'],
+])('comparison of %s and %s uses the latest shared recorded season without calling a provider', async (position1, position2) => {
   prisma.player.findUnique
-    .mockResolvedValueOnce({ id: 1, name: 'First', position: 'FORWARD', teams: [{ team: { id: 10, name: 'Club A' } }], stats: null })
-    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'FORWARD', teams: [{ team: { id: 20, name: 'Club B' } }], stats: null })
+    .mockResolvedValueOnce({ id: 1, name: 'First', position: position1, teams: [{ team: { id: 10, name: 'Club A' } }], stats: null })
+    .mockResolvedValueOnce({ id: 2, name: 'Second', position: position2, teams: [{ team: { id: 20, name: 'Club B' } }], stats: null })
   const league = { name: 'Premier League' }
   prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([
     { season: { year: 2025, league }, metrics: { matchesPlayed: 24 } },
     { season: { year: 2024, league }, metrics: { matchesPlayed: 22 } },
   ]).mockResolvedValueOnce([{ season: { year: 2024, league }, metrics: { matchesPlayed: 28 } }])
   const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1TeamId=10&p2TeamId=20'))
+  expect(response.status).toBe(200)
   expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
   expect(prisma.team.findUnique).not.toHaveBeenCalled()
   expect(await response.json()).toMatchObject({
-    statsSeason: 2024, statsSource: 'API-Football',
-    player1: { stats: { matchesPlayed: 22 } },
-    player2: { stats: { matchesPlayed: 28 } },
+    statsSeason: 2024, statsSource: 'API-Football', comparable: true, metricsAvailable: true,
+    player1: { position: position1, stats: { matchesPlayed: 22 } },
+    player2: { position: position2, stats: { matchesPlayed: 28 } },
   })
 })
 
