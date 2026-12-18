@@ -5,6 +5,9 @@ import type { ScoutingReportData } from '@/lib/scouting-report'
 
 const playerSelect = { id: true, name: true } as const
 const seasonDates = { year: true, startDate: true, endDate: true } as const
+const appearanceSelect = { player: { select: playerSelect }, goals: true, assists: true } as const
+const matchSources = { SOCCER_DATA: 'soccer-data', HIGHLIGHTLY: 'highlightly', API_FOOTBALL: 'api-football' } as const
+const matchSourcePriority = { SOCCER_DATA: 3, HIGHLIGHTLY: 2, API_FOOTBALL: 1 }
 
 function finishedClubMatches(teamId: number, seasonId: number) {
   return { seasonId, status: 'FINISHED' as const, OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }] }
@@ -24,7 +27,8 @@ async function getKeyPlayers(teamId: number, seasonId: number, { startDate, endD
     ],
   }
   const scope = { teamId, seasonId }
-  const [snapshots, opta, appearances, legacy] = await Promise.all([
+  const clubAppearances = { teamId, match: finishedClubMatches(teamId, seasonId) }
+  const [snapshots, opta, appearances, soccerData, legacy] = await Promise.all([
     prisma.playerSeasonSnapshot.findMany({
       where: scope, select: { player: { select: playerSelect }, metrics: true },
     }),
@@ -33,8 +37,10 @@ async function getKeyPlayers(teamId: number, seasonId: number, { startDate, endD
       select: { player: { select: playerSelect }, metrics: true, matchesPlayed: true },
     }),
     prisma.playerMatchStat.findMany({
-      where: { teamId, match: finishedClubMatches(teamId, seasonId) },
-      select: { source: true, player: { select: playerSelect }, goals: true, assists: true },
+      where: clubAppearances, select: { source: true, ...appearanceSelect },
+    }),
+    prisma.soccerDataPlayerMatchStat.findMany({
+      where: clubAppearances, select: appearanceSelect,
     }),
     prisma.playerStats.findMany({
       where: {
@@ -51,7 +57,12 @@ async function getKeyPlayers(teamId: number, seasonId: number, { startDate, endD
 
   const players = new Map<number, KeyPlayer>()
   const add = (player: KeyPlayer) => {
-    if (!players.has(player.id) && !isPlaceholderPlayerName(player.name)) players.set(player.id, player)
+    if (isPlaceholderPlayerName(player.name)) return
+    const current = players.get(player.id)
+    if (!current || player.matchesPlayed > current.matchesPlayed ||
+      (player.matchesPlayed === current.matchesPlayed && player.source === 'soccer-data')) {
+      players.set(player.id, player)
+    }
   }
   for (const { player, metrics } of snapshots) {
     const stats = metrics as { matchesPlayed?: unknown; goals?: unknown; assists?: unknown } | null
@@ -70,16 +81,16 @@ async function getKeyPlayers(teamId: number, seasonId: number, { startDate, endD
   }
 
   // Count each appearance once by selecting one match provider per player.
-  const byProvider = new Map<string, typeof appearances>()
-  for (const row of appearances) {
-    if (players.has(row.player.id)) continue
+  const allAppearances = [...appearances, ...soccerData.map((row) => ({ ...row, source: 'SOCCER_DATA' as const }))]
+  const byProvider = new Map<string, typeof allAppearances>()
+  for (const row of allAppearances) {
     const key = `${row.player.id}:${row.source}`
     const group = byProvider.get(key) ?? []
     group.push(row)
     byProvider.set(key, group)
   }
   const groups = [...byProvider.values()].sort((a, b) =>
-    b.length - a.length || Number(b[0].source === 'HIGHLIGHTLY') - Number(a[0].source === 'HIGHLIGHTLY'),
+    b.length - a.length || matchSourcePriority[b[0].source] - matchSourcePriority[a[0].source],
   )
   for (const rows of groups) {
     const { player, source } = rows[0]
@@ -87,10 +98,12 @@ async function getKeyPlayers(teamId: number, seasonId: number, { startDate, endD
       ? rows.reduce((sum, row) => sum + (row[metric] ?? 0), 0) : null
     add({
       ...player, matchesPlayed: rows.length, goals: total('goals'), assists: total('assists'),
-      source: source === 'HIGHLIGHTLY' ? 'highlightly' : 'api-football', coverage: 'matches',
+      source: matchSources[source], coverage: 'matches',
     })
   }
-  for (const { player, ...stats } of legacy) add({ ...player, ...stats, source: 'database', coverage: 'season' })
+  for (const { player, ...stats } of legacy) {
+    if (!players.has(player.id)) add({ ...player, ...stats, source: 'database', coverage: 'season' })
+  }
 
   return [...players.values()].sort((a, b) =>
     (b.goals ?? -1) - (a.goals ?? -1) || (b.assists ?? -1) - (a.assists ?? -1) || a.id - b.id,

@@ -73,6 +73,7 @@ function runPostgresChecks() {
     const dashboardFixtureIds = Array.from({ length: 15 }, (_, index) => 1_990_430 + index)
     const dashboardOtherFixture = 1_990_446
     const dashboardOtherTeam = 1_990_447
+    const scoutingFixtureIds = [1_990_450, 1_990_451]
     const firstPlayer = 1_990_413
     const secondPlayer = 1_990_414
     const ambiguousPlayer = 1_990_417
@@ -176,7 +177,7 @@ function runPostgresChecks() {
       try {
         await prisma.user.deleteMany({ where: { email: { endsWith: '@example.com', mode: 'insensitive' } } })
         await prisma.authToken.deleteMany({ where: { email: { endsWith: '@example.com' } } })
-        await prisma.match.deleteMany({ where: { id: { in: [fixtureId, newFixtureId, oldFixtureId, pushFixtureId, ...dashboardFixtureIds, dashboardOtherFixture] } } })
+        await prisma.match.deleteMany({ where: { id: { in: [fixtureId, newFixtureId, oldFixtureId, pushFixtureId, ...dashboardFixtureIds, dashboardOtherFixture, ...scoutingFixtureIds] } } })
         await prisma.standing.deleteMany({ where: { teamId: { in: [home, away] } } })
         await prisma.teamSeason.deleteMany({ where: { teamId: { in: [home, away] } } })
         await prisma.player.deleteMany({ where: { id: { in: [firstPlayer, secondPlayer, ambiguousPlayer, optaPlayer] } } })
@@ -775,6 +776,41 @@ function runPostgresChecks() {
         expect.objectContaining({ id: firstPlayer, matchesPlayed: 4, goals: 3, assists: 0, source: 'api-football', coverage: 'season' }),
         expect.objectContaining({ id: secondPlayer, matchesPlayed: 3, goals: 1, source: 'database' }),
       ])
+
+      const [beforeTransfer, afterTransfer] = scoutingFixtureIds
+      await prisma.match.createMany({ data: [
+        { id: beforeTransfer, utcDate: new Date('2026-09-27'), status: 'FINISHED', leagueId, seasonId: season.id, homeTeamId: home, awayTeamId: away },
+        { id: afterTransfer, utcDate: new Date('2026-10-17'), status: 'FINISHED', leagueId, seasonId: season.id, homeTeamId: away, awayTeamId: home },
+      ] })
+      const homeScope = { playerId: firstPlayer, teamId: home, seasonId: season.id }
+      const homeSnapshot = { matchesPlayed: 1, goals: 2, assists: 0 }
+      await prisma.playerSeasonSnapshot.upsert({
+        where: { playerId_teamId_seasonId: homeScope },
+        create: { ...homeScope, metrics: homeSnapshot }, update: { metrics: homeSnapshot },
+      })
+      await prisma.playerMatchStat.create({ data: {
+        playerId: firstPlayer, teamId: away, matchId: afterTransfer, source: 'HIGHLIGHTLY', minutes: 90, goals: 0,
+      } })
+      await prisma.soccerDataPlayerMatchStat.createMany({ data: [
+        { playerId: firstPlayer, teamId: home, matchId: fixtureId, minutes: 90, goals: 2, assists: 0 },
+        { playerId: firstPlayer, teamId: home, matchId: beforeTransfer, minutes: 70, goals: 1, assists: 1 },
+        { playerId: firstPlayer, teamId: away, matchId: afterTransfer, minutes: 90, goals: 0, assists: null },
+        { playerId: firstPlayer, teamId: home, matchId: oldFixtureId, minutes: 90, goals: 12, assists: 5 },
+      ] })
+      expect((await report(away)).keyPlayers.find(({ id }) => id === firstPlayer)).toMatchObject({
+        matchesPlayed: 4, source: 'api-football',
+      })
+      await prisma.playerSeasonSnapshot.update({
+        where: { playerId_teamId_seasonId: { playerId: firstPlayer, teamId: away, seasonId: season.id } },
+        data: { metrics: { matchesPlayed: 1, goals: 0 } },
+      })
+      const [homeWithSoccerData, awayWithSoccerData] = await Promise.all([report(home), report(away)])
+      expect(homeWithSoccerData.keyPlayers.find(({ id }) => id === firstPlayer)).toMatchObject({
+        matchesPlayed: 2, goals: 3, assists: 1, source: 'soccer-data', coverage: 'matches',
+      })
+      expect(awayWithSoccerData.keyPlayers.find(({ id }) => id === firstPlayer)).toMatchObject({
+        matchesPlayed: 1, goals: 0, assists: null, source: 'soccer-data', coverage: 'matches',
+      })
       await prisma.season.update({ where: { id: season.id }, data: { isCurrent: false } })
       expect(await report(home)).toMatchObject({ keyPlayers: [], recentForm: [], playerStatsSeason: null, playerStatsSource: null })
     })
