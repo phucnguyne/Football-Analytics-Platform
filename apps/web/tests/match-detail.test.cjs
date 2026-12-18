@@ -347,9 +347,50 @@ test('missing saved details for a finished current-season fixture do not call a 
     available: false, events: [], lineups: [],
   })
   expect(await (await statsRoute.GET(request, params)).json()).toMatchObject({
-    available: false, source: 'unavailable',
+    available: false, source: 'unavailable', momentum: [], momentumProvenance: 'unavailable',
   })
   expect(fetchProvider).not.toHaveBeenCalled()
+})
+
+test('finished match momentum uses verified timeline goals and cards when the event table has no usable events', async () => {
+  prisma.match.findUnique.mockResolvedValueOnce({
+    ...match, status: 'FINISHED', statistics: [],
+    events: [
+      { minute: 4, type: 'SHOT', team: 'HOME', analyticsSource: null },
+      { minute: 6, type: 'GOAL', team: 'HOME', analyticsSource: 'GENERATED' },
+      { minute: 68, type: 'SUBSTITUTION', team: 'HOME', analyticsSource: 'REAL' },
+    ],
+    rawData: { id: 42, [MATCH_COVERAGE_KEY]: { events: { source: 'highlightly', values: [
+      { eventType: 'sub', minute: 8, team: awayTeam },
+      { eventType: 'booking', minute: 13, team: homeTeam, card: 'RED_CARD' },
+      { eventType: 'goal', minute: 3, team: { id: 3 } },
+      { eventType: 'goal', minute: 52, team: awayTeam, type: 'OWN' },
+      { eventType: 'goal', minute: 27, team: homeTeam, type: 'PENALTY' },
+    ] } } },
+  })
+  const response = await statsRoute.GET(new Request('https://local.example'), { params: Promise.resolve({ id: '42' }) })
+  const data = await response.json()
+  expect(data.momentumProvenance).toBe('real')
+  expect(data.momentum).toEqual(expect.arrayContaining([
+    { minute: 5, value: 0 }, { minute: 10, value: 0 }, { minute: 15, value: -60 },
+    { minute: 30, value: 100 }, { minute: 55, value: -100 },
+  ]))
+  expect(data.momentum.at(-1).minute).toBe(90)
+  expect(fetchProvider).not.toHaveBeenCalled()
+})
+
+test('momentum preserves usable match events without counting the imported timeline again', async () => {
+  prisma.match.findUnique.mockResolvedValueOnce({
+    ...match, status: 'FINISHED', statistics: [],
+    events: [{ minute: 18, team: 'HOME', type: 'YELLOW_CARD', analyticsSource: 'REAL' }],
+    rawData: { id: 42, [MATCH_COVERAGE_KEY]: { events: { source: 'api-football', values: [
+      { eventType: 'booking', minute: 18, team: homeTeam, card: 'YELLOW_CARD' },
+    ] } } },
+  })
+  const response = await statsRoute.GET(new Request('https://local.example'), { params: Promise.resolve({ id: '42' }) })
+  const data = await response.json()
+  expect(data.momentumProvenance).toBe('real')
+  expect(data.momentum).toContainEqual({ minute: 20, value: -15 })
 })
 
 test('provider links expire when fixture identity changes and completeness requires distinct teams and players', () => {
