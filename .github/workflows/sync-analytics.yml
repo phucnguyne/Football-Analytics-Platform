@@ -3,6 +3,7 @@ name: Import Premier League analytics
 on:
   schedule:
     - cron: '27,57 * * * *'
+    - cron: '7 1,13 * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +15,7 @@ concurrency:
 
 jobs:
   import:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '7 1,13 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production-sync
@@ -53,3 +54,33 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
         run: pnpm --filter @app/database exec tsx scripts/sync-match-details.ts --source=archive --extended --current-season "--league=Premier League" --recent-hours=72 --write
+  player_analytics:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '7 1,13 * * *')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production-sync
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install and generate the database client
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm db:generate
+      - name: Import missing player statistics and shot maps
+        id: soccer_data
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          SOCCER_DATA_CO_API_KEY: ${{ secrets.SOCCER_DATA_CO_API_KEY }}
+        run: pnpm --filter @app/database exec tsx scripts/import-soccer-data.ts --current-season --fill-gaps --requests=22 --write
+      - name: Import missing player action heatmaps
+        if: ${{ !cancelled() && (steps.soccer_data.outcome == 'success' || steps.soccer_data.outcome == 'failure') }}
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
+        run: pnpm --filter @app/database exec tsx scripts/import-pitch-api.ts --current-season --fill-gaps --requests=200 --write

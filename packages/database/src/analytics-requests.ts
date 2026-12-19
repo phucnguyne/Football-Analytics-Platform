@@ -29,7 +29,7 @@ export function analyticsRequests(budget: number, intervalMs = 0) {
     nextRequest = Date.now() + intervalMs
     count++
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(18_000) })
-    const remaining = response.headers.get('x-ratelimit-requests-remaining')
+    const remaining = response.headers.get('x-daily-quota-remaining') ?? response.headers.get('x-ratelimit-requests-remaining')
     if (remaining !== null && Number.isFinite(Number(remaining))) quota = Number(remaining)
     retryMs = retryAfter(response.headers)
     if (response.status === 429) throw new AnalyticsBudgetReached('provider-quota', retryMs)

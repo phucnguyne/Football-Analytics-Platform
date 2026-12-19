@@ -67,7 +67,8 @@ export type MatchCoverage = {
     players: { sourceId: string; playerId: number; teamId: number }[]
   }
   soccerDataTouchChecks?: { fingerprint: string; unavailable: Record<string, string> }
-  pitchApiHeatmap?: { fingerprint: string; matchId: string; expectedPlayers: number; matchedPlayers: number }
+  soccerDataShotMapCheck?: { fingerprint: string; checkedAt: string }
+  pitchApiHeatmap?: { fingerprint: string; matchId: string; expectedPlayers: number; matchedPlayers: number; checkedAt?: string }
 }
 
 const clubAliases: Record<string, string> = {

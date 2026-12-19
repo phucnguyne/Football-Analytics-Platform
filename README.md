@@ -768,6 +768,9 @@ shot maps from another provider. Saved Soccer Data shots still link to players
 as box scores arrive.
 Use `--missing-box-scores` to select fixtures with no verified player box score.
 Omit this option to retry previously imported box scores with unresolved players.
+Use `--current-season --fill-gaps` to resume missing box scores and shot maps
+and retry unresolved appearances after 24 hours. Verified shot maps and complete
+box scores are reused.
 
 PitchAPI provides player action heatmaps for a whole fixture in one request on
 its free plan. Set `PITCH_API_KEY` in `packages/database/.env.development` and
@@ -784,6 +787,12 @@ teams, kickoff, final score and roster identity. It stores the action count for
 each cell in the player's attacking frame. Player Profile displays the source,
 number of matches and total actions. [PitchAPI heatmaps](https://pitchapi.dev/docs/matches) ·
 [PitchAPI terms](https://pitchapi.dev/terms)
+
+The analytics workflow runs Soccer Data and PitchAPI at 01:07 and 13:07 UTC,
+using `--current-season --fill-gaps` with a budget of 22 Soccer Data and 200
+PitchAPI requests per run. It requires `SOCCER_DATA_CO_API_KEY` and
+`PITCH_API_KEY` in the `production-sync` GitHub environment. Partial imports
+are retried across runs, and provider identity conflicts remain unresolved.
 
 Premier League fixture predictions and season simulations share a Poisson
 model with a 365-day half-life and a six-match prior. The model uses

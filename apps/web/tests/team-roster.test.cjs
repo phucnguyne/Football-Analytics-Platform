@@ -1,4 +1,35 @@
 const { NextRequest } = require('next/server')
+const { resolveRosterPlayer, verifiedProviderLinks, resolvePremierLeagueSeason } = require('../../../packages/database/scripts/player-import-identity')
+
+test('verified aliases match the correct provider player and dated club', () => {
+  const player = { id: 150599, name: 'Emanuel Emegha', teams: [{ teamId: 61, from: null, to: null }] }
+  const date = new Date('2026-11-21T15:00:00Z')
+  expect(resolveRosterPlayer([player], 'player_ust10bewjj7d', 'Emmanuel Emegha', 61, date, new Map())).toBe(player)
+  expect(resolveRosterPlayer([player], 'player_ust10bewjj7d', 'Emmanuel Emegha', 57, date, new Map())).toBeUndefined()
+  const gabriel = { id: 23128, name: 'Gabriel Magalhães', teams: [{ teamId: 57, from: null, to: null }] }
+  expect(resolveRosterPlayer([gabriel], 'p_2siSV9', 'Gabriel', 57, date, new Map())).toBe(gabriel)
+  expect(resolveRosterPlayer([gabriel], 'unverified', 'Gabriel', 57, date, new Map())).toBeUndefined()
+})
+
+test('existing provider identities survive roster updates and conflicting IDs are rejected', () => {
+  const player = { id: 1, name: 'Former Player', teams: [{ teamId: 61, from: null, to: new Date('2026-10-01') }] }
+  const date = new Date('2026-10-02')
+  const links = verifiedProviderLinks([{ sourceId: 'known', playerId: 1 }, { sourceId: 'known', playerId: 1 },
+    { sourceId: 'conflict', playerId: 1 }, { sourceId: 'conflict', playerId: 2 }])
+  expect(resolveRosterPlayer([player], 'known', 'Former Player', 61, date, links)).toBe(player)
+  expect(resolveRosterPlayer([player], 'known', 'Former Player', 57, date, links)).toBe(player)
+  expect(resolveRosterPlayer([player], 'known', 'Different Player', 57, date, links)).toBeUndefined()
+  expect(resolveRosterPlayer([player], 'conflict', 'Former Player', 61, new Date('2026-09-01'), links)).toBeUndefined()
+})
+
+test('the scheduled importer resolves exactly one active Premier League season', async () => {
+  const findMany = jest.fn().mockResolvedValueOnce([{ year: 2026 }]).mockResolvedValueOnce([])
+  const db = { season: { findMany } }
+  await expect(resolvePremierLeagueSeason(db, undefined, true)).resolves.toBe(2026)
+  expect(findMany).toHaveBeenCalledWith({ where: { league: { name: 'Premier League' }, isCurrent: true }, select: { year: true } })
+  await expect(resolvePremierLeagueSeason(db, undefined, true)).rejects.toThrow('exactly one')
+  await expect(resolvePremierLeagueSeason(db, '2025', true)).rejects.toThrow('Choose')
+})
 
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/env', () => ({ env: {
