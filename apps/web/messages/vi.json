@@ -529,6 +529,7 @@
     "unavailableShots": "Chưa có tọa độ cú sút cho trận này.",
     "shotMapLoadFailed": "Không tải được bản đồ cú sút.",
     "recordedShotCount": "{count, number} cú sút đã ghi nhận",
+    "shotTotalsDiffer": "Tổng cú sút khác nhau giữa các nguồn hiển thị. Thống kê trận {statsHome}–{statsAway}, bản đồ sút {mapHome}–{mapAway} (chủ–khách).",
     "shot": "Cú sút",
     "goal": "Bàn thắng",
     "sizeXg": "Kích thước thể hiện xG",

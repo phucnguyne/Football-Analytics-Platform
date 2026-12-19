@@ -266,7 +266,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
           {stats?.momentum && stats.momentum.length > 0 && (
             <MomentumGraph momentum={stats.momentum} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
-          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} />}
+          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} teamShots={matchStatistics?.shots} />}
           {tactics?.available && <TacticalInsights data={tactics} />}
           {positiveId && status && <MatchInsight matchId={id} status={status} />}
           {isError && <p role="status" className="text-sm text-muted-foreground">{t("refreshDelayed")}</p>}
