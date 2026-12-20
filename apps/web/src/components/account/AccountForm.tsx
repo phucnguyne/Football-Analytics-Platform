@@ -60,7 +60,7 @@ export function AccountFormCard({ mode, enabled, legacyEnabled = false }: Accoun
   const heading = legacy ? (confirming ? 'legacyVerify' : 'legacy') :
     confirming ? (recovery ? 'reset' : 'verify') : (recovery ? 'forgot' : 'register')
   const hint = confirming ? (legacy ? 'currentHint' : codeFlow ? 'codeHint' : 'passwordHint')
-    : legacy ? 'emailHint' : 'requestCodeHint'
+    : legacy ? 'emailHint' : recovery ? 'requestCodeHint' : 'registerCodeHint'
   const visibleError = !available ? 'unavailable' : error ?? (confirming && legacy && !token ? 'invalidLink' : null)
   const requestMode = recovery ? 'forgot-password' : 'register'
 

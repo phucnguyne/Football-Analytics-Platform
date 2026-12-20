@@ -5,6 +5,7 @@ const { readFileSync } = require('node:fs')
 test('brand tilt and visible card reveals follow the motion preference after replacing the page shell', async () => {
   const matchMedia = window.matchMedia
   const intersectionObserver = window.IntersectionObserver
+  const originalScrollY = window.scrollY
   let onMotionChange
   let onIntersection
   const media = { matches: false, addEventListener(type, listener) { onMotionChange = listener } }
@@ -34,6 +35,14 @@ test('brand tilt and visible card reveals follow the motion preference after rep
     const before = shell()
     window.eval(readFileSync(require.resolve('../public/scroll-motion.js'), 'utf8'))
     await jest.advanceTimersByTimeAsync(32)
+    expect(document.querySelector('[data-scroll-progress]').hasAttribute('style')).toBe(false)
+    expect(document.documentElement.style.getPropertyValue('--site-scroll-progress')).toBe('0')
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: window.innerHeight + 1000 })
+    window.scrollY = 500
+    window.dispatchEvent(new Event('scroll'))
+    await jest.advanceTimersByTimeAsync(32)
+    expect(document.documentElement.style.getPropertyValue('--site-scroll-progress')).toBe('0.5')
+    expect(document.querySelector('[data-scroll-progress]').hasAttribute('style')).toBe(false)
     expect(before.hasAttribute('data-brand-intro')).toBe(true)
     const card = document.querySelector('li')
     expect(observed.has(card)).toBe(true)
@@ -82,6 +91,9 @@ test('brand tilt and visible card reveals follow the motion preference after rep
     expect(observed.has(document.querySelector('li'))).toBe(true)
   } finally {
     document.body.replaceChildren()
+    delete document.documentElement.scrollHeight
+    document.documentElement.style.removeProperty('--site-scroll-progress')
+    window.scrollY = originalScrollY
     window.IntersectionObserver = intersectionObserver
     window.matchMedia = matchMedia
     jest.useRealTimers()

@@ -28,7 +28,7 @@ body { margin: 0; background: var(--surface); color: var(--ink); font-family: sy
   inset: auto 0 0;
   height: 2px;
   background: var(--lime);
-  transform: scaleX(0);
+  transform: scaleX(var(--site-scroll-progress, 0));
   transform-origin: left;
 }
 .standalone-message { display: grid; min-height: 80vh; place-items: center; padding: 1rem; }
