@@ -50,16 +50,16 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
       </Link>
 
       {/* Header */}
-      <div className="broadcast-panel field-lines mb-8 flex flex-wrap items-center gap-5 p-4 sm:p-6">
+      <div className="broadcast-panel field-lines mb-8 flex flex-col items-center gap-5 p-4 text-center sm:flex-row sm:flex-wrap sm:p-6 sm:text-left">
         <TeamCrest team={team} size={100} />
-        <div className="min-w-0 flex-1 bg-card p-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="broadcast-title">{team.name}</h1>
+        <div className="w-full min-w-0 flex-1 bg-card p-2 sm:w-auto">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
+            <h1 className="broadcast-title min-w-0 max-w-full wrap-break-word">{team.name}</h1>
             <FollowTeamButton teamId={Number(teamId)} />
           </div>
           <p className="text-xl text-muted-foreground">{team.shortName}</p>
         </div>
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className="grid w-full gap-3 sm:flex sm:w-auto sm:flex-wrap">
           <a href="#team-match-history" className="inline-flex items-center justify-center rounded-xl border bg-card px-4 py-3 font-semibold transition-colors hover:border-primary/60">
             {t('results')}
           </a>
@@ -81,38 +81,25 @@ function TeamDetails({ params }: { params: Promise<{ teamId: string }> }) {
       {homeStadium && <StadiumPhoto stadium={homeStadium} label={t('homeStadium')} className="mb-8" />}
 
       {/* Info cards */}
-      <div className="grid md:grid-cols-2 gap-8 mb-12">
+      <div className="mb-12">
         <div className="bg-card p-6 rounded-2xl border">
           <h2 className="text-2xl font-semibold mb-4">{t('info')}</h2>
-          <dl className="grid grid-cols-2 gap-y-4">
+          <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-x-4 gap-y-4 sm:grid-cols-2">
             <dt className="text-muted-foreground">{t('founded')}</dt>
             <dd className="font-medium">{team.founded || 'N/A'}</dd>
             <dt className="text-muted-foreground">{t('venue')}</dt>
-            <dd className="font-medium">{team.venue || 'N/A'}</dd>
+            <dd className="min-w-0 font-medium wrap-break-word">{team.venue || 'N/A'}</dd>
             <dt className="text-muted-foreground">{t('colors')}</dt>
-            <dd className="font-medium">{team.clubColors || 'N/A'}</dd>
+            <dd className="min-w-0 font-medium wrap-break-word">{team.clubColors || 'N/A'}</dd>
             <dt className="text-muted-foreground">{t('address')}</dt>
-            <dd className="font-medium">{team.address || 'N/A'}</dd>
+            <dd className="min-w-0 font-medium wrap-break-word">{team.address || 'N/A'}</dd>
             <dt className="text-muted-foreground">{t('site')}</dt>
-            <dd className="font-medium">
+            <dd className="min-w-0 font-medium wrap-break-word">
               {team.website ? <a href={team.website} target="_blank" rel="noreferrer" className="text-primary hover:underline">{team.website}</a> : 'N/A'}
             </dd>
           </dl>
         </div>
 
-        <div className="bg-card p-6 rounded-2xl border">
-          <h2 className="text-2xl font-semibold mb-4">{t('details')}</h2>
-          <dl className="grid grid-cols-2 gap-y-4">
-            <dt className="text-muted-foreground">{t('owner')}</dt>
-            <dd className="font-medium">{team.owner || 'N/A'}</dd>
-            <dt className="text-muted-foreground">{t('sponsor')}</dt>
-            <dd className="font-medium">{team.sponsor || 'N/A'}</dd>
-          </dl>
-          <div className="mt-6">
-            <h3 className="font-medium mb-2">{t('history')}</h3>
-            <p className="text-sm text-muted-foreground">{team.history || 'No history available.'}</p>
-          </div>
-        </div>
       </div>
 
       {/* Coaching Staff */}

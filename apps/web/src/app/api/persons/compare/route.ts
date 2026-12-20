@@ -9,6 +9,8 @@ import { getCompetition } from '@/lib/competition-seasons'
 import { getPlayerComparisonSeasons } from '@/lib/player-seasons'
 import { playerMetricValue, playerTableMetrics } from '@/lib/player-metrics'
 import { playerPositionGroup } from '@/lib/player-position'
+import { LOCAL_PLAYER_ID_START } from '@app/database/src/player-identities'
+import type { Prisma } from '@app/database'
 
 interface ProviderPerson {
   id: number
@@ -28,15 +30,15 @@ interface ProviderPerson {
 }
 
 async function getPlayer(id: number) {
-  const player = await prisma.player.findUnique({
-    where: { id },
-    include: {
-      stats: true,
-      teams: { include: { team: true }, orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { from: { sort: 'desc', nulls: 'last' } }] },
-    },
-  })
+  const include = {
+    stats: true,
+    teams: { include: { team: true }, orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }] },
+  } satisfies Prisma.PlayerInclude
+  const player = await prisma.player.findUnique({ where: { id }, include }) ??
+    await prisma.player.findUnique({ where: { footballDataId: id }, include })
 
   if (player) return player
+  if (id >= LOCAL_PLAYER_ID_START) return null
 
   const response = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
     redirect: "error",    headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },

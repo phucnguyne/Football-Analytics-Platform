@@ -80,12 +80,13 @@ export const ShotMap = memo(function ShotMap({
           const y = event.y ?? 0
           const scale = x <= 1 && y <= 1 ? 100 : 1
           const isGoal = event.type === "GOAL" || event.type === "PENALTY_GOAL" || event.eventType === "goal"
+          const playerId = event.scorer?.id ?? event.player?.id
           return {
             x: x * scale, y: y * scale, xG: null, isGoal,
             teamId: event.team?.id ?? null,
             outcome: isGoal ? "Goal" : null,
             player: event.scorer?.name ?? event.player?.name ?? null,
-            playerId: event.scorer?.id ?? event.player?.id ?? null,
+            playerId: typeof playerId === 'number' ? playerId : null,
             minute: event.minute ?? 0,
           }
         }),

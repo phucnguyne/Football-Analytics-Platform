@@ -41,6 +41,8 @@ type MatchStats = MatchStatistics & {
 type SupplementalDetails = {
   events: FootballDataMatchEvent[];
   lineups?: { teamId: number; formation?: string; players: FootballDataLineupPlayer[]; bench?: FootballDataBenchPlayer[] }[];
+  eventSource?: string;
+  lineupSource?: string;
 };
 
 function isLive(status: string | undefined) {
@@ -261,7 +263,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
           {hasStarted && !hasStatistics && !loadingStats && (
             <p role="status" className="text-sm text-muted-foreground">{t(statsFailed ? "statisticsLoadFailed" : "statisticsUnavailable")}</p>
           )}
-          {timeline.length > 0 && <MatchEvents events={timeline} />}
+          {timeline.length > 0 && <MatchEvents events={timeline} source={supplements?.eventSource} />}
           {hasForm && <MatchForm teams={form} />}
           {stats?.momentum && stats.momentum.length > 0 && (
             <MomentumGraph momentum={stats.momentum} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
@@ -283,7 +285,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
           {positiveId && <MatchComments matchId={id} />}
         </aside>
       </div>
-      {lineups.length > 0 && <MatchLineups teams={lineups} />}
+      {lineups.length > 0 && <MatchLineups teams={lineups} source={supplements?.lineupSource} />}
       </Container>
     </>
   );

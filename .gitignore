@@ -81,6 +81,8 @@ scripts/
 packages/database/scripts/*
 !packages/database/scripts/sync-live.ts
 !packages/database/scripts/sync-current.ts
+!packages/database/scripts/team-profile-sync.ts
+!packages/database/scripts/pitch-api-player-identity.ts
 !packages/database/scripts/sync-current-env.ts
 !packages/database/scripts/sync-match-details.ts
 !packages/database/scripts/audit-analytics.ts

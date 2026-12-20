@@ -11,6 +11,7 @@ jest.mock('@app/database/src/client', () => ({
     match: { findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
     matchEvent: { findMany: jest.fn().mockResolvedValue([]) },
     playerTeam: { findMany: jest.fn() },
+    playerPitchPoint: { findMany: jest.fn() },
   },
 }))
 
@@ -30,6 +31,7 @@ const { MATCH_COVERAGE_KEY, fixtureFingerprint, matchCoverageCounts, matchFixtur
 const { statsBombCoverage } = require('@/lib/statsbomb-match-coverage')
 const { highlightlyCoverage } = require('@app/database/src/highlightly-match-details')
 const { apiFootballCoverage } = require('@app/database/src/api-football-match-details')
+const { matchesPitchFixture, pitchApiEvents, pitchApiLineups } = require('@app/database/src/pitch-api-match-details')
 
 const homeTeam = { id: 1, name: 'Manchester United FC' }
 const awayTeam = { id: 2, name: 'Brentford FC' }
@@ -401,6 +403,59 @@ test('provider links expire when fixture identity changes and completeness requi
   expect(matchCoverageCounts({ lineups: { values: [home, away] } }).lineups).toBe(true)
   expect(matchCoverageCounts({ lineups: { values: [home, home] } }).lineups).toBe(false)
   expect(matchCoverageCounts({ lineups: { values: [home, { ...away, players: Array(11).fill(players[0]) }] } }).lineups).toBe(false)
+})
+
+test('PitchAPI verifies the fixture and final goal count, including own goals and substitutions', () => {
+  const fixture = { ...match, score: { homeTeamGoals: 1, awayTeamGoals: 0 } }
+  const provider = { id: 'm_test', time_utc: utcDate.toISOString(), score_home: 1, score_away: 0,
+    home_team: { id: 't_home', name: 'Manchester United' }, away_team: { id: 't_away', name: 'Brentford' } }
+  const goal = { event_type: 'goal', team_id: 't_home', minute: 45, minute_added: 2,
+    player: { id: 'p_own', name: 'Away Player' }, is_own_goal: true }
+  const sub = { event_type: 'substitution', team_id: 't_away', minute: 60,
+    player: { id: 'p_out', name: 'Player Out' }, sub_in_player: { id: 'p_in', name: 'Player In' } }
+  const unnamedCard = { event_type: 'yellowcard', team_id: 't_home', minute: 80, player: { id: 'p_staff', name: '' } }
+  expect(matchesPitchFixture(fixture, provider)).toBe(true)
+  expect(matchesPitchFixture(fixture, { ...provider, score_home: 2 })).toBe(false)
+  expect(pitchApiEvents(fixture, provider, { match_id: provider.id, events: [goal, sub, unnamedCard] })).toMatchObject({ events: {
+    source: 'pitch-api', values: [
+      { eventType: 'goal', team: homeTeam, injuryTime: 2, scorer: goal.player, type: 'OWN' },
+      { eventType: 'sub', team: awayTeam, playerOut: sub.player, playerIn: sub.sub_in_player },
+      { eventType: 'booking', team: homeTeam, minute: 80, player: null, card: 'YELLOW_CARD' },
+    ],
+  } })
+  expect(pitchApiEvents(fixture, provider, { match_id: provider.id, events: [sub] })).toEqual({})
+  expect(pitchApiEvents(fixture, provider, { match_id: 'm_other', events: [goal] })).toEqual({})
+})
+
+test('PitchAPI lineups require confirmed, unique starting XIs for both verified teams', () => {
+  const provider = { id: 'm_test', home_team: { id: 't_home' }, away_team: { id: 't_away' } }
+  const starters = prefix => Array.from({ length: 11 }, (_, i) => ({ player_id: `p_${prefix}${i}`, name: `Player ${i}`, shirt_number: String(i + 1) }))
+  const home = { confirmed: true, formation: '4-3-3', starters: starters('h'), subs: [{ player_id: 'p_sub', name: 'Sub' }] }
+  const away = { confirmed: true, formation: '4-4-2', starters: starters('a') }
+  const data = { match_id: provider.id, home_team: provider.home_team, away_team: provider.away_team, home, away }
+  const result = pitchApiLineups(match, provider, data)
+  expect(matchCoverageCounts(result).lineups).toBe(true)
+  expect(result.lineups.values[0]).toMatchObject({ teamId: homeTeam.id, formation: '4-3-3',
+    players: expect.arrayContaining([{ id: 'p_h0', name: 'Player 0', shirtNumber: 1 }]), bench: [{ id: 'p_sub', name: 'Sub', shirtNumber: null }] })
+  expect(pitchApiLineups(match, provider, { ...data, away: { ...away, confirmed: false } })).toEqual({})
+  expect(pitchApiLineups(match, provider, { ...data, home: { ...home, starters: Array(11).fill(home.starters[0]) } })).toEqual({})
+  expect(pitchApiLineups(match, provider, { ...data, home_team: provider.away_team })).toEqual({})
+})
+
+test('PitchAPI lineup profiles use verified player links and preserve unmatched provider IDs', async () => {
+  const fixture = { ...match, status: 'FINISHED', score: { homeTeamGoals: 1, awayTeamGoals: 0 } }
+  const players = [{ id: 'p_known', name: 'Provider Alias' }, { id: 'p_unknown', name: 'Academy Player' }]
+  const saved = { lineups: { source: 'pitch-api', values: [{ teamId: homeTeam.id, players }] },
+    pitchApiHeatmap: { fingerprint: fixtureFingerprint(fixture), matchId: 'm_test', matchedPlayers: 1 } }
+  const stored = { ...fixture, rawData: { id: match.id, [MATCH_COVERAGE_KEY]: saved } }
+  prisma.match.findUnique.mockResolvedValueOnce(stored).mockResolvedValueOnce(stored)
+  prisma.playerTeam.findMany.mockResolvedValueOnce([])
+  prisma.playerPitchPoint.findMany.mockResolvedValueOnce([{ externalId: 'm_test:p_known:0:0', playerId: 125 }])
+  const response = await providerEvents.GET(new Request('https://local.example'), { params: Promise.resolve({ id: '42' }) })
+  expect(await response.json()).toMatchObject({ lineupSource: 'pitch-api', lineups: [{ players: [
+    { id: 'p_known', profileId: 125 }, { id: 'p_unknown', profileId: 'lineup-42-1-p_unknown' },
+  ] }] })
+  expect(await getLineupPlayerProfile('lineup-42-1-p_unknown')).toMatchObject({ name: 'Academy Player', lineupMatchId: 42, teams: [homeTeam] })
 })
 
 test('saved statistics serve from the database even for a league with an internal ID', async () => {

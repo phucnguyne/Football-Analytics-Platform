@@ -165,6 +165,9 @@ model Team {
   crest     String?
   founded   Int?
   venue     String?
+  profileSnapshot Json?
+  profileFetchedAt DateTime? @db.Timestamptz(3)
+  coachProfile Json?
 
   seasons      TeamSeason[]
   players      PlayerTeam[]
@@ -196,8 +199,12 @@ model TeamSeason {
 // ── Player ────────────────────────────────────────────────────────────────────
 
 model Player {
-  id          Int       @id
+  id          Int       @id @default(autoincrement())
   apiFootballId Int?    @unique
+  pitchApiId String?    @unique
+  // Football-data aliases for players whose local IDs were allocated by another source.
+  footballDataId Int?   @unique
+  pitchApiLastSeenAt DateTime? @db.Timestamptz(3)
   name        String
   position    Position
   dateOfBirth DateTime?
@@ -215,12 +222,23 @@ model Player {
   matchStats    PlayerMatchStat[]
   soccerDataMatchStats SoccerDataPlayerMatchStat[]
   pitchPoints   PlayerPitchPoint[]
+  pitchApiAliases PitchApiPlayerAlias[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([name])
   @@map("players")
+}
+
+model PitchApiPlayerAlias {
+  sourceId String @id
+  playerId Int
+  player   Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  name     String
+
+  @@index([playerId])
+  @@map("pitch_api_player_aliases")
 }
 
 model PlayerTeam {
@@ -232,6 +250,7 @@ model PlayerTeam {
   from        DateTime?
   to          DateTime?
   shirtNumber Int?
+  rosterCurrent Boolean  @default(true)
 
   @@index([playerId])
   @@index([teamId])

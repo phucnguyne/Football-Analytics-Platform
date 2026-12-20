@@ -11,7 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
   try {
     const target = await prisma.player.findUnique({
       where: { id },
-      include: { stats: true, teams: { where: { to: null }, orderBy: { from: 'desc' }, take: 1 } },
+      include: { stats: true, teams: { where: { to: null, rosterCurrent: true }, orderBy: { from: 'desc' }, take: 1 } },
     })
     if (!target || isPlaceholderPlayerName(target.name)) {
       return NextResponse.json({ error: 'player not found' }, { status: 404 })
@@ -31,7 +31,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
     }) : []
     const cohort = recorded ? eligibleSeasonPeers(recorded.cohort, id)
       : legacyCandidates.flatMap((player) => player.stats && !isPlaceholderPlayerName(player.name)
-        ? [{ player, stats: player.stats, team: player.teams.find(({ to }) => to === null)?.team ?? player.teams[0]?.team }]
+        ? [{ player, stats: player.stats, team: player.teams.find(({ to, rosterCurrent }) => to === null && rosterCurrent !== false)?.team ?? player.teams[0]?.team }]
         : [])
 
     const similarPlayers = cohort.flatMap(({ player, team, stats: candidate }) => {

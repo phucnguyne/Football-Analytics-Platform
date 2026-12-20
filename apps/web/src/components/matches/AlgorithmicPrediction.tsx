@@ -7,7 +7,7 @@ import type { MatchPredictionInputs } from '@/types/football-data'
 
 const providers = {
   'api-football': 'API-Football', highlightly: 'Highlightly',
-  'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk',
+  'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk', 'pitch-api': 'PitchAPI',
 }
 
 interface PredictionProps {

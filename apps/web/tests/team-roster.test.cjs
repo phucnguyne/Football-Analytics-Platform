@@ -1,5 +1,36 @@
 const { NextRequest } = require('next/server')
 const { resolveRosterPlayer, verifiedProviderLinks, resolvePremierLeagueSeason } = require('../../../packages/database/scripts/player-import-identity')
+const { verifiedPitchProfile } = require('../../../packages/database/scripts/pitch-api-player-identity')
+const { matchingPitchIdentity, resolveOfficialRosterIds } = require('@app/database/src/player-identities')
+
+test('the PitchAPI profile and confirmed lineup verify alternate IDs without conflating shirt numbers', () => {
+  const profile = { id: 'p_heatmap', name: 'Juan Riquelme Angulo Caicedo', position_id: 3, country_code: 'ECU', shirt_number: '50' }
+  const lineup = { id: 'p_lineup', name: 'Juan Riquelme Angulo', shirtNumber: 50 }
+  const alternative = { ...profile, id: lineup.id, name: lineup.name }
+  expect(verifiedPitchProfile(profile.id, profile.name, profile, lineup, alternative)).toMatchObject({
+    player: { pitchApiId: profile.id, position: 'FORWARD', shirtNumber: 50 },
+    alias: { sourceId: lineup.id, name: lineup.name },
+  })
+  expect(verifiedPitchProfile(profile.id, profile.name, profile, lineup, { ...alternative, shirt_number: '10' })).toBeUndefined()
+  expect(verifiedPitchProfile(profile.id, profile.name, profile, lineup, { ...alternative, country_code: 'FRA' })).toBeUndefined()
+  expect(verifiedPitchProfile(profile.id, profile.name, profile, lineup)).toBeUndefined()
+})
+
+test('an official roster ID is linked to the existing PitchAPI profile and conflicts remain unresolved', async () => {
+  const player = { id: 1500000000, name: 'Macauley Zepa', pitchApiId: 'p_zepa', footballDataId: null,
+    dateOfBirth: null, position: 'FORWARD', teams: [{ teamId: 63 }] }
+  const official = { teamId: 63, player: { id: 123456, name: 'Macauley Zepa', position: 'FORWARD' } }
+  expect(matchingPitchIdentity([player], official)).toBe(player)
+  expect(matchingPitchIdentity([player], { ...official, teamId: 71 })).toBeUndefined()
+  expect(matchingPitchIdentity([player, { ...player, id: 1500000001 }], official)).toBeUndefined()
+  const juan = { ...player, name: 'Juan Riquelme Angulo Caicedo', pitchApiAliases: [{ name: 'Juan Riquelme Angulo' }] }
+  expect(matchingPitchIdentity([juan], { ...official, player: { ...official.player, name: 'Juan Riquelme Angulo' } })).toBe(juan)
+  const tx = { player: { findMany: jest.fn().mockResolvedValue([player]), update: jest.fn() } }
+  expect((await resolveOfficialRosterIds(tx, [official])).get(official.player.id)).toBe(player.id)
+  expect(tx.player.update).toHaveBeenCalledWith({ where: { id: player.id }, data: { footballDataId: official.player.id } })
+  expect((await resolveOfficialRosterIds(tx, [official])).get(official.player.id)).toBe(player.id)
+  expect(tx.player.update).toHaveBeenCalledTimes(1)
+})
 
 test('verified aliases match the correct provider player and dated club', () => {
   const player = { id: 150599, name: 'Emanuel Emegha', teams: [{ teamId: 61, from: null, to: null }] }
@@ -38,7 +69,7 @@ jest.mock('@/lib/env', () => ({ env: {
 } }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
-  default: { $queryRaw: jest.fn(), team: { findUnique: jest.fn() }, player: { findMany: jest.fn(), findUnique: jest.fn() }, match: { findMany: jest.fn() } },
+  default: { $queryRaw: jest.fn(), $executeRaw: jest.fn().mockResolvedValue(1), team: { findUnique: jest.fn() }, player: { findMany: jest.fn(), findUnique: jest.fn() }, match: { findMany: jest.fn() } },
 }))
 jest.mock('@/lib/api-football', () => ({
   ...jest.requireActual('@/lib/api-football'),
@@ -77,6 +108,15 @@ test('team 57 serves official player IDs even when the stored roster and API-Foo
     expect.objectContaining({ id: 101, name: 'Martin Ødegaard', team }),
   ])
   expect(global.fetch).toHaveBeenCalledTimes(1)
+})
+
+test('the team picker includes a verified PitchAPI profile missing from the official squad', async () => {
+  const player = { id: 1500000000, name: 'Macauley Zepa', position: 'FORWARD', pitchApiId: 'p_zepa',
+    footballDataId: null, teams: [{ rosterCurrent: true, shirtNumber: 35 }] }
+  prisma.player.findMany.mockResolvedValue([player])
+  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [officialPlayer] }))
+  const response = await GET(request('&query=zepa'))
+  expect((await response.json()).players).toEqual([expect.objectContaining({ id: player.id, name: player.name, shirtNumber: 35 })])
 })
 
 test('searches a competition roster when no local profiles match', async () => {
@@ -310,4 +350,73 @@ test('the Arsenal team API supplies the verified coach profile if API-Football r
     ? { ...team, coach: { ...coach, id: coach.id + 1 } } : { response: [] }))
   const differentCoach = await teamDetails(new NextRequest('http://localhost/api/teams/57'), params)
   expect((await differentCoach.json()).coach.photo).toBeUndefined()
+})
+
+test('a dated current coaching appointment can replace a stale coach from the primary provider', async () => {
+  const coach = { id: 15, name: 'Former Coach', contract: { start: '2024-01-01' } }
+  prisma.team.findUnique.mockResolvedValue({ ...team, venue: 'Old stadium', players: [] })
+  global.fetch
+    .mockResolvedValueOnce(Response.json({ ...team, coach, venue: 'Current stadium', website: 'https://club.example', runningCompetitions: [{ code: 'PL' }] }))
+    .mockResolvedValueOnce(Response.json({ response: [{ team: { id: 42, name: 'Arsenal', country: 'England' } }] }))
+    .mockResolvedValueOnce(Response.json({ response: [] }))
+    .mockResolvedValueOnce(Response.json({ response: [
+      { id: 715, name: coach.name, team: { id: 42 }, career: [{ team: { id: 42, name: 'Arsenal' }, start: '2024-01-01', end: null }] },
+      { id: 716, name: 'New Coach', nationality: 'Spain', team: { id: 42 },
+        photo: 'https://media.api-sports.io/football/coachs/716.png',
+        career: [{ team: { id: 42, name: 'Arsenal' }, start: '2025-11-01', end: null }] },
+      { id: 717, name: 'Future Coach', career: [{ team: { id: 42, name: 'Arsenal' }, start: '2099-01-01', end: null }] },
+    ] }))
+
+  const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), { params: Promise.resolve({ teamId: '57' }) })
+  expect(response.status).toBe(200)
+  const profile = await response.json()
+  expect(profile).toMatchObject({ venue: 'Current stadium', website: 'https://club.example' })
+  expect(profile.coach).toMatchObject({
+    id: 'api-football-716', name: 'New Coach', nationality: 'Spain',
+    photo: 'https://media.api-sports.io/football/coachs/716.png',
+  })
+})
+
+test('Manchester United uses the verified Pochettino appointment while the primary feed still lists Carrick', async () => {
+  const united = { id: 66, name: 'Manchester United FC', shortName: 'Man United', crest: null }
+  const oldCoach = { id: 19, name: 'Michael Carrick', photo: 'old-coach.png' }
+  prisma.team.findUnique.mockResolvedValue({ ...united, players: [] })
+  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+    ? { ...united, coach: oldCoach } : { response: [] }))
+  const params = { params: Promise.resolve({ teamId: '66' }) }
+
+  const response = await teamDetails(new NextRequest('http://localhost/api/teams/66'), params)
+  const { coach } = await response.json()
+  expect(coach).toMatchObject({
+    name: 'Mauricio Pochettino', nationality: 'Argentina',
+    career: [{ name: 'Manchester United', from: '2026-11-18', role: 'head-coach' }],
+  })
+  expect(coach.photo).toBeUndefined()
+  expect(coach.id).not.toBe(oldCoach.id)
+})
+
+test('a later verified appointment supersedes the dated Manchester United correction', () => {
+  const { completeCoachProfile } = require('@/lib/coach-profile')
+  const carrick = { id: 19, name: 'Michael Carrick' }
+  const stale = { id: 'api-football-19', name: 'Michael Carrick', currentSince: '2026-01-13' }
+  const later = { id: 'api-football-20', name: 'New Coach', currentSince: '2026-12-18' }
+  expect(completeCoachProfile(66, carrick, stale).name).toBe('Mauricio Pochettino')
+  expect(completeCoachProfile(66, carrick, later).name).toBe('New Coach')
+  const pochettino = { id: 'api-football-21', name: 'Mauricio Pochettino', career: [{ name: 'Chelsea', from: '2023-07-01', to: '2024-05-21' }] }
+  expect(completeCoachProfile(66, carrick, pochettino).career).toEqual([
+    expect.objectContaining({ name: 'Manchester United', from: '2026-11-18' }),
+    pochettino.career[0],
+  ])
+})
+
+test('the last verified coaching appointment and club info survive an outdated primary response', async () => {
+  const latest = { id: 'api-football-716', name: 'New Coach', contract: { start: '2026-11-01' } }
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], coachProfile: latest,
+    profileSnapshot: { address: 'Club address', website: 'https://club.example' } })
+  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+    ? { ...team, coach: { id: 12, name: 'Old Coach', contract: { start: '2024-01-01' } } }
+    : { response: [] }))
+  const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), { params: Promise.resolve({ teamId: '57' }) })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ coach: latest, address: 'Club address', website: 'https://club.example' })
 })

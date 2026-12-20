@@ -68,6 +68,7 @@ export default function PlayerDetailsPage({
     queryKey: ["player", playerId],
     queryFn: () => getPlayer(playerId),
     enabled: !!playerId,
+    refetchOnWindowFocus: true,
     placeholderData: undefined,
   });
 
@@ -85,7 +86,7 @@ export default function PlayerDetailsPage({
   const summaryTeam = opta?.team ?? player.statsTeam;
   const statsProvider = player.statsSource === 'soccer-data' ? 'Soccer Data' : player.statsSource === 'highlightly' ? 'Highlightly'
     : player.statsSource === 'api-football' ? 'API-Football' : undefined;
-  const currentTeam = player.teams?.[0] ?? player.currentTeam;
+  const currentTeam = 'currentTeam' in player ? player.currentTeam : player.teams?.[0];
 
   if (player.lineupMatchId) {
     return (
@@ -137,6 +138,7 @@ export default function PlayerDetailsPage({
             <h1 className="broadcast-title mb-1">
               {player.name}
             </h1>
+            {player.identitySource === 'pitch-api' && <DataSourceLabel kind="real" detail="PitchAPI" />}
             <div className="flex items-center gap-2 text-muted-foreground text-sm font-medium mb-4 uppercase tracking-wider">
               {player.position?.replace("_", " ")}
             </div>

@@ -1,4 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
+import { nameKey } from '../src/player-identities'
+export { nameKey } from '../src/player-identities'
 
 export async function resolvePremierLeagueSeason(db: Pick<PrismaClient, 'season'>, year?: string, current = false) {
   if (current) {
@@ -12,12 +14,6 @@ export async function resolvePremierLeagueSeason(db: Pick<PrismaClient, 'season'
   const season = Number(year)
   if (!Number.isSafeInteger(season) || season < 1992) throw new Error('Specify --season=YYYY or --current-season')
   return season
-}
-
-export function nameKey(value: string | null | undefined) {
-  return (value ?? '').replace(/\\u([0-9a-f]{4})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    .normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
-    .replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '')
 }
 
 const teamAliases: Record<string, string> = {
@@ -60,13 +56,24 @@ export function rosterNameMatches(local: string, shortName?: string, fullName?: 
     shortWords[0] === localWords[0][0] && shortWords.slice(1).join('') === localWords.slice(1).join('')
 }
 
-type RosterMember = { id: number; name: string; teams: { teamId: number; from: Date | null; to: Date | null }[] }
+type RosterMember = { id: number; name: string; pitchApiAliases?: { sourceId: string; name: string }[];
+  teams: { teamId: number; from: Date | null; to: Date | null }[] }
 
 // Verified provider profiles and appearances in the corresponding club fixtures.
 // Single-name aliases are accepted only for their verified provider ID.
 const verifiedAliases = [
   ['player_ust10bewjj7d', 'Emmanuel Emegha', 150599, 'Emanuel Emegha'],
   ['player_fqperw6uj0j0', 'Jair', 179782, 'Jair Paula'],
+  ['player_15jeidr0uq2k', 'Reinildo Mandava', 37094, 'Reinildo'],
+  ['player_hhwyqq78tl1m', 'Alisson', 1795, 'Alisson Becker'],
+  ['player_ye8229r1nrgo', 'Manuel Ángel Morán', 291727, 'Manuel Angel'],
+  ['player_gxffmhcs3gxh', 'Kevin', 179122, 'Kevin Santos'],
+  ['player_ihfaztoqsehy', 'Victor Lindelöf', 3492, 'Victor Nilsson-Lindelöf'],
+  ['player_6uue27wuxv50', 'Josh King', 246418, 'Joshua King'],
+  ['player_ew96guax0nj9', 'Andy Robertson', 7868, 'Andrew Robertson'],
+  ['player_zhuzhukbs0l3', 'Florentino Luís', 37560, 'Florentino'],
+  ['player_m1vf73anff12', 'Yéremy Pino', 152505, 'Yeremi Pino'],
+  ['player_0wusdtnkqfb6', 'Tino Livramento', 168712, 'Valentino Livramento'],
   ['p_1LnhdW', 'Djordje Petrović', 121765, 'Đorđe Petrović'],
   ['p_2siSV9', 'Gabriel', 23128, 'Gabriel Magalhães'],
   ['p_1soZQ8', 'Vitaliy Mykolenko', 16165, 'Vitalii Mykolenko'],
@@ -126,7 +133,8 @@ export function resolveRosterPlayer<T extends RosterMember>(roster: readonly T[]
     // A stable ID plus a matching name also covers transfers where the local
     // roster contains only the player's new club.
     return roster.find(player => player.id === linkedId && (player.teams.some(team => team.teamId === teamId) ||
-      rosterKey(player.name) === rosterKey(name) || verifiedAliases.some(([id, remote, localId, local]) =>
+      rosterKey(player.name) === rosterKey(name) || player.pitchApiAliases?.some(alias => alias.sourceId === sourceId && nameKey(alias.name) === nameKey(name)) ||
+      verifiedAliases.some(([id, remote, localId, local]) =>
         id === sourceId && localId === linkedId && nameKey(remote) === nameKey(name) && nameKey(local) === nameKey(player.name))))
   }
   const alias = verifiedAliases.find(([id, remote]) => id === sourceId && nameKey(remote) === nameKey(name))

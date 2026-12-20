@@ -1,5 +1,5 @@
 /** Typed subset of football-data.org responses used by the web application. */
-import type { MatchDetailSource } from '@app/database/src/match-coverage'
+import type { CoveragePlayerId, MatchDetailSource } from '@app/database/src/match-coverage'
 import type { CoachCareerEntry } from '@app/types'
 
 export interface FootballDataTeam {
@@ -31,19 +31,21 @@ export interface FootballDataPerson {
   photo?: string | null
 }
 
-export interface FootballDataCoach extends FootballDataPerson {
+export interface FootballDataCoach extends Omit<FootballDataPerson, 'id'> {
+  id: number | string
+  contract?: { start?: string | null; until?: string | null }
   career?: CoachCareerEntry[]
 }
 
 export interface FootballDataLineupPlayer {
-  id: number
+  id: CoveragePlayerId
   profileId?: string | number
   name: string
   position?: string | null
   shirtNumber?: number | null
 }
 
-export type FootballDataBenchPlayer = Omit<FootballDataLineupPlayer, 'id'> & { id?: number }
+export type FootballDataBenchPlayer = Omit<FootballDataLineupPlayer, 'id'> & { id?: CoveragePlayerId }
 
 export interface FootballDataTeamDetail extends FootballDataTeam {
   squad?: FootballDataPerson[]

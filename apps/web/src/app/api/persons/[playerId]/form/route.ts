@@ -40,7 +40,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
   try {
     const player = await prisma.player.findUnique({
       where: { id },
-      select: { name: true, apiFootballId: true, teams: { where: { to: null }, select: { teamId: true } } },
+      select: { name: true, apiFootballId: true, teams: { where: { to: null, rosterCurrent: true }, select: { teamId: true } } },
     })
     if (player && isPlaceholderPlayerName(player.name)) {
       return NextResponse.json({ error: 'player not found' }, { status: 404 })

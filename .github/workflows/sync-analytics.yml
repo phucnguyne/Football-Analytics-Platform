@@ -72,8 +72,22 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm db:generate
+      - name: Backfill verified match timelines and confirmed lineups
+        id: pitch_details
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
+        run: pnpm --filter @app/database exec tsx scripts/sync-match-details.ts --source=pitch-api --current-season --latest-first --extended "--league=Premier League" --requests=250 --write
+      - name: Retry unresolved match details with Highlightly
+        id: detail_fallback
+        if: ${{ !cancelled() && (steps.pitch_details.outcome == 'success' || steps.pitch_details.outcome == 'failure') }}
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
+        run: pnpm --filter @app/database exec tsx scripts/sync-match-details.ts --source=highlightly --current-season --latest-first "--league=Premier League" --requests=16 --write
       - name: Import missing player statistics and shot maps
         id: soccer_data
+        if: ${{ !cancelled() && (steps.detail_fallback.outcome == 'success' || steps.detail_fallback.outcome == 'failure') }}
         env:
           DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
           SOCCER_DATA_CO_API_KEY: ${{ secrets.SOCCER_DATA_CO_API_KEY }}

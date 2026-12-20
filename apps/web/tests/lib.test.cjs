@@ -79,7 +79,10 @@ test('team profiles and the team directory show the same current home venues as 
   try {
     const teams = await getTeams('PL', '2026')
     expect(teams.map(({ venue }) => venue)).toEqual(['Gtech Community Stadium', 'Hill Dickinson Stadium', 'Provider Stadium'])
-    expect(await getTeam('402')).toMatchObject({ id: '402', venue: teams[0].venue })
+    const profile = await getTeam('402')
+    expect(profile).toMatchObject({ id: '402', venue: teams[0].venue })
+    expect(profile.owner).toBeUndefined()
+    expect(profile.sponsor).toBeUndefined()
   } finally {
     fetch.mockRestore()
   }

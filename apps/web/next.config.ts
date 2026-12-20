@@ -54,6 +54,7 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "**.thesportsdb.com" },
       { protocol: "https", hostname: "**.football-data.org" },
       { protocol: "https", hostname: "crests.football-data.org" },
+      { protocol: "https", hostname: "cdn.pitchapi.dev", pathname: "/images/players/**" },
     ],
   },
 };

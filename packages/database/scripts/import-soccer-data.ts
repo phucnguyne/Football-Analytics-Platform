@@ -16,6 +16,7 @@ const missingBoxScores = process.argv.includes('--missing-box-scores')
 const shotMapsOnly = process.argv.includes('--shot-maps-only')
 const skipShotMaps = process.argv.includes('--skip-shot-maps')
 const fillGaps = process.argv.includes('--fill-gaps')
+const retryIncomplete = process.argv.includes('--retry-incomplete')
 const competition = 'competition_705uv6jm8myn'
 const db = new PrismaClient()
 const club = { select: { id: true, name: true, shortName: true } } as const
@@ -68,7 +69,7 @@ async function run() {
   if (!Number.isSafeInteger(budget) || budget < 1 ||
     !Number.isSafeInteger(interval) || interval < 1000 || (singleMatch !== undefined && (!Number.isSafeInteger(singleMatch) || singleMatch < 1)) ||
     (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1 || matchday > 38))) {
-    throw new Error('Specify --season=YYYY or --current-season, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --fill-gaps, --touches, --missing-shot-maps, --missing-box-scores, --shot-maps-only, --skip-shot-maps and --write')
+    throw new Error('Specify --season=YYYY or --current-season, optionally --match=ID, --matchday=N, --requests=N, --interval-ms=N, --fill-gaps, --retry-incomplete, --touches, --missing-shot-maps, --missing-box-scores, --shot-maps-only, --skip-shot-maps and --write')
   }
   const requests = analyticsRequests(budget, interval)
   async function fetchData<T>(path: string, params: Record<string, string> = {}, allowMissing = false): Promise<T | null> {
@@ -111,8 +112,8 @@ async function run() {
     const shotCheck = readMatchCoverage(match.rawData).soccerDataShotMapCheck
     const shotChecked = shotCheck?.fingerprint === fingerprint ? Date.parse(shotCheck.checkedAt) || 0 : 0
     const hasShots = !!shots?.values.length && shots.fingerprint === fingerprint
-    return { box: !shotMapsOnly && (!saved || (!saved.complete && boxChecked <= retryBefore)),
-      shots: !skipShotMaps && !hasShots && shotChecked <= retryBefore, boxChecked, shotChecked, hasShots, saved }
+    return { box: !shotMapsOnly && (!saved || (!saved.complete && (retryIncomplete || boxChecked <= retryBefore))),
+      shots: !skipShotMaps && !hasShots && (retryIncomplete || shotChecked <= retryBefore), boxChecked, shotChecked, hasShots, saved }
   }
   const fixtures = matches.filter(match => {
     const checks = pendingChecks(match)

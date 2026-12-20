@@ -7,7 +7,7 @@ import type { MatchStatistics } from '@/types/football-data'
 type DisplayTeam = { name: string; shortName?: string }
 const providers: Record<string, string> = {
   'api-football': 'API-Football', highlightly: 'Highlightly',
-  'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk',
+  'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk', 'pitch-api': 'PitchAPI',
 }
 
 export function LiveStatsBars({ stats, source, cardSource, homeTeam, awayTeam }: {

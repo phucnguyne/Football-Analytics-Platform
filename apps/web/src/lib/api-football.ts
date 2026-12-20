@@ -6,6 +6,7 @@ import { shareInFlight } from '@/lib/in-flight'
 import { teamKey } from '@app/database/src/match-coverage'
 import { normalizePlayerSearchName } from '@/lib/search'
 import { apiFootballStadium } from '@/lib/stadium-image'
+import type { ProviderCoach } from '@/lib/coach-profile'
 
 type ApiFootballResponse<T> = { response?: T[] }
 const pendingProviderRequests = new Map<string, Promise<unknown[]>>()
@@ -312,7 +313,7 @@ export async function getApiFootballTeamAndSquad(
   teamName: string,
   signal?: AbortSignal,
   leagueId = env.API_FOOTBALL_LEAGUE_ID,
-  coach?: { name: string; dateOfBirth?: string | null },
+  coach?: { name: string; dateOfBirth?: string | null } | null,
 ) {
   if (!isApiFootballConfigured()) return null
 
@@ -349,7 +350,7 @@ export async function getApiFootballTeamAndSquad(
       photo?: string | null
     }[]
   }>('players/squads', { team: apiTeamId }, 86400, signal).catch(() => []),
-  coach?.name ? getVerifiedCoachDetails(apiTeamId, coach, signal).catch(() => null) : null])
+  coach !== undefined ? getVerifiedCoachDetails(apiTeamId, coach, signal).catch(() => null) : null])
   const squad = squads.find((entry) => String(entry.team?.id) === String(apiTeamId))
   const players = (squad?.players ?? []).flatMap((player) =>
     player.id && player.name
@@ -365,22 +366,39 @@ export async function getApiFootballTeamAndSquad(
   return { players: players.length ? players : null, stadium, ...(coachDetails && { coach: coachDetails }) }
 }
 
-async function getVerifiedCoachDetails(teamId: number, coach: { name: string; dateOfBirth?: string | null }, signal?: AbortSignal) {
+async function getVerifiedCoachDetails(teamId: number, coach: { name: string; dateOfBirth?: string | null } | null, signal?: AbortSignal): Promise<ProviderCoach | null> {
   const rows = await request<{
     id?: number; name?: string; firstname?: string; lastname?: string; photo?: string;
     birth?: { date?: string };
-    career?: { team?: { name?: string }; start?: string | null; end?: string | null }[];
+    nationality?: string;
+    team?: { id?: number };
+    career?: { team?: { id?: number; name?: string }; start?: string | null; end?: string | null }[];
   }>('coachs', { team: teamId }, 86400, signal)
-  const name = normalizePlayerSearchName(coach.name)
-  const candidates = rows.filter((row) =>
+  const matchesCoach = (row: (typeof rows)[number]) => !!coach &&
     (!coach.dateOfBirth || !row.birth?.date || coach.dateOfBirth === row.birth.date) &&
     [row.name, [row.firstname, row.lastname].filter(Boolean).join(' ')].some((label) =>
-      label && normalizePlayerSearchName(label) === name))
-  if (candidates.length !== 1) return null
-  const matched = candidates[0]
+      label && apiFootballPlayerNameMatches(label, coach.name))
+
+  const today = new Date().toISOString().slice(0, 10)
+  const current = rows.flatMap((row) => {
+    if (row.team?.id != null && row.team.id !== teamId) return []
+    const start = row.career?.filter((role) =>
+      role.team?.id === teamId && role.end === null && role.start && /^\d{4}-\d{2}-\d{2}$/.test(role.start) && role.start <= today,
+    ).map((role) => role.start as string).sort().at(-1)
+    return row.id && start ? [{ row, start }] : []
+  }).sort((a, b) => b.start.localeCompare(a.start))
+  const latest = current.length && current[0].start !== current[1]?.start ? current[0] : undefined
+  const candidates = rows.filter(matchesCoach)
+  const matched = latest?.row ?? (candidates.length === 1 ? candidates[0] : undefined)
+  if (!matched?.id || !Number.isSafeInteger(matched.id) || matched.id <= 0) return null
+  const name = candidates.length === 1 && matched === candidates[0] && coach
+    ? coach.name : [matched.firstname, matched.lastname].filter(Boolean).join(' ') || matched.name
+  if (!name) return null
   const expectedPhoto = `https://media.api-sports.io/football/coachs/${matched.id}.png`
   return {
-    photo: matched.id && matched.photo === expectedPhoto ? matched.photo : undefined,
+    id: `api-football-${matched.id}`, name, dateOfBirth: matched.birth?.date,
+    nationality: matched.nationality, currentSince: latest?.start,
+    photo: matched.photo === expectedPhoto ? matched.photo : undefined,
     career: matched.career?.flatMap(({ team, start, end }) => team?.name ? [{
       name: team.name, from: start ?? undefined, to: end ?? undefined,
     }] : []),
