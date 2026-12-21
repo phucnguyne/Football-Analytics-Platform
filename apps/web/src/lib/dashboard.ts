@@ -4,6 +4,7 @@ export const predictionChoices = ['HOME_WIN', 'DRAW', 'AWAY_WIN'] as const
 export type PredictionChoice = typeof predictionChoices[number]
 export const predictionModes = ['RESULT', 'SCORE'] as const
 export type PredictionMode = typeof predictionModes[number]
+export type PredictionOutcome = 'correct' | 'incorrect' | 'pending' | 'predictionRefunded' | 'predictionCancelled'
 
 export type PredictionPick = {
   mode: PredictionMode
@@ -13,6 +14,9 @@ export type PredictionPick = {
   stake: number
   payout: number | null
   correct: boolean | null
+  locked: boolean
+  outcome: PredictionOutcome
+  settledAt: string | null
 }
 
 export type MatchPicks = { picks: PredictionPick[]; stars: number }
@@ -26,6 +30,26 @@ type Fixture = {
   homeTeam: { name: string }
   awayTeam: { name: string }
 }
+
+export type PredictionHistoryItem = PredictionPick & {
+  id: string
+  createdAt: string
+  match: Fixture
+  finalScore: { home: number; away: number } | null
+}
+
+export type StarMovement = {
+  id: number
+  kind: 'INITIAL' | 'OPENING' | 'STAKE' | 'PAYOUT' | 'REFUND' | 'GRANT' | 'ADJUSTMENT'
+  amount: number
+  occurredAt: string | null
+  match: Fixture | null
+}
+
+export type PredictionHistoryPage = {
+  stars: number
+  nextCursor: string | null
+} & ({ view: 'predictions'; entries: PredictionHistoryItem[] } | { view: 'stars'; entries: StarMovement[] })
 
 export type DashboardFixturesPage = {
   fixtures: Fixture[]
@@ -47,10 +71,7 @@ export type DashboardData = DashboardFixturesPage & {
     crest: string | null
     standing: { position: number; league: string } | null
   }[]
-  predictions: (PredictionPick & {
-    id: string
-    match: Fixture
-  })[]
+  predictions: PredictionHistoryItem[]
 }
 
 export function isEntityId(id: number) {

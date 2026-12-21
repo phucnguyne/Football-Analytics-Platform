@@ -239,7 +239,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
 
       <Container className="py-6 sm:py-8">
       <Suspense><SharedPrediction /></Suspense>
-      {positiveId && <MatchPredictionForm key={id} matchId={Number(id)} open={beforeKickoff}
+      {positiveId && <MatchPredictionForm key={id} matchId={Number(id)} open={beforeKickoff} matchStatus={status}
         homeName={match.homeTeam.shortName || match.homeTeam.name} awayName={match.awayTeam.shortName || match.awayTeam.name} />}
       {beforeKickoff && match.prediction && (
         <AlgorithmicPrediction prediction={match.prediction} inputs={match.predictionInputs} homeTeamName={match.homeTeam.shortName || match.homeTeam.name} awayTeamName={match.awayTeam.shortName || match.awayTeam.name} />

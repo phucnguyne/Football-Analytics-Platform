@@ -23,7 +23,7 @@ const sections = [
     { href: '/players/compare', label: 'compare' },
     { href: '/predictions', label: 'predictions' },
   ] },
-  { label: 'personal', links: [{ href: '/dashboard', label: 'dashboard' }] },
+  { label: 'personal', links: [{ href: '/dashboard', label: 'dashboard' }, { href: '/dashboard/predictions', label: 'predictionHistory' }] },
 ] as const
 
 type MenuLink = (typeof sections)[number]['links'][number]

@@ -58,6 +58,7 @@ export function AdminLists({ view, viewerId }: { view: 'users' | 'comments'; vie
         await Promise.all([
           client.invalidateQueries({ queryKey: ['dashboard', target.user.id] }),
           client.invalidateQueries({ queryKey: ['match-prediction', target.user.id] }),
+          client.invalidateQueries({ queryKey: ['prediction-history', target.user.id] }),
         ])
       }
       if (target.type === 'comment') {

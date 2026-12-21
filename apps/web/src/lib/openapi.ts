@@ -252,16 +252,24 @@ add('/api/persons/compare', 'get', 'Compare two outfield players or two goalkeep
 
 add('/api/predictions/season', 'get', 'Season predictions', { tag: 'Predictions', access: 'session', failures: [400, 502, 503] })
 const predictionGoals = { ...integer, minimum: 0, maximum: 99 }
+const predictionStake = { ...integer, enum: [0, 1], default: 1 }
 const matchPick = object({ mode: { ...text, enum: ['RESULT', 'SCORE'] }, prediction,
-  homeGoals: nullable(predictionGoals), awayGoals: nullable(predictionGoals), stake: integer, payout: nullable(integer),
-  correct: nullable({ type: 'boolean' }) })
+  homeGoals: nullable(predictionGoals), awayGoals: nullable(predictionGoals), stake: predictionStake, payout: nullable(integer),
+  correct: nullable({ type: 'boolean' }), locked: { type: 'boolean' }, settledAt: nullable(dateTime),
+  outcome: { ...text, enum: ['correct', 'incorrect', 'pending', 'predictionRefunded', 'predictionCancelled'] } })
+add('/api/predictions/history', 'get', 'Read personal prediction and Star activity history', {
+  tag: 'Predictions', access: 'session', failures: [400], params: [
+    query('view', { ...text, enum: ['predictions', 'stars'] }, 'Choose predictions or Star activity'),
+    query('after', text, 'Next cursor returned by the previous page'),
+  ], schema: object({ view: { ...text, enum: ['predictions', 'stars'] }, stars: integer, nextCursor: nullable(text), entries: list(generic) }),
+})
 add('/api/predictions/matches/{matchId}', 'get', 'Read a personal match prediction', {
   tag: 'Predictions', access: 'session', schema: object({ prediction: nullable(prediction), picks: list(matchPick), stars: integer }), failures: [400],
 })
-add('/api/predictions/matches/{matchId}', 'put', 'Place a match prediction for one Star before kickoff', {
+add('/api/predictions/matches/{matchId}', 'put', 'Place a free or one-Star match prediction before kickoff', {
   tag: 'Predictions', access: 'session', body: { oneOf: [
-    object({ mode: { ...text, const: 'RESULT' }, prediction }, ['prediction']),
-    object({ mode: { ...text, const: 'SCORE' }, homeGoals: predictionGoals, awayGoals: predictionGoals }),
+    object({ mode: { ...text, const: 'RESULT' }, prediction, stake: predictionStake }, ['prediction']),
+    object({ mode: { ...text, const: 'SCORE' }, homeGoals: predictionGoals, awayGoals: predictionGoals, stake: predictionStake }, ['mode', 'homeGoals', 'awayGoals']),
   ] }, schema: object({ prediction, pick: matchPick, stars: integer }), failures: [400],
   extraResponses: { 409: { description: 'Predictions closed, insufficient Stars or a different pick is already saved for this mode', content: json(ref('Error')) } },
 })

@@ -3,16 +3,15 @@ import { z } from 'zod'
 import prisma from '@app/database/src/client'
 import { getUserId } from '@/lib/auth'
 import { isEntityId, predictionChoices } from '@/lib/dashboard'
+import { predictionMatchSelect, predictionSelect, toPredictionPick } from '@/lib/personal-predictions'
 
 type Context = { params: Promise<{ matchId: string }> }
 const goals = z.number().int().min(0).max(99)
+const stake = z.union([z.literal(0), z.literal(1)]).default(1)
 const choiceSchema = z.union([
-  z.object({ mode: z.literal('RESULT').default('RESULT'), prediction: z.enum(predictionChoices) }).strict(),
-  z.object({ mode: z.literal('SCORE'), homeGoals: goals, awayGoals: goals }).strict(),
+  z.object({ mode: z.literal('RESULT').default('RESULT'), prediction: z.enum(predictionChoices), stake }).strict(),
+  z.object({ mode: z.literal('SCORE'), homeGoals: goals, awayGoals: goals, stake }).strict(),
 ])
-const pickFields = {
-  mode: true, prediction: true, homeGoals: true, awayGoals: true, correct: true, stake: true, payout: true,
-} as const
 const headers = { 'Cache-Control': 'private, no-store' }
 
 export async function GET(_request: Request, { params }: Context) {
@@ -20,11 +19,12 @@ export async function GET(_request: Request, { params }: Context) {
   if (!userId) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const matchId = Number((await params).matchId)
   if (!isEntityId(matchId)) return NextResponse.json({ error: 'invalid match id' }, { status: 400 })
-  const [picks, user] = await Promise.all([
-    prisma.prediction.findMany({ where: { userId, matchId }, select: pickFields }),
+  const [rows, user] = await Promise.all([
+    prisma.prediction.findMany({ where: { userId, matchId }, select: { ...predictionSelect, match: { select: predictionMatchSelect } } }),
     prisma.user.findUnique({ where: { id: userId }, select: { stars: true } }),
   ])
   if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers })
+  const picks = rows.map((row) => toPredictionPick(row, row.match))
   return NextResponse.json({ picks, stars: user.stars, prediction: picks.find(({ mode }) => mode === 'RESULT')?.prediction ?? null }, { headers })
 }
 
@@ -38,7 +38,7 @@ export async function PUT(request: Request, { params }: Context) {
   if (!body.success) return NextResponse.json({ error: 'invalid prediction' }, { status: 400 })
 
   const selection = body.data
-  const mode = selection.mode
+  const { mode, stake: placedStake } = selection
   const homeGoals = selection.mode === 'SCORE' ? selection.homeGoals : null
   const awayGoals = selection.mode === 'SCORE' ? selection.awayGoals : null
   const prediction = selection.mode === 'RESULT' ? selection.prediction
@@ -57,23 +57,24 @@ export async function PUT(request: Request, { params }: Context) {
     `
     if (!user) return { error: 'unauthorized', status: 401 } as const
     const where = { userId_matchId_mode: { userId, matchId, mode } }
-    const previous = await tx.prediction.findUnique({ where, select: pickFields })
-    if (previous?.stake) {
-      if (previous.prediction !== prediction || previous.homeGoals !== homeGoals || previous.awayGoals !== awayGoals) {
+    const previous = await tx.prediction.findUnique({ where, select: predictionSelect })
+    if (previous && (previous.stake || previous.lockedAt)) {
+      if (previous.prediction !== prediction || previous.homeGoals !== homeGoals || previous.awayGoals !== awayGoals || previous.stake !== placedStake) {
         return { error: 'alreadyPlaced', status: 409 } as const
       }
-      return { pick: previous, stars: user.stars }
+      return { pick: toPredictionPick(previous), stars: user.stars }
     }
     const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`
     if (match.utcDate <= clock.now) return { error: 'closed', status: 409 } as const
-    if (user.stars < 1) return { error: 'insufficientStars', status: 409 } as const
+    if (user.stars < placedStake) return { error: 'insufficientStars', status: 409 } as const
 
-    const data = { prediction, homeGoals, awayGoals, stake: 1, correct: null, createdAt: clock.now }
+    const data = { prediction, homeGoals, awayGoals, stake: placedStake, correct: null, payout: null,
+      createdAt: clock.now, lockedAt: clock.now, settledAt: null }
     const pick = await tx.prediction.upsert({
-      where, create: { ...data, userId, matchId, mode, confidence: 0 }, update: data, select: pickFields,
+      where, create: { ...data, userId, matchId, mode, confidence: 0 }, update: data, select: predictionSelect,
     })
-    await tx.user.update({ where: { id: userId }, data: { stars: { decrement: 1 } } })
-    return { pick, stars: user.stars - 1 }
+    if (placedStake) await tx.user.update({ where: { id: userId }, data: { stars: { decrement: placedStake } } })
+    return { pick: toPredictionPick(pick), stars: user.stars - placedStake }
   })
   if ('error' in result) return NextResponse.json({ error: result.error }, { status: result.status, headers })
   return NextResponse.json({ ...result, prediction: result.pick.prediction }, { headers })
