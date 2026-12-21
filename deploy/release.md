@@ -80,7 +80,10 @@ migration has applied. The Vercel Git deployment builds the web app.
 ## Live data
 
 Apply [schedule-sync-live.sql.example](../supabase/schedule-sync-live.sql.example)
-to schedule the minute job and the wider reconciliation window. Configure
+to schedule the 10-second live interval, automatic pacing for multiple provider
+batches, one-minute recovery/idle baseline and wider reconciliation window.
+The browser receives Realtime signals after a database update and retains its
+five-second fallback poll. Configure
 `FIXTURE_SYNC_COMPETITIONS` as a space-delimited list of competition codes in
 `production-sync`. Set the environment secrets
 `FIXTURE_SYNC_DATABASE_URL` and `FOOTBALL_DATA_API_KEY`. Use the Supabase session
@@ -92,9 +95,9 @@ fixtures and standings twice an hour. The database CLI supports
 When the provider adds a fixture or changes a kickoff in a configured
 competition, verify that the next scheduled import writes the fixture ID and
 kickoff to PostgreSQL and that Matches shows the change. Confirm that the
-import step ran in GitHub Actions. The Live minute job checks known fixtures
+import step ran in GitHub Actions. The Live sync job checks known fixtures
 near kickoff and across UTC days. The wider 15-minute job revisits older and
-postponed fixtures. Live signals a delay if the minute job stops confirming
+postponed fixtures. Live signals a delay if the sync job stops confirming
 its provider poll.
 
 ## Production analytics audit

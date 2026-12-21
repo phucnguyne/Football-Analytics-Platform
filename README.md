@@ -53,7 +53,7 @@ flowchart LR
     Browser[Browser]
     Web[Next.js on Vercel<br/>Web UI and API routes]
     Database[(Supabase PostgreSQL<br/>matches and match_scores)]
-    Cron[Supabase Cron<br/>every minute]
+    Cron[Supabase Cron<br/>30s during live play / 60s otherwise]
     Function[Edge Function<br/>sync-live]
     Realtime[Supabase Realtime]
 
@@ -448,8 +448,13 @@ See the [production release instructions](deploy/release.md).
 - **Web and API routes:** Next.js hosted on Vercel.
 - **Database:** Supabase PostgreSQL, accessed by the app through Prisma.
 - **Live score updates:** Supabase Cron calls the `sync-live` Edge Function
-  every minute. The function fetches today's matches from football-data.org,
-  updates existing `matches` and `match_scores`. PostgreSQL publishes a minimal
+  every 10 seconds when a match is live and the eligible fixtures fit in one
+  provider batch (25 fixtures). With two or three batches the interval grows
+  to 20 or 30 seconds, keeping accelerated sync within six provider requests
+  per minute. Idle periods, larger batches and failed polls use the one-minute
+  baseline. The function
+  fetches eligible matches from football-data.org and updates existing `matches`
+  and `match_scores`. PostgreSQL publishes a minimal
   signal through `live_match_updates`, then browsers refetch the public API.
 - **Initial data import:** `pnpm db:sync-current:production` manually imports
   the current competition season into Supabase. The scheduled function does
@@ -499,8 +504,9 @@ receives them.
 4. In **SQL Editor**, run
    [`supabase/schedule-sync-live.sql.example`](supabase/schedule-sync-live.sql.example)
    once after replacing its example values. The script stores `project_url`,
-   `publishable_key`, and `sync_secret` in Vault, then creates a one-minute Cron
-   job. Use the base project URL (no `/rest/v1` or trailing slash), the
+   `publishable_key`, and `sync_secret` in Vault, then creates the live-score
+   Cron job with a 30-second live interval and a one-minute baseline. Use the
+   base project URL (no `/rest/v1` or trailing slash), the
    publishable/anon key, and the same random sync secret configured on the
    Edge Function. Do not rerun the Vault `create_secret` statements if those
    secret names already exist.
@@ -651,6 +657,7 @@ import previews coverage by default. Add `--write` to save it to the selected da
 pnpm db:sync-match-details development --source=archive --write
 pnpm db:sync-match-details development --source=highlightly --league="Premier League" --requests=80 --write --watch
 pnpm db:sync-match-details development --source=api-football --league="Premier League" --season=2026 --requests=40 --write
+pnpm db:sync-match-details development --source=pitch-api --current-season --latest-first --requests=250 --write
 ```
 
 Set `HIGHLIGHTLY_API_KEY` in the selected database environment. Keep the fixture
@@ -667,7 +674,12 @@ uses `FIXTURE_SYNC_DATABASE_URL` and `HIGHLIGHTLY_API_KEY` from the
 retries gaps for fixtures kicked off in the last 72 hours, preserving the
 provider quota for recent results. The match details step logs coverage for
 each round of the current season and the IDs of fixtures it updated. Run the
-importers without `--recent-hours` to backfill older rounds.
+importers without `--recent-hours` to backfill older rounds. The twice-daily
+player analytics job uses `PITCH_API_KEY` to fill missing events and confirmed
+lineups across the current Premier League season. It verifies both starting XIs,
+the fixture identity and the final goal counts before storing coverage, with
+opaque PitchAPI player IDs preserved for lineup profiles. [PitchAPI events](https://pitchapi.dev/docs/events) ·
+[PitchAPI lineups](https://pitchapi.dev/docs/lineups)
 
 The Actions summary shows how many fixtures in each recent round have a final
 score, statistics, events and both starting XIs. It links each fixture completed
@@ -770,7 +782,7 @@ Use `--missing-box-scores` to select fixtures with no verified player box score.
 Omit this option to retry previously imported box scores with unresolved players.
 Use `--current-season --fill-gaps` to resume missing box scores and shot maps
 and retry unresolved appearances after 24 hours. Verified shot maps and complete
-box scores are reused.
+box scores are reused. Use `--retry-incomplete` to retry incomplete fixtures immediately after an identity correction.
 
 PitchAPI provides player action heatmaps for a whole fixture in one request on
 its free plan. Set `PITCH_API_KEY` in `packages/database/.env.development` and
@@ -787,6 +799,14 @@ teams, kickoff, final score and roster identity. It stores the action count for
 each cell in the player's attacking frame. Player Profile displays the source,
 number of matches and total actions. [PitchAPI heatmaps](https://pitchapi.dev/docs/matches) ·
 [PitchAPI terms](https://pitchapi.dev/terms)
+
+Players absent from the Football-data roster can be registered with a local
+numeric profile ID and a verified opaque PitchAPI player ID. The importer
+requires a checked match, confirmed lineup, and matching player reference
+record. A shortened duplicate provider ID is linked only when both reference
+profiles agree on the shirt number, country and position for the same fixture.
+Existing profile links, match data and heatmaps retain their local IDs when a
+matching Football-data roster ID becomes available. [PitchAPI player records](https://pitchapi.dev/docs/teams-players)
 
 The analytics workflow runs Soccer Data and PitchAPI at 01:07 and 13:07 UTC,
 using `--current-season --fill-gaps` with a budget of 22 Soccer Data and 200
@@ -844,6 +864,11 @@ or anon key for the browser.
 Sign in at `/dashboard`, follow a club from its team page, and save a result
 prediction on a match page before kickoff. The dashboard lists upcoming matches
 for followed clubs and the latest saved predictions for the signed-in account.
+New verified accounts start with 5 Stars. Users may predict for free or stake
+1 Star. A correct staked prediction returns the stake plus 1 Star, and an
+incorrect prediction loses the stake. Free predictions are still scored and
+have no effect on the balance. Administrators can grant more Stars. The
+`/dashboard/predictions` page shows the full prediction and Star activity history.
 Download CSV or PDF from the standings or from the detailed statistics on a
 player profile. The language control in the header persists English or Vietnamese
 for the browser. Some existing chart annotations and generated reports are in
