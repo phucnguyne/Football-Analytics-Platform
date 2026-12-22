@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useFormatter, useTranslations } from 'next-intl'
 import { TeamCrest } from '@/components/teams/TeamCrest'
 import { PitchCanvas } from '@/components/tactics/PitchCanvas'
+import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import type { FootballDataMatchEvent, FootballDataTeam, MatchFormResult } from '@/types/football-data'
 
 export function MatchForm({ teams }: {
@@ -54,12 +55,14 @@ export function MatchForm({ teams }: {
   )
 }
 
-export function MatchEvents({ events }: { events: FootballDataMatchEvent[] }) {
+export function MatchEvents({ events, source }: { events: FootballDataMatchEvent[]; source?: string }) {
   const t = useTranslations('Match')
 
   return (
     <section id="match-events" className="broadcast-panel scroll-mt-14 p-5 sm:p-6">
-      <h2 className="text-xl font-bold">{t('events')}</h2>
+      <h2 className="flex flex-wrap items-center gap-2 text-xl font-bold">{t('events')}
+        {source === 'pitch-api' && <DataSourceLabel kind="real" detail="PitchAPI" />}
+      </h2>
       <ol className="mt-4 divide-y">
         {events.map((event, index) => (
           <li key={index} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 py-3">
@@ -119,14 +122,16 @@ function formationPositions(team: FootballDataTeam) {
   })
 }
 
-export function MatchLineups({ teams }: { teams: FootballDataTeam[] }) {
+export function MatchLineups({ teams, source }: { teams: FootballDataTeam[]; source?: string }) {
   const t = useTranslations('Match')
   const formations = teams.map(formationPositions)
   const hasPitch = teams.length === 2 && formations.every((players) => players.length === 11)
 
   return (
     <section id="match-lineups" className="mt-7 scroll-mt-14">
-      <h2 className="mb-4 text-2xl font-black uppercase italic">{t('lineup')}</h2>
+      <h2 className="mb-4 flex flex-wrap items-center gap-2 text-2xl font-black uppercase italic">{t('lineup')}
+        {source === 'pitch-api' && <DataSourceLabel kind="real" detail="PitchAPI" />}
+      </h2>
       <div className={hasPitch ? 'grid items-start gap-4 xl:grid-cols-[1.2fr_1fr]' : undefined}>
       {hasPitch && (
         <PitchCanvas className="!rounded-none">

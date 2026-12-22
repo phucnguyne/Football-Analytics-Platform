@@ -3,11 +3,18 @@ import prisma from '@app/database/src/client'
 import { buildStatsBombHeatmap, buildStatsBombShotMap, readStatsBombEvents } from '@/lib/statsbomb'
 import { isHistoricalEventMatch } from '@app/database/src/match-coverage'
 import { statsBombCoverage } from '@/lib/statsbomb-match-coverage'
+import { playerIdForPitchApiReference } from '@/lib/player-identity'
 
 const cache = { headers: { 'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600' } }
 
 export async function GET(request: Request, { params }: { params: Promise<{ playerId: string }> }) {
-  const playerId = Number((await params).playerId)
+  const reference = (await params).playerId
+  let playerId = Number(reference)
+  if (/^p_[A-Za-z0-9]+$/.test(reference)) {
+    const resolved = await playerIdForPitchApiReference(reference)
+    if (resolved === null) return NextResponse.json({ error: 'player not found' }, { status: 404 })
+    playerId = resolved
+  }
   if (!Number.isSafeInteger(playerId) || playerId <= 0) {
     return NextResponse.json({ error: 'invalid id' }, { status: 400 })
   }

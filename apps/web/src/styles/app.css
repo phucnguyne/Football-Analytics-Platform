@@ -231,8 +231,13 @@
 .design-ticker:focus-within .design-ticker-items,
 .design-ticker:hover .design-ticker-items { animation-play-state: paused; }
 
+.design-ticker-viewport:focus-within { overflow-x: auto; }
+.design-ticker-viewport:focus-within .design-ticker-items { animation: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .design-ticker-items { animation: none !important; }
+  .design-ticker-viewport { overflow-x: auto; }
+  .design-ticker-cycle[aria-hidden='true'] { display: none; }
 }
 
 /* Dark mode theme overrides */
@@ -336,7 +341,7 @@
   inset: auto 0 0;
   height: 2px;
   background: var(--color-action, #a3f05a);
-  transform: scaleX(0);
+  transform: scaleX(var(--site-scroll-progress, 0));
   transform-origin: left;
   pointer-events: none;
 }

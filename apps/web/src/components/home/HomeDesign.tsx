@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useSession } from 'next-auth/react'
 import { useFormatter, useTranslations } from 'next-intl'
 import Image from 'next/image'
@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 const numberText = (value: number | null | undefined) => value ?? '—'
 const statLabels = { possession: 'possession', shots: 'shots', shotsOnTarget: 'onTarget', corners: 'corners', fouls: 'fouls', yellowCards: 'yellowCard', redCards: 'redCard' } as const
 const statSources = { highlightly: 'Highlightly', 'api-football': 'API-Football', 'football-data.co.uk': 'Football-data.co.uk',
-  'statsbomb-open-data': 'StatsBomb Open Data' } as const
+  'statsbomb-open-data': 'StatsBomb Open Data', 'pitch-api': 'PitchAPI' } as const
 
 function Feature({ number, kicker, title, body, action, href, children, flip }: {
   number: string; kicker: string; title: string; body: string; action: string; href: string; children: ReactNode; flip?: boolean
@@ -44,22 +44,57 @@ function Feature({ number, kicker, title, body, action, href, children, flip }: 
 
 function Ticker({ live, empty, warning }: { live: DesignMatch[]; empty: string; warning?: string }) {
   const t = useTranslations('HomeDesign')
-  const items = live.length === 0 ? [] : Array.from({ length: Math.max(4, Math.ceil(12 / live.length / 2) * 2) }, () => live).flat()
 
   return (
     <div className="design-ticker flex shrink-0 items-stretch overflow-hidden border-y border-design-line bg-design-bg/85 backdrop-blur" aria-label={t('ticker')}>
       <Link href="/live" className="design-slant z-10 flex shrink-0 items-center gap-2 bg-design-live px-4 text-xs font-bold tracking-widest text-white uppercase">
         <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" /> {t('live')}
       </Link>
-      {items.length > 0 && warning && (
-        <span className="shrink-0 self-center pl-4 text-xs text-design-warn">{warning}</span>
+      {live.length > 0 && warning && (
+        <span className="max-w-[40%] shrink-0 self-center truncate pl-4 text-xs text-design-warn" title={warning}>{warning}</span>
       )}
-      {items.length ? (
-        <div className="min-w-0 overflow-x-auto [scrollbar-width:none]">
-          <div className="design-ticker-items flex w-max animate-[design-ticker_32s_linear_infinite] gap-10 py-3 pl-6 whitespace-nowrap">
-            {items.map((match, index) => (
-              <Link key={index} href={`/matches/${match.id}`} className="flex items-center gap-2.5 text-sm hover:text-design-accent-text"
-                tabIndex={index >= live.length ? -1 : 0} aria-hidden={index >= live.length ? true : undefined}>
+      {live.length ? <TickerTrack live={live} /> : <p className="py-3 pl-6 text-sm text-design-mute">{empty}</p>}
+    </div>
+  )
+}
+
+function TickerTrack({ live }: { live: DesignMatch[] }) {
+  const t = useTranslations('HomeDesign')
+  const viewport = useRef<HTMLDivElement>(null)
+  const firstCycle = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState({ copies: 1, duration: 32 })
+
+  useLayoutEffect(() => {
+    const frame = viewport.current
+    const cycle = firstCycle.current
+    if (!frame || !cycle) return
+
+    const measure = () => {
+      const cycleWidth = cycle.getBoundingClientRect().width
+      if (cycleWidth <= 0 || frame.clientWidth <= 0) return
+      // Each half must cover the whole viewport, with identical spacing at the loop boundary.
+      const copies = Math.ceil(frame.clientWidth / cycleWidth)
+      const duration = Math.max(8, Math.round(cycleWidth * copies / 60 * 10) / 10)
+      setLayout((previous) => previous.copies === copies && previous.duration === duration ? previous : { copies, duration })
+    }
+
+    const observer = new ResizeObserver(measure)
+    observer.observe(frame)
+    observer.observe(cycle)
+    measure()
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div ref={viewport} className="design-ticker-viewport min-w-0 flex-1 overflow-clip [scrollbar-width:none]">
+      <div className="design-ticker-items flex w-max animate-[design-ticker_32s_linear_infinite] py-3 whitespace-nowrap"
+        style={{ animationDuration: `${layout.duration}s` }}>
+        {Array.from({ length: layout.copies * 2 }, (_, copy) => (
+          <div key={copy} ref={copy === 0 ? firstCycle : undefined}
+            className="design-ticker-cycle flex shrink-0 items-center gap-10 px-5" aria-hidden={copy > 0 || undefined}>
+            {live.map((match) => (
+              <Link key={match.id} href={`/matches/${match.id}`} className="flex shrink-0 items-center gap-2.5 text-sm hover:text-design-accent-text"
+                tabIndex={copy > 0 ? -1 : 0}>
                 <span className="font-mono text-xs text-design-accent-text">
                   {match.status === 'PAUSED' ? 'HT' : match.minute == null ? t('live') : `${match.minute}'`}
                 </span>
@@ -69,8 +104,8 @@ function Ticker({ live, empty, warning }: { live: DesignMatch[]; empty: string; 
               </Link>
             ))}
           </div>
-        </div>
-      ) : <p className="py-3 pl-6 text-sm text-design-mute">{empty}</p>}
+        ))}
+      </div>
     </div>
   )
 }

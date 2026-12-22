@@ -5,6 +5,7 @@ import { getUserId } from '@/lib/auth'
 import { competitions, defaultCompetition } from '@/lib/competition-seasons'
 import { isEntityId, upcomingStatuses } from '@/lib/dashboard'
 import { toAccountProfile } from '@/lib/account/profile'
+import { predictionMatchSelect, predictionSelect, toPredictionHistoryItem } from '@/lib/personal-predictions'
 
 const domesticLeagueIds = competitions
   .filter(({ code }) => code !== 'CL' && code !== 'WC')
@@ -130,17 +131,8 @@ export async function GET(request?: Request) {
     fixturesQuery,
     prisma.prediction.findMany({
       where: { userId },
-      select: {
-        id: true,
-        mode: true,
-        prediction: true,
-        homeGoals: true, awayGoals: true, stake: true, payout: true,
-        correct: true,
-        match: {
-          select: { ...matchSelect, status: true, score: { select: { winner: true } } },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
+      select: { ...predictionSelect, match: { select: predictionMatchSelect } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 10,
     }),
     prisma.match.count({ where: upcoming }),
@@ -153,16 +145,7 @@ export async function GET(request?: Request) {
     ...team,
     standing: row ? { position: row.position, league: row.season.league.name } : null,
   }))
-  const predictions = recent.map(({ match, correct, ...entry }) => {
-    const { status, score, ...fixture } = match
-    const result = score?.winner === 'HOME' ? 'HOME_WIN'
-      : score?.winner === 'AWAY' ? 'AWAY_WIN' : score?.winner
-    return {
-      ...entry,
-      match: fixture,
-      correct: entry.stake ? correct : correct ?? (status === 'FINISHED' && result ? entry.prediction === result : null),
-    }
-  })
+  const predictions = recent.map(toPredictionHistoryItem)
   const pushPublicKey = process.env.VAPID_PUBLIC_KEY || null
   return NextResponse.json({
     teams, ...fixturePage(fixtures, fixturePageSize), fixtureCount, fixturesByTeam, predictions, pushPublicKey,

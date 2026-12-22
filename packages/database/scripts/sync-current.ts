@@ -1,27 +1,8 @@
 import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 import { env, getFootballDataEnv } from '@app/config'
-import { Prisma, PrismaClient, type MatchStatus, type Winner, type Duration, type Position } from '@prisma/client'
-
-interface ProviderPlayer {
-  id: number
-  name: string
-  position?: string
-  dateOfBirth?: string
-  nationality?: string
-  shirtNumber?: number
-}
-
-interface ProviderTeam {
-  id: number
-  name: string
-  shortName?: string | null
-  tla?: string | null
-  crest?: string | null
-  founded?: number | null
-  venue?: string | null
-  squad?: ProviderPlayer[]
-}
+import { refreshCurrentTeamProfiles, type ProviderTeam } from './team-profile-sync'
+import { Prisma, PrismaClient, type MatchStatus, type Winner, type Duration } from '@prisma/client'
 
 interface ProviderScore {
   home?: number | null
@@ -87,55 +68,13 @@ function duration(value: string | null | undefined): Duration | null {
   return value === 'REGULAR' ? 'REGULAR' : value === 'EXTRA_TIME' ? 'EXTRA_TIME' : value === 'PENALTY_SHOOTOUT' ? 'PENALTY' : null
 }
 
-function playerPosition(value: string | undefined): Position | undefined {
-  const position = value?.toLowerCase()
-  if (position?.includes('keeper')) return 'GOALKEEPER'
-  if (position && /defen[cd]|back/.test(position)) return 'DEFENDER'
-  if (position?.includes('midfield')) return 'MIDFIELDER'
-  if (position && /forward|offen[cs]|winger|striker/.test(position)) return 'FORWARD'
-}
-
-async function importSquads(teams: ProviderTeam[]): Promise<number> {
-  const rosters = teams.flatMap((team) => (team.squad ?? []).flatMap((player) => {
-    const position = playerPosition(player.position)
-    if (!position || !Number.isSafeInteger(player.id) || player.id <= 0 || !player.name?.trim()) return []
-    const date = player.dateOfBirth ? new Date(player.dateOfBirth) : null
-    return [{
-      teamId: team.id,
-      player: { id: player.id, name: player.name, position, shirtNumber: player.shirtNumber,
-        nationality: player.nationality, dateOfBirth: date && Number.isFinite(date.getTime()) ? date : null },
-    }]
-  }))
-  if (!rosters.length) return 0
-
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1725304)`
-    const imported = [...new Map(rosters.map(({ player }) => [player.id, player])).values()]
-    await tx.player.createMany({ data: imported, skipDuplicates: true })
-    const persisted = await tx.player.findMany({
-      where: { id: { in: imported.map(({ id }) => id) } },
-      select: { id: true, name: true, teams: { select: { teamId: true } } },
-    })
-    const byId = new Map(persisted.map((player) => [player.id, player]))
-    const members = new Set(persisted.flatMap(({ id, teams }) => teams.map(({ teamId }) => `${id}:${teamId}`)))
-    const links = rosters.flatMap(({ teamId, player }) => {
-      const key = `${player.id}:${teamId}`
-      // Source IDs may overlap with historical feeds. Keep an existing player when identity differs.
-      if (byId.get(player.id)?.name.toLowerCase() !== player.name.toLowerCase() || members.has(key)) return []
-      members.add(key)
-      return [{ playerId: player.id, teamId, shirtNumber: player.shirtNumber }]
-    })
-    if (links.length) await tx.playerTeam.createMany({ data: links })
-    return links.length
-  }, { timeout: 30000 })
-}
-
 async function syncCurrentSeason() {
   if (!/^[A-Z0-9]{2,10}$/.test(competitionCode)) throw new Error('Invalid competition code')
   const path = `/competitions/${competitionCode}`
   const competition = await fetchApi<{
     id: number
     name: string
+    type?: string | null
     emblem?: string | null
     area?: { name?: string }
     currentSeason?: { startDate: string; endDate: string }
@@ -155,6 +94,7 @@ async function syncCurrentSeason() {
   if (!Number.isFinite(year) || !(endDate >= startDate)) throw new Error('Invalid provider season dates')
 
   const standingsFetchStartedAt = new Date()
+  const teamFetchStartedAt = new Date()
   const [teams, matches, standings] = await Promise.all([
     fetchApi<{ teams: ProviderTeam[] }>(`${path}/teams?season=${year}`),
     fetchApi<{ matches: ProviderMatch[] }>(`${path}/matches?season=${year}`)
@@ -182,7 +122,7 @@ async function syncCurrentSeason() {
   for (const item of teams.teams) {
     const data = { name: item.name, shortName: item.shortName || item.tla || item.name,
       crest: item.crest, founded: item.founded, venue: item.venue }
-    await prisma.team.upsert({ where: { id: item.id }, update: data, create: { id: item.id, ...data } })
+    await prisma.team.upsert({ where: { id: item.id }, update: {}, create: { id: item.id, ...data } })
     teamIds.add(item.id)
   }
 
@@ -191,7 +131,9 @@ async function syncCurrentSeason() {
     skipDuplicates: true,
   })
   const importingCurrentSeason = String(year) === currentYear
-  const squadLinks = importingCurrentSeason ? await importSquads(teams.teams) : 0
+  const domesticLeague = competition.type === 'LEAGUE'
+    || ['PL', 'BL1', 'SA', 'PD', 'FL1', 'PPL', 'ELC', 'DED'].includes(competitionCode)
+  const squadLinks = importingCurrentSeason ? await refreshCurrentTeamProfiles(prisma, teams.teams, teamFetchStartedAt, domesticLeague) : 0
   const fixtures = matches.matches.flatMap((item) => {
     const home = item.homeTeam?.id
     const away = item.awayTeam?.id

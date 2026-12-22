@@ -52,7 +52,7 @@
     frame = 0
     const height = root.scrollHeight - innerHeight
     const amount = height > 0 ? Math.min(1, Math.max(0, scrollY / height)) : 0
-    if (progress) progress.style.transform = `scaleX(${amount})`
+    if (progress) root.style.setProperty('--site-scroll-progress', String(amount))
     if (reduced?.matches) return
 
     if (parallax) parallax.style.setProperty('--parallax-y', `${Math.min(900, Math.max(0, scrollY)) * .3}px`)

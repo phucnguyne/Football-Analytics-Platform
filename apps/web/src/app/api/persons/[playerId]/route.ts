@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import type { PlayerOptaSeason } from '@app/database'
+import type { PlayerOptaSeason, Prisma } from '@app/database'
 import { env } from '@/lib/env'
 import { getPlayerSeasonMetricsForTeam, apiFootballSeasonYear } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { eligibleSeasonPeers, getPositionalAverages, getRecordedPlayerSeason, optaComparisonMetrics } from '@/lib/player-seasons'
 import { getLineupPlayerProfile } from '@/lib/lineup-profiles'
+import { playerIdForPitchApiReference } from '@/lib/player-identity'
+import { LOCAL_PLAYER_ID_START } from '@app/database/src/player-identities'
 
 type OptaProfile = Pick<PlayerOptaSeason, 'exportedAt' | 'matchesPlayed' | 'minutesPlayed' | 'metrics'> & {
   team: string
@@ -17,30 +19,41 @@ export async function GET(
   { params }: { params: Promise<{ playerId: string }> }
 ) {
   const { playerId } = await params
-  const id = Number(playerId)
+  let id = Number(playerId)
   const identityOnly = req.nextUrl.searchParams.get('view') === 'identity'
 
   try {
     if (playerId.startsWith('lineup-')) {
       const profile = await getLineupPlayerProfile(playerId)
-      return profile ? NextResponse.json(profile, {
+      if (!profile) return NextResponse.json({ error: 'not found' }, { status: 404 })
+      const pitchId = /-(p_[A-Za-z0-9]+)$/.exec(playerId)?.[1]
+      const linked = pitchId ? await playerIdForPitchApiReference(pitchId) : null
+      if (linked === null) return NextResponse.json(profile, {
         headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
-      }) : NextResponse.json({ error: 'not found' }, { status: 404 })
+      })
+      id = linked
     }
-    if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: 'invalid id' }, { status: 400 })
+    if (/^p_[A-Za-z0-9]+$/.test(playerId)) {
+      const linked = await playerIdForPitchApiReference(playerId)
+      if (linked === null) return NextResponse.json({ error: 'not found' }, { status: 404 })
+      id = linked
+    }
+    if (!Number.isSafeInteger(id) || id <= 0 || id > 2_147_483_647) return NextResponse.json({ error: 'invalid id' }, { status: 400 })
 
-    const player = await prisma.player.findUnique({
-      where: { id },
-      include: {
-        teams: {
-          include: { team: true },
-          orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { from: { sort: 'desc', nulls: 'last' } }],
-        },
-        stats: !identityOnly,
-      }
-    })
+    const include = {
+      teams: {
+        include: { team: true },
+        orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }],
+      },
+      stats: !identityOnly,
+    } satisfies Prisma.PlayerInclude
+    const player = await prisma.player.findUnique({ where: { id }, include }) ??
+      await prisma.player.findUnique({ where: { footballDataId: id }, include })
 
     if (!player) {
+      if (id >= LOCAL_PLAYER_ID_START || playerId.startsWith('p_') || playerId.startsWith('lineup-')) {
+        return NextResponse.json({ error: 'not found' }, { status: 404 })
+      }
       // Proxy to upstream if not found in our DB
       const res = await fetch(
         `${env.FOOTBALL_DATA_API_URL}/persons/${playerId}`,
@@ -52,16 +65,18 @@ export async function GET(
     if (isPlaceholderPlayerName(player.name)) {
       return NextResponse.json({ error: 'not found' }, { status: 404 })
     }
+    id = player.id
+    const currentTeam = player.teams.find(({ to, rosterCurrent }) => to == null && rosterCurrent !== false)?.team
     if (identityOnly) {
-      const team = player.teams[0]?.team
+      const team = currentTeam
       return NextResponse.json({
         id: player.id, name: player.name, position: player.position, photo: player.photo,
+        pitchApiId: player.pitchApiId ?? undefined, footballDataId: player.footballDataId ?? undefined,
         team: team ? { id: team.id, name: team.name, shortName: team.shortName, crest: team.crest } : null,
       }, { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } })
     }
 
     const trustedStats = player.stats?.dataSource === 'REAL' ? player.stats : null
-    const currentTeam = player.teams.find(({ to }) => to === null)?.team
     const [recorded, [opta]] = await Promise.all([
       trustedStats ? null : getRecordedPlayerSeason(player, currentTeam?.id),
       prisma.$queryRaw<OptaProfile[]>`
@@ -99,11 +114,17 @@ export async function GET(
     const response = {
       id: player.id,
       name: player.name,
+      pitchApiId: player.pitchApiId ?? undefined,
+      footballDataId: player.footballDataId ?? undefined,
+      identitySource: player.pitchApiId && !player.footballDataId ? 'pitch-api' : undefined,
       position: player.position,
       dateOfBirth: player.dateOfBirth,
       nationality: player.nationality,
       shirtNumber: player.shirtNumber,
       photo: player.photo,
+      currentTeam: currentTeam ? {
+        id: currentTeam.id, name: currentTeam.name, shortName: currentTeam.shortName, crest: currentTeam.crest,
+      } : null,
       teams: player.teams.map(t => ({
         id: t.team.id,
         name: t.team.name,

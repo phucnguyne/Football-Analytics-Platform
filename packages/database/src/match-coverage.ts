@@ -1,6 +1,6 @@
 export const MATCH_COVERAGE_KEY = '__verifiedMatchCoverage'
 
-export type MatchDetailSource = 'api-football' | 'highlightly' | 'football-data.co.uk' | 'statsbomb-open-data'
+export type MatchDetailSource = 'api-football' | 'highlightly' | 'football-data.co.uk' | 'statsbomb-open-data' | 'pitch-api'
 export type MatchSide = 'home' | 'away'
 export type StatPair = Record<MatchSide, number | null>
 export const matchStatKeys = ['possession', 'shots', 'shotsOnTarget', 'corners', 'fouls', 'yellowCards', 'redCards'] as const
@@ -8,7 +8,8 @@ export type MatchStatValues = Partial<Record<(typeof matchStatKeys)[number], Sta
 export type MatchCards = Pick<MatchStatValues, 'yellowCards' | 'redCards'>
 
 export type CoverageTeam = { id: number; name: string; shortName?: string }
-export type CoveragePlayer = { id: number; name: string; shirtNumber?: number | null; position?: string | null }
+export type CoveragePlayerId = number | string
+export type CoveragePlayer = { id: CoveragePlayerId; name: string; shirtNumber?: number | null; position?: string | null }
 export type CoverageEvent = {
   eventType: 'goal' | 'booking' | 'sub'
   minute: number
@@ -22,7 +23,7 @@ export type CoverageEvent = {
   playerIn?: CoveragePlayer | null
   playerOut?: CoveragePlayer | null
 }
-export type CoverageBenchPlayer = Omit<CoveragePlayer, 'id'> & { id?: number }
+export type CoverageBenchPlayer = Omit<CoveragePlayer, 'id'> & { id?: CoveragePlayerId }
 export type CoverageLineup = { teamId: number; formation?: string; players: CoveragePlayer[]; bench?: CoverageBenchPlayer[] }
 export type CoverageShot = {
   id: string
@@ -52,6 +53,7 @@ export type MatchCoverage = {
   apiFootballFixture?: { id: number; fingerprint: string }
   highlightlyCheckedAt?: string
   apiFootballCheckedAt?: string
+  pitchApiCheckedAt?: string
   highlightlyBoxScore?: { fingerprint: string; checkedAt: string; expected: number; matched: number; complete: boolean }
   shots?: {
     source: 'understat-shots' | 'soccer-data-shots'
@@ -67,7 +69,8 @@ export type MatchCoverage = {
     players: { sourceId: string; playerId: number; teamId: number }[]
   }
   soccerDataTouchChecks?: { fingerprint: string; unavailable: Record<string, string> }
-  pitchApiHeatmap?: { fingerprint: string; matchId: string; expectedPlayers: number; matchedPlayers: number }
+  soccerDataShotMapCheck?: { fingerprint: string; checkedAt: string }
+  pitchApiHeatmap?: { fingerprint: string; matchId: string; expectedPlayers: number; matchedPlayers: number; checkedAt?: string }
 }
 
 const clubAliases: Record<string, string> = {

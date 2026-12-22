@@ -114,16 +114,19 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
     where: { teams: { some: { teamId, to: null } } },
     select: {
       id: true, name: true, position: true, shirtNumber: true, photo: true, nationality: true, apiFootballId: true,
-      teams: { where: { teamId, to: null, shirtNumber: { not: null } }, orderBy: { from: { sort: "desc", nulls: "last" } },
-        take: 1, select: { shirtNumber: true } },
+      pitchApiId: true, footballDataId: true,
+      teams: { where: { teamId, to: null }, orderBy: [{ rosterCurrent: "desc" }, { from: { sort: "desc", nulls: "last" } }],
+        take: 1, select: { shirtNumber: true, rosterCurrent: true } },
     },
     orderBy: { name: "asc" },
   }) : [];
   const localById = new Map(localRoster.map((player) => [player.id, player]));
-  const officialRoster = officialSquad(official.team);
+  const localByOfficialId = new Map(localRoster.filter(player => player.footballDataId != null).map(player => [player.footballDataId, player.id]));
+  const officialRoster = officialSquad(official.team).map(player => ({ ...player, id: localByOfficialId.get(player.id) ?? player.id }));
   // Seeded placeholder names should not be shown as a real roster.
   const knownPlayers = localRoster.filter((player) => !isPlaceholderPlayerName(player.name));
-  const roster: FootballDataPerson[] = officialRoster.length ? [...officialRoster] : [...knownPlayers];
+  const roster: FootballDataPerson[] = officialRoster.length ? [...officialRoster]
+    : knownPlayers.filter((player) => player.teams?.[0]?.rosterCurrent !== false);
   const team = official.team ?? localTeam;
 
   if (!team || (roster.length === 0 && official.status !== 200 && official.status !== 404)) {
@@ -133,11 +136,12 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
     };
   }
 
-  const officialNames = new Set(officialRoster.map(({ name }) => normalizePlayerSearchName(name)));
+  const officialNames = new Set(roster.map(({ name }) => normalizePlayerSearchName(name)));
   const officialIds = new Set(officialRoster.map(({ id }) => id));
-  const supplemental = officialRoster.length ? knownPlayers.filter((player) =>
-    !officialIds.has(player.id) && !officialNames.has(normalizePlayerSearchName(player.name)),
-  ) : [];
+  const rosterIds = new Set(roster.map(({ id }) => id));
+  const supplemental = knownPlayers.filter((player) =>
+    !rosterIds.has(player.id) && !officialNames.has(normalizePlayerSearchName(player.name)),
+  );
   const candidates = [...roster, ...supplemental];
   if (!searchPlayerNames(candidates, query).length) return { data: { players: [] }, cache: "short" };
 
@@ -159,7 +163,8 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
     profiles.set(id, linked);
   }
 
-  roster.push(...supplemental.filter(({ id }) => profiles.get(id)?.length === 1));
+  roster.push(...supplemental.filter(player => profiles.get(player.id)?.length === 1 ||
+    (player.pitchApiId && player.teams?.[0]?.rosterCurrent !== false)));
   const ranked = searchPlayerNames(roster, query);
   const additionalPositions = await getStoredPositions(ranked.filter(({ id }) => !localById.has(id)));
 
@@ -207,7 +212,7 @@ async function findPlayerIds(name: string, limit: number, competition?: Competit
       JOIN team_seasons ts ON ts."teamId" = pt."teamId"
       JOIN seasons s ON s.id = ts."seasonId"
       JOIN leagues l ON l.id = s."leagueId"
-      WHERE pt."playerId" = p.id AND pt."to" IS NULL AND s."isCurrent"
+      WHERE pt."playerId" = p.id AND pt."to" IS NULL AND pt."rosterCurrent" AND s."isCurrent"
         AND (l.id = ${competition.id} OR l.name = ${competition.name})
     )` : Prisma.empty;
   const contains = words.map((word) => Prisma.sql`search_name LIKE ${`%${escapeSearchTerm(word)}%`}`);
@@ -283,7 +288,7 @@ export async function searchPlayers({
 
   const league = getCompetition(competition ?? null);
   const membership: Prisma.PlayerTeamWhereInput | undefined = league ? {
-    to: null, team: { seasons: { some: { season: {
+    to: null, rosterCurrent: true, team: { seasons: { some: { season: {
       isCurrent: true, league: { OR: [{ id: league.id }, { name: league.name }] },
     } } } },
   } : undefined;
@@ -309,7 +314,7 @@ export async function searchPlayers({
       apiFootballId: true,
       teams: {
         where: membership,
-        orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+        orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
         take: 1,
         select: {
           team: {

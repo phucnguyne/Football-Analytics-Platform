@@ -4,7 +4,8 @@ import type { Position } from '@app/database'
 import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
-import { completeCoachProfile } from '@/lib/coach-profile'
+import { nameKey, resolveOfficialRosterIds } from '@app/database/src/player-identities'
+import { appointmentStart, completeCoachProfile, readCoachProfile } from '@/lib/coach-profile'
 import {
   apiFootballPlayerNameMatches,
   getApiFootballLeagueId,
@@ -28,6 +29,7 @@ export async function GET(
       where: { id },
       include: {
         players: {
+          where: { to: null, rosterCurrent: true },
           include: { player: true },
         },
       },
@@ -44,14 +46,17 @@ export async function GET(
       )
       if (!res.ok) return NextResponse.json({ error: 'upstream error' }, { status: res.status })
       const data: FootballDataTeamDetail = await res.json()
-      return NextResponse.json({ ...data, coach: completeCoachProfile(id, data.coach) })
+      const coach = completeCoachProfile(id, data.coach)
+      const apiTeam = await getApiFootballTeamAndSquad(data.name, undefined, undefined, coach).catch(() => null)
+      return NextResponse.json({ ...data, coach: completeCoachProfile(id, data.coach, apiTeam?.coach) })
     }
 
     const knownPlayers = team.players.filter(({ player }) => !isPlaceholderPlayerName(player.name))
     const dbPlayers = knownPlayers.map(({ player }) => player)
+    const localByOfficialId = new Map(dbPlayers.filter(player => player.footballDataId != null).map(player => [player.footballDataId, player.id]))
     const needsLiveSquad = !knownPlayers.length || knownPlayers.length !== team.players.length
 
-    // Always fetch from football-data.org for coach + fresh squad
+    // Read the primary coach and squad, then reconcile dated appointments.
     let externalData: FootballDataTeamDetail | null = null
     try {
       const res = await fetch(
@@ -61,19 +66,39 @@ export async function GET(
           next: { revalidate: 3600 },
         }
       )
-      if (res.ok) externalData = await res.json() as FootballDataTeamDetail
+      if (res.ok) {
+        const data: FootballDataTeamDetail = await res.json()
+        if (data.id === id) externalData = data
+      }
     } catch {
       console.warn(`[TeamRoute] Could not reach football-data for team ${teamId}`)
     }
 
+    const stored = team.profileSnapshot && typeof team.profileSnapshot === 'object' && !Array.isArray(team.profileSnapshot)
+      ? team.profileSnapshot : {}
+    const savedCoach = readCoachProfile(team.coachProfile)
+    const syncedCoach = readCoachProfile(stored.coach)
+    const previousCoach = !savedCoach || appointmentStart(syncedCoach) > appointmentStart(savedCoach) ? syncedCoach : savedCoach
+    const primaryCoach = externalData?.coach ?? syncedCoach
     const externalSquad: FootballDataPerson[] = externalData?.squad ?? externalData?.players ?? []
     const playerPhotos = new Map(dbPlayers.map((player) => [player.id, player.photo]))
     const domesticCode = externalData?.runningCompetitions?.find(({ code }) =>
       code && code !== 'CL' && code !== 'WC' && getApiFootballLeagueId(code),
     )?.code
     const apiTeam = await getApiFootballTeamAndSquad(
-      team.name, undefined, domesticCode ? getApiFootballLeagueId(domesticCode) : undefined, externalData?.coach,
+      team.name, undefined, domesticCode ? getApiFootballLeagueId(domesticCode) : undefined, completeCoachProfile(id, primaryCoach, undefined, previousCoach),
     ).catch(() => null)
+    const coach = completeCoachProfile(id, primaryCoach, apiTeam?.coach, previousCoach)
+    if (coach) {
+      // Preserve the latest dated appointment when either provider is temporarily unavailable.
+      const previous = team.coachProfile == null ? null : JSON.stringify(team.coachProfile)
+      const updated = JSON.stringify(coach)
+      await prisma.$executeRaw`
+        UPDATE teams SET "coachProfile" = ${updated}::jsonb
+        WHERE id = ${id} AND "coachProfile" IS NOT DISTINCT FROM ${previous}::jsonb
+          AND "coachProfile" IS DISTINCT FROM ${updated}::jsonb
+      `.catch(() => undefined)
+    }
     const apiSquad = apiTeam?.players
     const externalSquadWithPhotos = externalSquad.map((player) => {
       const apiPlayer = apiSquad?.find((candidate) =>
@@ -81,12 +106,12 @@ export async function GET(
       )
       return {
         ...player,
-        photo: apiPlayer?.photo ?? player.photo ?? playerPhotos.get(player.id) ?? null,
+        photo: apiPlayer?.photo ?? player.photo ?? playerPhotos.get(localByOfficialId.get(player.id) ?? player.id) ?? null,
       }
     })
 
     // If DB has placeholder names, upsert real names from external API in background
-    if (needsLiveSquad && externalSquadWithPhotos.length > 0) {
+    if (!team.profileFetchedAt && needsLiveSquad && externalSquadWithPhotos.length > 0) {
       // Fire-and-forget upsert so future requests use real names
       upsertSquadInBackground(id, externalSquadWithPhotos).catch(err =>
         console.warn('[TeamRoute] Background squad upsert failed:', err)
@@ -97,21 +122,32 @@ export async function GET(
       id: pt.player.id,
       name: pt.player.name,
       position: pt.player.position,
-      photo: apiSquad?.find((player) =>
+      photo: (pt.player.pitchApiId ? pt.player.photo : null) ?? apiSquad?.find((player) =>
         apiFootballPlayerNameMatches(player.name, pt.player.name),
       )?.photo ?? pt.player.photo,
       dateOfBirth: pt.player.dateOfBirth?.toISOString()?.split('T')[0] ?? null,
       nationality: pt.player.nationality,
       shirtNumber: pt.shirtNumber ?? pt.player.shirtNumber,
     }))
+    const officialSquad = externalSquadWithPhotos.map(player => ({ ...player, id: localByOfficialId.get(player.id) ?? player.id }))
+    const officialIds = new Set(officialSquad.map(player => player.id))
+    const officialNames = new Set(officialSquad.map(player => nameKey(player.name)))
+    const pitchOnlyIds = new Set(dbPlayers.filter(player => player.pitchApiId && player.footballDataId == null).map(player => player.id))
+    const supplementalSquad = dbSquad.filter(player => pitchOnlyIds.has(player.id) && !officialIds.has(player.id) && !officialNames.has(nameKey(player.name)))
 
     return NextResponse.json({
       ...toTeamResponse(team),
-      crest: team.crest ?? externalData?.crest ?? null,
-      coach: completeCoachProfile(id, externalData?.coach, apiTeam?.coach),
-      clubColors: externalData?.clubColors ?? null,
+      name: externalData?.name ?? team.name,
+      shortName: externalData?.shortName ?? team.shortName,
+      crest: externalData?.crest ?? team.crest ?? null,
+      founded: externalData?.founded ?? team.founded,
+      venue: externalData?.venue ?? team.venue,
+      address: externalData?.address ?? (typeof stored.address === 'string' ? stored.address : null),
+      website: externalData?.website ?? (typeof stored.website === 'string' ? stored.website : null),
+      coach,
+      clubColors: externalData?.clubColors ?? (typeof stored.clubColors === 'string' ? stored.clubColors : null),
       homeStadium: apiTeam?.stadium,
-      squad: externalSquadWithPhotos.length > 0 ? externalSquadWithPhotos : dbSquad,
+      squad: officialSquad.length > 0 ? [...officialSquad, ...supplementalSquad] : dbSquad,
     })
   } catch (error) {
     console.error('Error fetching team:', error)
@@ -124,47 +160,52 @@ async function upsertSquadInBackground(teamId: number, squad: FootballDataPerson
   for (const p of squad) {
     if (!p.id || !p.name) continue
     const positionMap: Record<string, Position> = {
-      Goalkeeper: 'GOALKEEPER', Defender: 'DEFENDER',
-      Midfielder: 'MIDFIELDER', Forward: 'FORWARD',
+      Goalkeeper: 'GOALKEEPER', Defender: 'DEFENDER', Defence: 'DEFENDER',
+      Midfielder: 'MIDFIELDER', Midfield: 'MIDFIELDER', Forward: 'FORWARD',
       Offence: 'FORWARD',
     }
     const position = positionMap[p.position ?? ''] ?? 'MIDFIELDER'
 
     try {
-      await prisma.player.upsert({
-        where: { id: p.id },
-        update: {
-          name: p.name,
-          nationality: p.nationality ?? null,
-          dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null,
-          photo: p.photo ?? undefined,
-          shirtNumber: p.shirtNumber ?? null,
-        },
-        create: {
-          id: p.id,
-          name: p.name,
-          position,
-          nationality: p.nationality ?? null,
-          dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null,
-          photo: p.photo ?? null,
-          shirtNumber: p.shirtNumber ?? null,
-        },
-      })
-
-      const existing = await prisma.playerTeam.findFirst({
-        where: { playerId: p.id, teamId },
-        select: { id: true },
-      })
-      if (existing) {
-        await prisma.playerTeam.update({
-          where: { id: existing.id },
-          data: { shirtNumber: p.shirtNumber ?? null },
+      await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1725304)`
+        const ids = await resolveOfficialRosterIds(tx, [{ teamId, player: { id: p.id, name: p.name, position,
+          dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null } }])
+        const localId = ids.get(p.id) ?? p.id
+        await tx.player.upsert({
+          where: { id: localId },
+          update: {
+            name: p.name,
+            nationality: p.nationality ?? null,
+            dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null,
+            photo: p.photo ?? undefined,
+            shirtNumber: p.shirtNumber ?? null,
+          },
+          create: {
+            id: localId,
+            name: p.name,
+            position,
+            nationality: p.nationality ?? null,
+            dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null,
+            photo: p.photo ?? null,
+            shirtNumber: p.shirtNumber ?? null,
+          },
         })
-      } else {
-        await prisma.playerTeam.create({
-          data: { playerId: p.id, teamId, shirtNumber: p.shirtNumber ?? null },
+        const existing = await tx.playerTeam.findFirst({
+          where: { playerId: localId, teamId, to: null },
+          select: { id: true },
         })
-      }
+        if (existing) {
+          await tx.playerTeam.update({
+            where: { id: existing.id },
+            data: { shirtNumber: p.shirtNumber ?? null, rosterCurrent: true },
+          })
+        } else {
+          await tx.playerTeam.create({
+            data: { playerId: localId, teamId, shirtNumber: p.shirtNumber ?? null },
+          })
+        }
+      })
     } catch (e) {
       // Non-fatal: log and continue to next player
       console.warn(`[TeamRoute] Could not upsert player ${p.id} (${p.name}):`, e)

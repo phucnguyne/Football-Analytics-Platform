@@ -4,7 +4,7 @@ import { dataSourceFor } from '@/lib/data-source'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import { useTranslations } from 'next-intl'
 import { isGoalkeeper, normalizeRadarMetric, playerMetricValue, playerRadarMetrics, type PlayerMetricValues } from '@/lib/player-metrics'
-import React, { memo } from "react";
+import React, { memo, useState } from "react";
 import {
   Radar,
   RadarChart,
@@ -41,6 +41,7 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
 }: PlayerRadarProps) {
   const t = useTranslations('Player')
   const metric = useTranslations('PlayerMetrics')
+  const [chartWidth, setChartWidth] = useState(0)
   const goalkeeper = isGoalkeeper(position)
   const averageLabel = t('radarAverage', { position: goalkeeper ? metric('goalkeeper') : position })
   const data = playerRadarMetrics(goalkeeper).flatMap((key) => {
@@ -52,6 +53,16 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
       originalPlayer: Number(value.toFixed(2)), originalAvg: peer }]
   }).slice(0, 8)
   const showAverage = data.filter(({ average }) => average !== null).length >= 3
+  const compact = chartWidth > 0 && chartWidth < 480
+  const tickSize = compact ? 18 : 8
+  const fontSize = 11
+  // Center the narrow chart's labels and reserve horizontal room at each axis.
+  const outerRadius = compact ? Math.max(24, data.reduce((radius, { subject }, index) => {
+    const horizontal = Math.abs(Math.sin(2 * Math.PI * index / data.length))
+    if (horizontal < 0.001) return radius
+    const labelHalfWidth = subject.length * fontSize * 0.35
+    return Math.min(radius, (chartWidth / 2 - labelHalfWidth - 8) / horizontal - tickSize)
+  }, chartWidth / 3)) : '70%'
 
   const CustomTooltip = ({
     active,
@@ -89,12 +100,13 @@ export const PlayerRadarChart = memo(function PlayerRadarChart({
         {typeof playerStats?.matchesPlayed === 'number' && t('mapCoverage', { count: playerStats.matchesPlayed })}
       </p>}
       {data.length >= 3 ? <div className="h-[340px] w-full min-w-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <RadarChart cx="50%" cy="50%" outerRadius="70%" data={data}>
+        <ResponsiveContainer width="100%" height="100%" onResize={setChartWidth}>
+          <RadarChart cx="50%" cy="50%" outerRadius={outerRadius} data={data}>
             <PolarGrid stroke="currentColor" className="text-border" />
             <PolarAngleAxis
               dataKey="subject"
-              tick={{ fill: "currentColor", fontSize: 11 }}
+              tickSize={tickSize}
+              tick={{ fill: "currentColor", fontSize, ...(compact && { textAnchor: 'middle' }) }}
               className="text-muted-foreground font-medium"
             />
             <PolarRadiusAxis

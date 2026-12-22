@@ -8,7 +8,7 @@ export function useTeams(leagueId: string, seasonId?: string) {
     enabled: !!leagueId,
     staleTime: 5 * 60 * 1000,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: !seasonId,
   })
 }
 
@@ -18,5 +18,7 @@ export function useTeam(teamId: string) {
     queryFn: () => getTeam(teamId),
     enabled: !!teamId,
     staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 15 * 60 * 1000,
   })
 }

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
 import React, { memo, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { FootballDataMatchEvent } from "@/types/TypesBarrel";
+import type { FootballDataMatchEvent, MatchStatistics } from "@/types/football-data";
 
 interface ShotPoint {
   teamId: number | null;
@@ -38,6 +38,7 @@ interface ShotMapProps {
   awayTeam: { id: number; name: string; shortName?: string };
   /** Legacy prop — ignored when StatsBomb data is available */
   events?: FootballDataMatchEvent[];
+  teamShots?: MatchStatistics['shots'];
 }
 
 export const ShotMap = memo(function ShotMap({
@@ -45,6 +46,7 @@ export const ShotMap = memo(function ShotMap({
   homeTeam,
   awayTeam,
   events = [],
+  teamShots,
 }: ShotMapProps) {
   const t = useTranslations('Match')
   // Fetch StatsBomb shot data from the new /api/matches/[id]/shots route
@@ -78,12 +80,13 @@ export const ShotMap = memo(function ShotMap({
           const y = event.y ?? 0
           const scale = x <= 1 && y <= 1 ? 100 : 1
           const isGoal = event.type === "GOAL" || event.type === "PENALTY_GOAL" || event.eventType === "goal"
+          const playerId = event.scorer?.id ?? event.player?.id
           return {
             x: x * scale, y: y * scale, xG: null, isGoal,
             teamId: event.team?.id ?? null,
             outcome: isGoal ? "Goal" : null,
             player: event.scorer?.name ?? event.player?.name ?? null,
-            playerId: event.scorer?.id ?? event.player?.id ?? null,
+            playerId: typeof playerId === 'number' ? playerId : null,
             minute: event.minute ?? 0,
           }
         }),
@@ -102,6 +105,10 @@ export const ShotMap = memo(function ShotMap({
 
   const homeShots = shots.filter(({ teamId }) => teamId === homeTeam.id);
   const awayShots = shots.filter(({ teamId }) => teamId === awayTeam.id);
+  const statsHome = teamShots?.home
+  const statsAway = teamShots?.away
+  const shotTotalsDiffer = sbData?.available && statsHome != null && statsAway != null &&
+    (statsHome !== homeShots.length || statsAway !== awayShots.length)
   const provider = sbData?.source === 'soccer-data-shots' ? 'Soccer Data'
     : sbData?.source === 'statsbomb-open-data' ? 'StatsBomb' : sbData?.source === 'understat-shots' ? 'Understat' : undefined
   const primaryXg = (shot: ShotPoint) => sbData?.xgModel ? shot.xG : shot.providerXg ?? null
@@ -171,6 +178,11 @@ export const ShotMap = memo(function ShotMap({
           </div>
         </div>
       </div>
+
+      {shotTotalsDiffer && <p className="text-xs text-muted-foreground">
+        {t('shotTotalsDiffer', { statsHome, statsAway,
+          mapHome: homeShots.length, mapAway: awayShots.length })}
+      </p>}
 
       {/* Team labels */}
       <div className="flex justify-between text-sm font-semibold">

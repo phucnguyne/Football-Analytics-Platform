@@ -41,6 +41,8 @@ type MatchStats = MatchStatistics & {
 type SupplementalDetails = {
   events: FootballDataMatchEvent[];
   lineups?: { teamId: number; formation?: string; players: FootballDataLineupPlayer[]; bench?: FootballDataBenchPlayer[] }[];
+  eventSource?: string;
+  lineupSource?: string;
 };
 
 function isLive(status: string | undefined) {
@@ -237,7 +239,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
 
       <Container className="py-6 sm:py-8">
       <Suspense><SharedPrediction /></Suspense>
-      {positiveId && <MatchPredictionForm key={id} matchId={Number(id)} open={beforeKickoff}
+      {positiveId && <MatchPredictionForm key={id} matchId={Number(id)} open={beforeKickoff} matchStatus={status}
         homeName={match.homeTeam.shortName || match.homeTeam.name} awayName={match.awayTeam.shortName || match.awayTeam.name} />}
       {beforeKickoff && match.prediction && (
         <AlgorithmicPrediction prediction={match.prediction} inputs={match.predictionInputs} homeTeamName={match.homeTeam.shortName || match.homeTeam.name} awayTeamName={match.awayTeam.shortName || match.awayTeam.name} />
@@ -261,12 +263,12 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
           {hasStarted && !hasStatistics && !loadingStats && (
             <p role="status" className="text-sm text-muted-foreground">{t(statsFailed ? "statisticsLoadFailed" : "statisticsUnavailable")}</p>
           )}
-          {timeline.length > 0 && <MatchEvents events={timeline} />}
+          {timeline.length > 0 && <MatchEvents events={timeline} source={supplements?.eventSource} />}
           {hasForm && <MatchForm teams={form} />}
           {stats?.momentum && stats.momentum.length > 0 && (
             <MomentumGraph momentum={stats.momentum} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
-          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} />}
+          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} teamShots={matchStatistics?.shots} />}
           {tactics?.available && <TacticalInsights data={tactics} />}
           {positiveId && status && <MatchInsight matchId={id} status={status} />}
           {isError && <p role="status" className="text-sm text-muted-foreground">{t("refreshDelayed")}</p>}
@@ -283,7 +285,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
           {positiveId && <MatchComments matchId={id} />}
         </aside>
       </div>
-      {lineups.length > 0 && <MatchLineups teams={lineups} />}
+      {lineups.length > 0 && <MatchLineups teams={lineups} source={supplements?.lineupSource} />}
       </Container>
     </>
   );

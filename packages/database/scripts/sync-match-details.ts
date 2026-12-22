@@ -8,6 +8,7 @@ import { highlightlyClient, highlightlyCoverage, highlightlyLeagueName, matchesH
 import { fixtureFingerprint, matchCoverageCounts, readMatchCoverage, type MatchCoverage, type HighlightlyFixtureLink } from '../src/match-coverage'
 import { saveMatchCoverage } from '../src/save-match-coverage'
 import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
+import { matchesPitchFixture, pitchApiClient, pitchApiEvents, pitchApiLineups, type PitchEvents, type PitchLineups } from '../src/pitch-api-match-details'
 
 const argument = (name: string) => process.argv.find((value) => value.startsWith(`--${name}=`))?.slice(name.length + 3)
 const source = argument('source') ?? 'archive'
@@ -20,6 +21,7 @@ const write = process.argv.includes('--write')
 const watch = process.argv.includes('--watch')
 const currentSeason = process.argv.includes('--current-season')
 const latestFirst = process.argv.includes('--latest-first')
+const retryIncomplete = process.argv.includes('--retry-incomplete')
 const extended = process.argv.includes('--extended')
 const budget = Number(argument('requests') ?? 80)
 const db = new PrismaClient()
@@ -72,11 +74,13 @@ function hasCards(coverage: MatchCoverage) {
 async function runCycle() {
   const key = process.env.HIGHLIGHTLY_API_KEY
   if (source === 'highlightly' && !key) throw new Error('HIGHLIGHTLY_API_KEY is required for Highlightly')
+  const pitchKey = process.env.PITCH_API_KEY?.trim()
+  if (source === 'pitch-api' && !pitchKey) throw new Error('PITCH_API_KEY is required for PitchAPI')
   const scheduledRunId = write && source === 'highlightly' && process.env.GITHUB_EVENT_NAME === 'schedule'
     ? process.env.GITHUB_RUN_ID : undefined
 
   const fixtures = await db.match.findMany({
-    where: { status: 'FINISHED', score: { isNot: null }, ...(league && { league: { name: { equals: league, mode: 'insensitive' } } }),
+    where: { status: 'FINISHED', score: { isNot: null }, ...((league || source === 'pitch-api') && { league: { name: { equals: league ?? 'Premier League', mode: 'insensitive' } } }),
       ...(year ? { season: { year } } : (currentSeason || watch) && !matchId ? { season: { isCurrent: true } } : {}),
       ...(matchId && { id: matchId }), ...(matchday && { matchday }) },
     select: {
@@ -87,7 +91,7 @@ async function runCycle() {
     orderBy: [{ utcDate: latestFirst ? 'desc' : 'asc' }, { id: 'asc' }],
   })
   const groups = new Map<string, typeof fixtures>()
-  const checkedKey = source === 'highlightly' ? 'highlightlyCheckedAt' : 'apiFootballCheckedAt'
+  const checkedKey = source === 'highlightly' ? 'highlightlyCheckedAt' : source === 'pitch-api' ? 'pitchApiCheckedAt' : 'apiFootballCheckedAt'
   const now = Date.now()
   for (const fixture of fixtures) {
     const age = now - +fixture.utcDate
@@ -95,23 +99,25 @@ async function runCycle() {
     const saved = readMatchCoverage(fixture.rawData)
     const fields = matchCoverageCounts(saved)
     const covered = source === 'archive' ? fields.statistics && (!extended || hasCards(saved))
+      : source === 'pitch-api' ? fields.events && fields.lineups && (!extended || hasBench(saved))
       : fields.statistics && fields.events && fields.lineups && (!extended || (hasBench(saved) && hasCards(saved)))
     const retryInterval = age < 24 * HOUR ? 30 * 60_000 : 12 * HOUR
     const checkedRecently = source !== 'archive' && now - Date.parse(saved[checkedKey] ?? '') < retryInterval
-    if (!fixture.season || (!matchId && (covered || checkedRecently))) continue
+    if (!fixture.season || (!matchId && (covered || (checkedRecently && !retryIncomplete)))) continue
     const group = `${fixture.league.name}:${fixture.season.year}`
     const rows = groups.get(group) ?? []
     rows.push(fixture)
     groups.set(group, rows)
   }
 
-  const requests = analyticsRequests(budget, source === 'api-football' ? 6500 : 0)
+  const requests = analyticsRequests(budget, source === 'api-football' ? 6500 : source === 'pitch-api' ? 300 : 0)
   const highlightly = source === 'highlightly' && key ? highlightlyClient(key, requests.request) : null
   const webEnvPath = new URL('../../../apps/web/.env', import.meta.url)
   const webEnv = source === 'api-football' && existsSync(webEnvPath) ? parse(readFileSync(webEnvPath)) : {}
   const apiKey = process.env.API_FOOTBALL_API_KEY || webEnv.API_FOOTBALL_API_KEY
   if (source === 'api-football' && !apiKey) throw new Error('API_FOOTBALL_API_KEY is required for API-Football')
   const apiFootball = source === 'api-football' && apiKey ? apiFootballMatchClient(apiKey, requests.request) : null
+  const pitchApi = source === 'pitch-api' && pitchKey ? pitchApiClient(pitchKey, requests.request) : null
 
   const enriched = new Set<number>()
   let batchEnabled = true
@@ -158,6 +164,28 @@ async function runCycle() {
             ...(!hasStats && { statistics: { source, values } }),
             ...(haveCardCounts && { discipline: { source, values: { yellowCards, redCards } } }),
           })
+        }
+      } else if (pitchApi) {
+        if (group.league.name !== 'Premier League') continue
+        const list = await pitchApi.premierLeagueFixtures(season)
+        const lastChecked = (fixture: Fixture) => Date.parse(savedById.get(fixture.id)?.pitchApiCheckedAt ?? '') || 0
+        for (const fixture of rows.sort((a, b) => lastChecked(a) - lastChecked(b))) {
+          const matches = list.filter(candidate => matchesPitchFixture(fixture, candidate))
+          if (matches.length === 1) {
+            const match = matches[0]
+            const path = `/matches/${encodeURIComponent(match.id)}`
+            const saved = savedById.get(fixture.id) ?? {}
+            const fields = matchCoverageCounts(saved)
+            if (matchId || !fields.events) {
+              const events = await pitchApi.get<PitchEvents>(`${path}/events`)
+              await save(fixture, pitchApiEvents(fixture, match, events))
+            }
+            if (matchId || !fields.lineups || (extended && !hasBench(saved))) {
+              const lineups = await pitchApi.get<PitchLineups>(`${path}/lineups`)
+              await save(fixture, pitchApiLineups(fixture, match, lineups))
+            }
+          }
+          await save(fixture, { pitchApiCheckedAt: new Date().toISOString() })
         }
       } else if (highlightly) {
         const linkFor = (fixture: Fixture) => {
@@ -345,13 +373,14 @@ async function runCycle() {
 }
 
 async function run() {
-  if (!['archive', 'highlightly', 'api-football'].includes(source) ||
+  if (!['archive', 'highlightly', 'api-football', 'pitch-api'].includes(source) ||
+    (source === 'pitch-api' && league !== undefined && league.toLowerCase() !== 'premier league') ||
     (year !== undefined && (!Number.isInteger(year) || year < 1992)) ||
     (matchId !== undefined && (!Number.isSafeInteger(matchId) || matchId < 1)) ||
     (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1)) ||
     (recentHours !== undefined && (!Number.isSafeInteger(recentHours) || recentHours < 1)) ||
     !Number.isInteger(budget) || budget < 1 || (watch && !write)) {
-    throw new Error('Use --source=archive|highlightly|api-football, optional --match, --matchday, --league, --season, --current-season, --latest-first, --recent-hours, --requests, --write, --watch (with --write)')
+    throw new Error('Use --source=archive|highlightly|api-football|pitch-api, optional --match, --matchday, --league, --season, --current-season, --latest-first, --recent-hours, --retry-incomplete, --requests, --write, --watch (with --write)')
   }
   do {
     let delay = HOUR

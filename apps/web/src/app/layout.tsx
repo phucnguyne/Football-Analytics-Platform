@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers'
 import { NextIntlClientProvider } from 'next-intl'
 import { getLocale, getMessages, getTranslations } from 'next-intl/server'
 import { Inter, JetBrains_Mono } from 'next/font/google'
+import Script from 'next/script'
 import '@/styles/app.css'
 import { Providers } from './providers'
 import { Header } from '@/components/navigation/Header'
@@ -77,7 +78,7 @@ export default async function RootLayout({
           </Providers>
         </NextIntlClientProvider>
         <Toaster />
-        <script src="/scroll-motion.js?v=3" nonce={nonce} defer />
+        <Script src="/scroll-motion.js?v=4" nonce={nonce} strategy="afterInteractive" />
       </body>
     </html>
   )

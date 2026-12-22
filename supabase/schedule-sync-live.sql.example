@@ -5,16 +5,31 @@ select vault.create_secret('https://YOUR_PROJECT_REF.supabase.co', 'project_url'
 select vault.create_secret('YOUR_SUPABASE_PUBLISHABLE_KEY', 'publishable_key');
 select vault.create_secret('YOUR_RANDOM_SYNC_SECRET', 'sync_secret');
 
--- If this job already exists, remove it before recreating it with the API key header.
-select cron.unschedule('sync-live-matches-every-minute')
-where exists (
-  select 1 from cron.job where jobname = 'sync-live-matches-every-minute'
-);
-
+-- Keep the existing job name so cron.schedule updates an installed job in place.
+-- Keep a one-minute baseline for kickoff, recovery and push retries. While a
+-- match is live, cap accelerated polls at six 25-fixture provider batches per
+-- minute, leaving capacity for other users of the football-data.org key.
 select cron.schedule(
   'sync-live-matches-every-minute',
-  '* * * * *',
+  '10 seconds',
   $$
+    with candidates as (
+      select status
+      from public.matches
+      where "utcDate" between (statement_timestamp() at time zone 'UTC') - interval '48 hours'
+        and (statement_timestamp() at time zone 'UTC') + interval '3 minutes'
+        and (
+          status in ('SCHEDULED', 'TIMED', 'IN_PLAY', 'PAUSED', 'SUSPENDED')
+          or (status = 'FINISHED' and "lastUpdated" >= (statement_timestamp() at time zone 'UTC') - interval '12 minutes')
+        )
+    ), cadence as (
+      select coalesce(bool_or(status in ('IN_PLAY', 'PAUSED')), false) as playing,
+        case when count(*) <= 25 then 1
+             when count(*) <= 50 then 2
+             when count(*) <= 75 then 3
+             else 6 end as ticks
+      from candidates
+    )
     select net.http_post(
       url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url')
         || '/functions/v1/sync-live',
@@ -24,7 +39,18 @@ select cron.schedule(
         'x-sync-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'sync_secret')
       ),
       body := jsonb_build_object('source', 'supabase-cron')
-    );
+    )
+    from cadence
+    where extract(second from statement_timestamp()) < 10
+      or (
+        playing
+        and mod(floor(extract(second from statement_timestamp()) / 10)::integer, ticks) = 0
+        -- Stop acceleration if the preceding complete poll did not succeed.
+        and exists (
+          select 1 from public.live_feed_state
+          where id = 1 and "providerCheckedAt" >= statement_timestamp() - (ticks * 10 + 6) * interval '1 second'
+        )
+      );
   $$
 );
 

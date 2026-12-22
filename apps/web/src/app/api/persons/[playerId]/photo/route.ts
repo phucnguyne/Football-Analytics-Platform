@@ -15,7 +15,7 @@ type PhotoPlayer = {
   teamId?: number
 }
 
-const photoHosts = new Set(['media.api-sports.io', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'images.football-data.org'])
+const photoHosts = new Set(['media.api-sports.io', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'images.football-data.org', 'cdn.pitchapi.dev'])
 
 // Cross-checked with API-Football profiles by name and date of birth.
 const verifiedPortraits = new Map([
@@ -50,7 +50,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const local = await prisma.player.findUnique({
       where: { id }, select: {
         name: true, photo: true, dateOfBirth: true, apiFootballId: true,
-        teams: { where: { to: null }, select: { teamId: true }, take: 1,
+        teams: { where: { to: null, rosterCurrent: true }, select: { teamId: true }, take: 1,
           orderBy: [{ from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }] },
       },
     })

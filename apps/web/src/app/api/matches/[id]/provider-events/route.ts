@@ -38,6 +38,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({
       available, events, lineups, fixtureId: match.apiFootballId,
       source: saved.events?.source ?? saved.lineups?.source,
+      eventSource: saved.events?.source, lineupSource: saved.lineups?.source,
     }, {
       headers: { 'Cache-Control': available && match.status === 'FINISHED'
         ? 'public, s-maxage=60, stale-while-revalidate=300' : 'no-store' },

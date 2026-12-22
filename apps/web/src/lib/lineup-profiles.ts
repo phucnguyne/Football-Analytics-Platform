@@ -1,12 +1,14 @@
 import prisma from '@app/database/src/client'
-import { readMatchCoverage, type CoverageBenchPlayer, type MatchCoverage } from '@app/database/src/match-coverage'
+import { fixtureFingerprint, readMatchCoverage, type CoverageBenchPlayer, type CoverageFixture, type MatchCoverage } from '@app/database/src/match-coverage'
 import { apiFootballPlayerNameMatches } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 
 const maxDatabaseId = 2_147_483_647
 
-export async function linkSavedLineups(match: { id: number; utcDate: Date }, lineups: NonNullable<MatchCoverage['lineups']>) {
-  const memberships = await prisma.playerTeam.findMany({
+export async function linkSavedLineups(match: CoverageFixture & { rawData: unknown }, lineups: NonNullable<MatchCoverage['lineups']>) {
+  const heatmap = readMatchCoverage(match.rawData).pitchApiHeatmap
+  const verifiedPitch = lineups.source === 'pitch-api' && heatmap?.fingerprint === fixtureFingerprint(match) ? heatmap : undefined
+  const [memberships, pitchPlayers] = await Promise.all([prisma.playerTeam.findMany({
     where: {
       teamId: { in: lineups.values.map(({ teamId }) => teamId) },
       AND: [
@@ -14,8 +16,13 @@ export async function linkSavedLineups(match: { id: number; utcDate: Date }, lin
         { OR: [{ to: null }, { to: { gte: match.utcDate } }] },
       ],
     },
-    select: { teamId: true, player: { select: { id: true, name: true, apiFootballId: true } } },
-  })
+    select: { teamId: true, player: { select: { id: true, name: true, apiFootballId: true, pitchApiId: true,
+      pitchApiAliases: { select: { sourceId: true } } } } },
+  }), verifiedPitch ? prisma.playerPitchPoint.findMany({
+    where: { source: 'PITCH_API_ACTIONS', externalMatchId: String(match.id) },
+    distinct: ['playerId', 'externalMatchId'],
+    select: { externalId: true, playerId: true },
+  }) : []])
 
   return lineups.values.map((lineup) => {
     const roster = new Map(memberships
@@ -29,9 +36,15 @@ export async function linkSavedLineups(match: { id: number; utcDate: Date }, lin
         (lineups.source === 'api-football' && player.id != null && candidate.apiFootballId === player.id) ||
         (lineups.source === 'statsbomb-open-data' && candidate.id === player.id))
       const verified = exactId ?? (candidates.length === 1 ? candidates[0] : undefined)
+      const pitchIds = typeof player.id === 'string' && verifiedPitch ? pitchPlayers.filter(point =>
+        point.externalId.startsWith(`${verifiedPitch.matchId}:${player.id}:`)).map(point => point.playerId) : []
+      const pitchIdentity = lineups.source === 'pitch-api' && typeof player.id === 'string'
+        ? [...roster.values()].filter(candidate => candidate.pitchApiId === player.id ||
+          candidate.pitchApiAliases?.some(alias => alias.sourceId === player.id)) : []
       return {
         ...player, name,
-        profileId: verified?.id ?? (player.id != null ? `lineup-${match.id}-${lineup.teamId}-${player.id}` : undefined),
+        profileId: (pitchIds.length === 1 ? pitchIds[0] : pitchIdentity.length === 1 ? pitchIdentity[0].id : verified?.id) ??
+          (player.id != null ? `lineup-${match.id}-${lineup.teamId}-${player.id}` : undefined),
       }
     }
     return {
@@ -43,10 +56,12 @@ export async function linkSavedLineups(match: { id: number; utcDate: Date }, lin
 }
 
 export async function getLineupPlayerProfile(profileId: string) {
-  const match = /^lineup-([1-9]\d*)-([1-9]\d*)-([1-9]\d*)$/.exec(profileId)
+  const match = /^lineup-([1-9]\d*)-([1-9]\d*)-([1-9]\d*|p_[A-Za-z0-9]+)$/.exec(profileId)
   if (!match) return null
-  const [matchId, teamId, playerId] = match.slice(1).map(Number)
-  if (matchId > maxDatabaseId || teamId > maxDatabaseId || !Number.isSafeInteger(playerId)) return null
+  const matchId = Number(match[1])
+  const teamId = Number(match[2])
+  const playerId = match[3].startsWith('p_') ? match[3] : Number(match[3])
+  if (matchId > maxDatabaseId || teamId > maxDatabaseId || (typeof playerId === 'number' && !Number.isSafeInteger(playerId))) return null
 
   const teamSelect = { id: true, name: true, shortName: true, crest: true } as const
   const fixture = await prisma.match.findUnique({

@@ -216,6 +216,18 @@ async function saveMatchEvents(matchId: number, homeTeamId: number, data: any) {
   }
 
   if (events.length > 0) {
+    const providerIds = [...new Set(events.flatMap(event => [event.playerId, event.relatedPlayerId]
+      .filter((id): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0)))];
+    const players = providerIds.length ? await prisma.player.findMany({
+      where: { OR: [{ id: { in: providerIds } }, { footballDataId: { in: providerIds } }] },
+      select: { id: true, footballDataId: true },
+    }) : [];
+    const localIds = new Map(players.flatMap(player => [[player.id, player.id] as const,
+      ...(player.footballDataId == null ? [] : [[player.footballDataId, player.id] as const])]));
+    for (const event of events) {
+      event.playerId = event.playerId == null ? null : localIds.get(event.playerId) ?? null;
+      event.relatedPlayerId = event.relatedPlayerId == null ? null : localIds.get(event.relatedPlayerId) ?? null;
+    }
     await prisma.matchEvent.deleteMany({ where: { matchId } });
     await prisma.matchEvent.createMany({ data: events });
     console.log(`  Saved ${events.length} events for match ${matchId}`);
