@@ -1,4 +1,4 @@
-import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
+import { getCompetition, premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { toMatchResponse } from '@/lib/db-helpers'
@@ -62,6 +62,10 @@ function sharedLiveSnapshot() {
 }
 
 export async function GET(req: NextRequest) {
+  const competition = req.nextUrl.searchParams.get('competition')
+  if (competition !== null && !getCompetition(competition)) {
+    return NextResponse.json({ error: 'Unsupported competition' }, { status: 404 })
+  }
   const statusParam = req.nextUrl.searchParams.get('status') ?? 'IN_PLAY,PAUSED'
   const parsedStatuses = z.array(matchStatusSchema).safeParse(
     statusParam.split(',').map((status) => status.trim())

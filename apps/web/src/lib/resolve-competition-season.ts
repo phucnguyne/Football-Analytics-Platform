@@ -1,11 +1,12 @@
 import prisma from '@app/database/src/client'
-import { getCompetition, isPremierLeagueClub, parseSeasonIdentifier, premierLeagueTeamWhere } from '@/lib/competition-seasons'
+import { currentPremierLeagueTeamWhere, getCompetition, isPremierLeagueClub, parseSeasonIdentifier } from '@/lib/competition-seasons'
 
 export async function isPremierLeaguePerson(person: { currentTeam?: { id?: number; runningCompetitions?: { code?: string | null }[] } | null }) {
   const team = person.currentTeam
   if (!team?.id) return false
   if (isPremierLeagueClub(team)) return true
-  return !!await prisma.team.findUnique({ where: { id: team.id, ...premierLeagueTeamWhere }, select: { id: true } })
+  if (team.runningCompetitions?.length) return false
+  return !!await prisma.team.findUnique({ where: { id: team.id, ...currentPremierLeagueTeamWhere }, select: { id: true } })
 }
 
 export async function resolveCompetitionSeason(code: string, params: URLSearchParams) {

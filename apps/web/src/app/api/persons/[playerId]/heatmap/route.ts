@@ -4,6 +4,7 @@ import { buildStatsBombHeatmap, buildStatsBombShotMap, readStatsBombEvents } fro
 import { isHistoricalEventMatch } from '@app/database/src/match-coverage'
 import { statsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { playerIdForPitchApiReference } from '@/lib/player-identity'
+import { premierLeagueMatchWhere, premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 
 const cache = { headers: { 'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600' } }
 
@@ -22,13 +23,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
   const sources = shots ? ['UNDERSTAT_SHOTS', 'SOCCER_DATA_SHOTS'] as const
     : ['WYSCOUT_OPEN_DATA', 'SOCCER_DATA_TOUCHES', 'PITCH_API_ACTIONS'] as const
   const latest = await prisma.playerPitchPoint.findFirst({
-    where: { playerId, source: { in: [...sources] } },
+    where: { playerId, player: premierLeaguePlayerWhere, source: { in: [...sources] } },
     orderBy: [{ season: 'desc' }, { date: 'desc' }, { source: 'desc' }],
     select: { season: true, source: true },
   })
   if (latest) {
     const entries = await prisma.playerPitchPoint.findMany({
-      where: { playerId, source: { in: [...sources] }, season: latest.season },
+      where: { playerId, player: premierLeaguePlayerWhere, source: { in: [...sources] }, season: latest.season },
       orderBy: [{ date: 'desc' }, { source: 'asc' }, { externalId: 'asc' }],
       select: { x: true, y: true, xG: true, count: true, externalMatchId: true, source: true },
     })
@@ -83,7 +84,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
   if (shots) {
     const events = await prisma.matchEvent.findMany({
       where: {
-        playerId, analyticsSource: 'REAL', match: { status: 'FINISHED' },
+        playerId, analyticsSource: 'REAL', match: { ...premierLeagueMatchWhere, status: 'FINISHED' },
         type: { in: ['SHOT', 'GOAL', 'PENALTY_GOAL'] }, x: { gte: 0, lte: 100 }, y: { gte: 0, lte: 100 },
       },
       select: { matchId: true, x: true, y: true, xG: true, match: { select: { seasonId: true, season: { select: { year: true } } } } },
@@ -101,7 +102,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ play
   }
 
   const lineups = await prisma.matchLineup.findMany({
-    where: { playerId, match: { status: 'FINISHED' } },
+    where: { playerId, match: { ...premierLeagueMatchWhere, status: 'FINISHED' } },
     select: { matchId: true, teamId: true, match: { select: {
       id: true, rawData: true, season: { select: { year: true } },
       homeTeam: { select: { id: true, name: true, shortName: true } },

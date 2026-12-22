@@ -12,7 +12,7 @@ import {
 } from "@/lib/search";
 import { isPlaceholderPlayerName } from "@/lib/data-source";
 import { env } from "@/lib/env";
-import { getCompetition, premierLeagueTeamWhere, premierLeaguePlayerWhere, isPremierLeagueClub } from "@/lib/competition-seasons";
+import { currentPremierLeagueTeamWhere, getCompetition, premierLeaguePlayerWhere, isPremierLeagueClub } from "@/lib/competition-seasons";
 import { apiFootballPlayerPhoto } from "@/lib/player-photo";
 import { matchesPlayerPosition, playerPositionGroup, type PlayerPositionFilter, type PlayerPositionGroup } from "@/lib/player-position";
 import {
@@ -104,13 +104,15 @@ async function recordedShirtNumbers(teamId: number, roster: ReadonlyArray<{ id: 
 async function searchTeamPlayers(teamId: number, query: string, limit: number, position?: PlayerPositionFilter): Promise<PlayerSearchResult> {
   const [localTeam, official] = await Promise.all([
     prisma.team.findUnique({
-      where: { id: teamId, ...premierLeagueTeamWhere },
+      where: { id: teamId, ...currentPremierLeagueTeamWhere },
       select: { id: true, name: true, shortName: true, crest: true },
     }),
     fetchOfficialTeam(teamId),
   ]);
 
-  if (!localTeam && !isPremierLeagueClub(official.team)) return { data: { error: "team not found" }, status: 404 };
+  const officialTeam = official.team && (isPremierLeagueClub(official.team) ||
+    (localTeam && !official.team.runningCompetitions?.length)) ? official.team : null;
+  if (!localTeam && !officialTeam) return { data: { error: "team not found" }, status: 404 };
 
   const localRoster = localTeam ? await prisma.player.findMany({
     where: { teams: { some: { teamId, to: null } } },
@@ -124,12 +126,12 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, p
   }) : [];
   const localById = new Map(localRoster.map((player) => [player.id, player]));
   const localByOfficialId = new Map(localRoster.filter(player => player.footballDataId != null).map(player => [player.footballDataId, player.id]));
-  const officialRoster = officialSquad(official.team).map(player => ({ ...player, id: localByOfficialId.get(player.id) ?? player.id }));
+  const officialRoster = officialSquad(officialTeam).map(player => ({ ...player, id: localByOfficialId.get(player.id) ?? player.id }));
   // Seeded placeholder names should not be shown as a real roster.
   const knownPlayers = localRoster.filter((player) => !isPlaceholderPlayerName(player.name));
   const roster: FootballDataPerson[] = officialRoster.length ? [...officialRoster]
     : knownPlayers.filter((player) => player.teams?.[0]?.rosterCurrent !== false);
-  const team = official.team ?? localTeam;
+  const team = officialTeam ?? localTeam;
 
   if (!team || (roster.length === 0 && official.status !== 200 && official.status !== 404)) {
     return {
@@ -315,7 +317,7 @@ export async function searchPlayers({
       photo: true,
       apiFootballId: true,
       teams: {
-        where: membership,
+        where: membership ?? { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere },
         orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
         take: 1,
         select: {

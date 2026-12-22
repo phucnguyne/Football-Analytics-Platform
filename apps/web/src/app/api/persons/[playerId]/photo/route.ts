@@ -1,5 +1,5 @@
 import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
-import { premierLeaguePlayerWhere } from '@/lib/competition-seasons'
+import { currentPremierLeagueTeamWhere, premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { findVerifiedApiFootballPlayerId, getApiFootballPlayerId } from '@/lib/api-football'
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const local = await prisma.player.findUnique({
       where: { id, ...premierLeaguePlayerWhere }, select: {
         name: true, photo: true, dateOfBirth: true, apiFootballId: true,
-        teams: { where: { to: null, rosterCurrent: true }, select: { teamId: true }, take: 1,
+        teams: { where: { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere }, select: { teamId: true }, take: 1,
           orderBy: [{ from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }] },
       },
     })

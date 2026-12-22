@@ -1,4 +1,4 @@
-import { premierLeagueTeamWhere, isPremierLeagueClub } from '@/lib/competition-seasons'
+import { currentPremierLeagueTeamWhere, premierLeagueTeamWhere, premierLeagueWhere, isPremierLeagueClub } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import type { Position } from '@app/database'
@@ -6,6 +6,7 @@ import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { nameKey, resolveOfficialRosterIds } from '@app/database/src/player-identities'
+import { sameTeam } from '@app/database/src/match-coverage'
 import { appointmentStart, completeCoachProfile, readCoachProfile } from '@/lib/coach-profile'
 import {
   apiFootballPlayerNameMatches,
@@ -13,15 +14,28 @@ import {
   getApiFootballTeamAndSquad,
 } from '@/lib/api-football'
 import type { FootballDataPerson, FootballDataTeamDetail } from '@/types/TypesBarrel'
+import type { FootballDataCoach } from '@/types/football-data'
+
+async function premierLeagueCoach(coach: FootballDataCoach | null, club: { id: number; name: string; shortName?: string | null }) {
+  if (!coach?.career?.length) return coach
+  const teams = await prisma.team.findMany({ where: premierLeagueTeamWhere, select: { id: true, name: true, shortName: true } })
+  const clubs = [club, ...teams]
+  return { ...coach, career: coach.career.flatMap(entry => {
+    const match = clubs.find(team => (entry.teamId == null || entry.teamId === team.id) && sameTeam(entry.name, {
+      ...team, shortName: team.shortName ?? undefined,
+    }))
+    return match ? [{ ...entry, teamId: match.id }] : []
+  }) }
+}
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ teamId: string }> }
 ) {
   const { teamId } = await params
-  const id = parseInt(teamId)
+  const id = Number(teamId)
 
-  if (isNaN(id)) {
+  if (!/^[1-9]\d*$/.test(teamId) || !Number.isSafeInteger(id) || id > 2_147_483_647) {
     return NextResponse.json({ error: 'invalid team id' }, { status: 400 })
   }
 
@@ -29,8 +43,9 @@ export async function GET(
     const team = await prisma.team.findUnique({
       where: { id, ...premierLeagueTeamWhere },
       include: {
+        seasons: { where: { season: { league: premierLeagueWhere, isCurrent: true } }, select: { seasonId: true } },
         players: {
-          where: { to: null, rosterCurrent: true },
+          where: { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere },
           include: { player: true },
         },
       },
@@ -47,11 +62,15 @@ export async function GET(
       )
       if (!res.ok) return NextResponse.json({ error: 'upstream error' }, { status: res.status })
       const data: FootballDataTeamDetail = await res.json()
-      if (!isPremierLeagueClub(data)) return NextResponse.json({ error: 'team not found' }, { status: 404 })
+      if (data.id !== id || !isPremierLeagueClub(data)) return NextResponse.json({ error: 'team not found' }, { status: 404 })
       const coach = completeCoachProfile(id, data.coach)
       const apiTeam = await getApiFootballTeamAndSquad(data.name, undefined, getApiFootballLeagueId('PL'), coach).catch(() => null)
-      return NextResponse.json({ ...data, coach: completeCoachProfile(id, data.coach, apiTeam?.coach) })
+      return NextResponse.json({ ...data, runningCompetitions: data.runningCompetitions?.filter(({ code }) => code === 'PL'),
+        coach: await premierLeagueCoach(completeCoachProfile(id, data.coach, apiTeam?.coach), data) })
     }
+
+    // Retain historical EPL club profiles without exposing their current non-EPL squads.
+    if (!team.seasons.length) return NextResponse.json({ ...toTeamResponse(team), coach: null, squad: [] })
 
     const knownPlayers = team.players.filter(({ player }) => !isPlaceholderPlayerName(player.name))
     const dbPlayers = knownPlayers.map(({ player }) => player)
@@ -70,7 +89,7 @@ export async function GET(
       )
       if (res.ok) {
         const data: FootballDataTeamDetail = await res.json()
-        if (data.id === id) externalData = data
+        if (data.id === id && (isPremierLeagueClub(data) || !data.runningCompetitions?.length)) externalData = data
       }
     } catch {
       console.warn(`[TeamRoute] Could not reach football-data for team ${teamId}`)
@@ -87,7 +106,7 @@ export async function GET(
     const apiTeam = await getApiFootballTeamAndSquad(
       team.name, undefined, getApiFootballLeagueId('PL'), completeCoachProfile(id, primaryCoach, undefined, previousCoach),
     ).catch(() => null)
-    const coach = completeCoachProfile(id, primaryCoach, apiTeam?.coach, previousCoach)
+    const coach = await premierLeagueCoach(completeCoachProfile(id, primaryCoach, apiTeam?.coach, previousCoach), team)
     if (coach) {
       // Preserve the latest dated appointment when either provider is temporarily unavailable.
       const previous = team.coachProfile == null ? null : JSON.stringify(team.coachProfile)

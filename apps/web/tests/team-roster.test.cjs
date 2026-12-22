@@ -82,7 +82,7 @@ jest.mock('@/lib/env', () => ({ env: {
 } }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
-  default: { $queryRaw: jest.fn(), $executeRaw: jest.fn().mockResolvedValue(1), team: { findUnique: jest.fn() }, player: { findMany: jest.fn(), findUnique: jest.fn() }, match: { findMany: jest.fn() } },
+  default: { $queryRaw: jest.fn(), $executeRaw: jest.fn().mockResolvedValue(1), team: { findUnique: jest.fn(), findMany: jest.fn() }, player: { findMany: jest.fn(), findUnique: jest.fn() }, match: { findMany: jest.fn() } },
 }))
 jest.mock('@/lib/api-football', () => ({
   ...jest.requireActual('@/lib/api-football'),
@@ -103,6 +103,7 @@ const originalFetch = global.fetch
 beforeEach(() => {
   global.fetch = jest.fn()
   prisma.team.findUnique.mockResolvedValue(team)
+  prisma.team.findMany.mockResolvedValue([team, { id: 65, name: 'Manchester City FC', shortName: 'Man City' }, { id: 61, name: 'Chelsea FC', shortName: 'Chelsea' }])
   prisma.player.findMany.mockResolvedValue([])
   prisma.match.findMany.mockResolvedValue([])
   prisma.$queryRaw.mockResolvedValue([])
@@ -352,7 +353,7 @@ test('coach photo and career use the verified person from the matched club', asy
 test('the Arsenal team API supplies the verified coach profile if API-Football returns no team', async () => {
   const coach = { id: 179744, name: 'Mikel Arteta', dateOfBirth: '1982-03-26', nationality: 'Spain' }
   const params = { params: Promise.resolve({ teamId: '57' }) }
-  prisma.team.findUnique.mockResolvedValue({ ...team, players: [] })
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [{ seasonId: 1 }] })
   global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
     ? { ...team, coach } : { response: [] }))
 
@@ -373,9 +374,17 @@ test('the Arsenal team API supplies the verified coach profile if API-Football r
   expect((await differentCoach.json()).coach.photo).toBeUndefined()
 })
 
+test('a historical EPL club keeps its club profile without exposing the current non-EPL squad', async () => {
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [] })
+  const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), { params: Promise.resolve({ teamId: '57' }) })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ id: team.id, name: team.name, squad: [], coach: null })
+  expect(global.fetch).not.toHaveBeenCalled()
+})
+
 test('a dated current coaching appointment can replace a stale coach from the primary provider', async () => {
   const coach = { id: 15, name: 'Former Coach', contract: { start: '2024-01-01' } }
-  prisma.team.findUnique.mockResolvedValue({ ...team, venue: 'Old stadium', players: [] })
+  prisma.team.findUnique.mockResolvedValue({ ...team, venue: 'Old stadium', players: [], seasons: [{ seasonId: 1 }] })
   global.fetch
     .mockResolvedValueOnce(Response.json({ ...team, coach, venue: 'Current stadium', website: 'https://club.example', runningCompetitions: [{ code: 'PL' }] }))
     .mockResolvedValueOnce(Response.json({ response: [{ team: { id: 42, name: 'Arsenal', country: 'England' } }] }))
@@ -401,7 +410,7 @@ test('a dated current coaching appointment can replace a stale coach from the pr
 test('Manchester United uses the verified Pochettino appointment while the primary feed still lists Carrick', async () => {
   const united = { id: 66, name: 'Manchester United FC', shortName: 'Man United', crest: null }
   const oldCoach = { id: 19, name: 'Michael Carrick', photo: 'old-coach.png' }
-  prisma.team.findUnique.mockResolvedValue({ ...united, players: [] })
+  prisma.team.findUnique.mockResolvedValue({ ...united, players: [], seasons: [{ seasonId: 1 }] })
   global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
     ? { ...united, coach: oldCoach } : { response: [] }))
   const params = { params: Promise.resolve({ teamId: '66' }) }
@@ -432,7 +441,7 @@ test('a later verified appointment supersedes the dated Manchester United correc
 
 test('the last verified coaching appointment and club info survive an outdated primary response', async () => {
   const latest = { id: 'api-football-716', name: 'New Coach', contract: { start: '2026-11-01' } }
-  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], coachProfile: latest,
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [{ seasonId: 1 }], coachProfile: latest,
     profileSnapshot: { address: 'Club address', website: 'https://club.example' } })
   global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
     ? { ...team, coach: { id: 12, name: 'Old Coach', contract: { start: '2024-01-01' } } }

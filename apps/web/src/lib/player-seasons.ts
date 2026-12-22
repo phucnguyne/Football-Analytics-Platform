@@ -4,6 +4,7 @@ import type { OptaPlayerMetric } from '@app/database/src/opta-player-metrics'
 import type { PlayerSeasonMetrics } from '@/lib/api-football'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { playerMetricValue, playerRadarMetrics, type PlayerMetricValues } from '@/lib/player-metrics'
+import { premierLeagueMatchWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 
 const minimumMinutes = 90
 const round = (value: number) => Math.round(value * 100) / 100
@@ -103,9 +104,9 @@ export function optaComparisonMetrics(row: {
 }
 
 export async function getPlayerComparisonSeasons(playerId: number, teamId: number, competition?: { id: number; name: string }) {
-  const league = competition ? { OR: [{ id: competition.id }, { name: competition.name }] } : undefined
-  const season = { league }
-  const boxWhere = { playerId, teamId, match: { status: 'FINISHED' as const, season: { is: season } } }
+  if (competition && competition.name !== premierLeagueWhere.name) return []
+  const season = { league: premierLeagueWhere }
+  const boxWhere = { playerId, teamId, match: { ...premierLeagueMatchWhere, status: 'FINISHED' as const, season: { is: season } } }
   const seasonDetails = { select: { season: { select: { id: true, year: true, league: { select: { name: true } } } } } } as const
   const [snapshots, appearances, soccerData, opta] = await Promise.all([
     prisma.playerSeasonSnapshot.findMany({
@@ -159,7 +160,7 @@ export async function getRecordedPlayerSeason(
   player: Pick<Player, 'id' | 'position'>, preferredTeamId?: number,
 ) {
   async function latestMatch(teamId?: number, seasonId?: number) {
-    const where = { playerId: player.id, ...(teamId && { teamId }), match: { seasonId: seasonId ?? { not: null }, status: 'FINISHED' as const } }
+    const where = { playerId: player.id, ...(teamId && { teamId }), match: { ...premierLeagueMatchWhere, seasonId: seasonId ?? { not: null }, status: 'FINISHED' as const } }
     const orderBy = [{ match: { utcDate: 'desc' as const } }, { matchId: 'desc' as const }]
     const select = { teamId: true, match: { select: { utcDate: true, seasonId: true, season: { select: { year: true } } } } } as const
     const [legacy, soccerData] = await Promise.all([
@@ -172,7 +173,7 @@ export async function getRecordedPlayerSeason(
   const [match, snapshots] = await Promise.all([
     latestMatch(),
     prisma.playerSeasonSnapshot.findMany({
-      where: { playerId: player.id },
+      where: { playerId: player.id, season: { league: premierLeagueWhere } },
       select: { teamId: true, seasonId: true, season: { select: { year: true } }, metrics: true },
       orderBy: [{ season: { year: 'desc' } }, { seasonId: 'asc' }, { teamId: 'asc' }],
     }),
@@ -189,7 +190,7 @@ export async function getRecordedPlayerSeason(
     const preferred = preferredTeamId && match.teamId !== preferredTeamId && await latestMatch(preferredTeamId, match.match.seasonId)
     const seasonId = match.match.seasonId
     const { source, teamId: targetTeamId } = preferred || match
-    const where = { match: { seasonId, status: 'FINISHED' as const }, player: { position: player.position } }
+    const where = { match: { ...premierLeagueMatchWhere, seasonId, status: 'FINISHED' as const }, player: { position: player.position } }
     const include = { player: { select: playerSelect }, match: { select: { homeTeam: { select: clubSelect }, awayTeam: { select: clubSelect } } } } as const
     const rows = match.match.season.year === latestSnapshotYear && targetTeamId !== preferredTeamId ? []
       : source === 'SOCCER_DATA' ? await prisma.soccerDataPlayerMatchStat.findMany({ where, include })

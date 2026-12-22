@@ -18,6 +18,7 @@ jest.mock('@app/database/src/client', () => ({
     },
     playerPitchPoint: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     team: { findMany: jest.fn(), findUnique: jest.fn() },
+    season: { findFirst: jest.fn(), findUnique: jest.fn() },
     match: { findMany: jest.fn(), count: jest.fn() },
     user: { findUnique: jest.fn() },
     liveFeedState: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -54,7 +55,10 @@ const profile = require('@/app/api/persons/[playerId]/route')
 const similar = require('@/app/api/persons/[playerId]/similar/route')
 const heatmap = require('@/app/api/persons/[playerId]/heatmap/route')
 const career = require('@/app/api/persons/[playerId]/career/route')
+const competitionTeams = require('@/app/api/competitions/[competition]/teams/route')
+const { isPremierLeaguePerson } = require('@/lib/resolve-competition-season')
 const apiFootball = require('@/lib/api-football')
+const { premierLeaguePlayerWhere } = require('@/lib/competition-seasons')
 
 function request(path, init) {
   return new NextRequest(new URL(path, 'http://localhost'), init)
@@ -69,7 +73,7 @@ test('player profile and similarities use the imported historical season and a s
   ]
   const snapshot = { season: { year: 2024 }, seasonId: 8, teamId: 10, metrics: peers[0].metrics }
   prisma.player.findUnique
-    .mockResolvedValueOnce({ ...target, teams: [{ to: null, team: { id: 30 } }], stats: null })
+    .mockResolvedValueOnce({ ...target, teams: [{ to: null, team: { id: 30, seasons: [{ seasonId: 7 }] } }], stats: null })
     .mockResolvedValueOnce({ ...target, teams: [{ teamId: 30 }], stats: null })
   prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([snapshot]).mockResolvedValueOnce(peers)
     .mockResolvedValueOnce([snapshot]).mockResolvedValueOnce(peers)
@@ -125,7 +129,7 @@ test('player shot map keeps source and coverage distinct from action events', as
     points: [{ x: 84, y: 60, xG: 0.2 }, { x: 90, y: 40, xG: null }],
   })
   expect(prisma.playerPitchPoint.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-    where: { playerId: 1, source: { in: ['UNDERSTAT_SHOTS', 'SOCCER_DATA_SHOTS'] } },
+    where: { playerId: 1, player: premierLeaguePlayerWhere, source: { in: ['UNDERSTAT_SHOTS', 'SOCCER_DATA_SHOTS'] } },
   }))
 })
 
@@ -139,7 +143,7 @@ test('touch maps retain their season, source and distinct match count', async ()
   const result = await heatmap.GET(request('/api/persons/1/heatmap'), { params: Promise.resolve({ playerId: '1' }) })
   expect(await result.json()).toMatchObject({ source: 'soccer-data-touches', available: true, season: 2026, matchCount: 2 })
   expect(prisma.playerPitchPoint.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-    where: { playerId: 1, source: { in: ['WYSCOUT_OPEN_DATA', 'SOCCER_DATA_TOUCHES', 'PITCH_API_ACTIONS'] }, season: 2026 },
+    where: { playerId: 1, player: premierLeaguePlayerWhere, source: { in: ['WYSCOUT_OPEN_DATA', 'SOCCER_DATA_TOUCHES', 'PITCH_API_ACTIONS'] }, season: 2026 },
   }))
 })
 
@@ -177,7 +181,7 @@ test('a transferred player uses the current club match sample when the latest ot
   const player = { id: 1, name: 'Verified Player', position: 'DEFENDER' }
   const current = { id: 20, name: 'Current Club' }
   const former = { id: 10, name: 'Former Club' }
-  prisma.player.findUnique.mockResolvedValueOnce({ ...player, teams: [{ to: null, team: current }], stats: null })
+  prisma.player.findUnique.mockResolvedValueOnce({ ...player, teams: [{ to: null, team: { ...current, seasons: [{ seasonId: 7 }] } }], stats: null })
   prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([{
     season: { year: 2026 }, seasonId: 7, teamId: former.id, metrics: { recoveries: 50, minutesPlayed: 990 },
   }])
@@ -192,7 +196,7 @@ test('a transferred player uses the current club match sample when the latest ot
   expect(await result.json()).toMatchObject({ statsSource: 'soccer-data', statsTeamId: current.id, statsSeason: 2026,
     stats: { matchesPlayed: 1, recoveries: 0, clearances: 2 } })
   expect(prisma.soccerDataPlayerMatchStat.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
-    where: { playerId: player.id, teamId: current.id, match: { seasonId: 7, status: 'FINISHED' } },
+    where: { playerId: player.id, teamId: current.id, match: { league: { name: 'Premier League' }, seasonId: 7, status: 'FINISHED' } },
   }))
 })
 
@@ -264,11 +268,39 @@ test.each([
 test('requests only identity fields for a preselected player', async () => {
   const player = { id: 1, name: 'First', position: 'FORWARD', photo: null }
   const team = { id: 10, name: 'Club A', shortName: 'Club A', crest: null }
-  prisma.player.findUnique.mockResolvedValueOnce({ ...player, teams: [{ team }] })
+  prisma.player.findUnique.mockResolvedValueOnce({ ...player, teams: [{ team: { ...team, seasons: [{ seasonId: 7 }] } }] })
   const response = await profile.GET(request('/api/persons/1?view=identity'), { params: Promise.resolve({ playerId: '1' }) })
   expect(await response.json()).toEqual({ ...player, team })
   expect(prisma.playerMatchStat.findMany).not.toHaveBeenCalled()
   expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
+})
+
+test('historical EPL players have no current club link when the club is outside the current EPL season', async () => {
+  prisma.player.findUnique.mockResolvedValueOnce({ id: 1, name: 'Former EPL Player', position: 'FORWARD',
+    teams: [{ to: null, rosterCurrent: true, team: { id: 10, name: 'Former EPL Club', seasons: [] } }] })
+  const response = await profile.GET(request('/api/persons/1?view=identity'), { params: Promise.resolve({ playerId: '1' }) })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ name: 'Former EPL Player', team: null })
+})
+
+test('unrecorded players in a non-EPL league are rejected even if their club has historic EPL appearances', async () => {
+  expect(await isPremierLeaguePerson({ currentTeam: { id: 10, runningCompetitions: [{ code: 'ELC' }] } })).toBe(false)
+  expect(prisma.team.findUnique).not.toHaveBeenCalled()
+})
+
+test('the EPL teams fallback only returns club fields, excluding other competitions and raw squads', async () => {
+  prisma.season.findFirst.mockResolvedValueOnce(null)
+  const originalFetch = global.fetch
+  global.fetch = jest.fn().mockResolvedValue(Response.json({ competition: { code: 'PL' }, teams: [{
+    id: 57, name: 'Arsenal', shortName: 'Arsenal', runningCompetitions: [{ code: 'PL' }, { code: 'CL' }], squad: [{ id: 1 }],
+  }] }))
+  try {
+    const response = await competitionTeams.GET(request('/api/competitions/PL/teams'), { params: Promise.resolve({ competition: 'PL' }) })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ teams: [{ id: 57, name: 'Arsenal', shortName: 'Arsenal', tla: 'Arsenal', crest: null, founded: null, venue: null }] })
+  } finally {
+    global.fetch = originalFetch
+  }
 })
 
 test('comparison requests the selected clubs for the same season and withholds unverified fallback stats', async () => {
@@ -371,7 +403,7 @@ test('comparison uses recorded appearances for a legacy league ID and retains on
     player1: { stats: { matchesPlayed: 1, goals: 0, shotsPer90: 3, passCompletion: 75 } },
   })
   expect(prisma.playerMatchStat.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-    match: { status: 'FINISHED', season: { is: { league: { OR: [{ id: 2021 }, { name: 'Premier League' }] } } } },
+    match: { league: { name: 'Premier League' }, status: 'FINISHED', season: { is: { league: { name: 'Premier League' } } } },
   }) }))
   expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
 
@@ -411,6 +443,7 @@ test('comparison rejects competitions outside Premier League before fetching pla
 })
 
 test('matches route rejects an invalid status and serves live results without caching', async () => {
+  expect((await matches.GET(request('/api/matches?competition=PD'))).status).toBe(404)
   expect((await matches.GET(request('/api/matches?status=INVALID'))).status).toBe(400)
   expect(prisma.match.findMany).not.toHaveBeenCalled()
 
@@ -475,7 +508,7 @@ test('player career does not use unverified stats or invent a timeline on databa
   try {
     prisma.player.findUnique.mockResolvedValue({
       name: 'Player',
-      teams: [{ from: null, to: null, team: { id: 2, name: 'Real Club' } }],
+      teams: [{ from: null, to: null, team: { id: 2, name: 'Real Club', seasons: [] } }],
       stats: { dataSource: null, goals: 10 },
     })
     apiFootball.resolveApiFootballPlayerId.mockResolvedValue(null)
@@ -490,10 +523,15 @@ test('player career does not use unverified stats or invent a timeline on databa
   }
 })
 
-test('player career keeps dated memberships and verified clubs from both sources', async () => {
+test('player career keeps verified EPL details and only names for other clubs', async () => {
   prisma.player.findUnique.mockResolvedValueOnce({
     name: 'Player', stats: null,
-    teams: [{ from: new Date('2025-07-15T00:00Z'), to: null, team: { id: 2, name: 'Arsenal FC' } }],
+    teams: [
+      { from: new Date('2025-07-15T00:00Z'), to: null, team: { id: 2, name: 'Arsenal FC', seasons: [
+        { season: { startDate: new Date('2025-08-01'), endDate: new Date('2026-05-30') } },
+      ] } },
+      { from: new Date('2020-07-01'), to: new Date('2021-05-31'), team: { id: 8, name: 'Outside Club', seasons: [] } },
+    ],
     seasonSnapshots: [{ season: { year: 2023 }, team: { id: 9, name: 'Former Club' }, metrics: { minutesPlayed: 100 } }],
     soccerDataMatchStats: [{ teamId: 2, match: {
       season: { year: 2026 }, homeTeam: { id: 7, name: 'Opponent' }, awayTeam: { id: 2, name: 'Arsenal FC' },
@@ -506,10 +544,15 @@ test('player career keeps dated memberships and verified clubs from both sources
   ])
   const result = await career.GET(request('/api/persons/3/career'), { params: Promise.resolve({ playerId: '3' }) })
   expect(await result.json()).toMatchObject({ clubs: [
-    { id: 2, name: 'Arsenal FC', from: '2025-07-15T00:00:00.000Z', seasons: [2026, 2025] },
+    { id: 2, name: 'Arsenal FC', from: '2025-07-15T00:00:00.000Z', seasons: [2026] },
     { id: 9, name: 'Former Club', seasons: [2023] },
-    { id: 14, name: 'Debut Club', seasons: [2022], source: 'api-football' },
+    { id: 8, name: 'Outside Club', from: null, to: null, seasons: [], source: 'database' },
+    { id: 14, name: 'Debut Club', from: null, to: null, seasons: [], source: 'api-football' },
   ] })
+  expect(prisma.player.findUnique).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({
+    seasonSnapshots: expect.objectContaining({ where: { season: { league: { name: 'Premier League' } } } }),
+    soccerDataMatchStats: expect.objectContaining({ where: expect.objectContaining({ match: { league: { name: 'Premier League' }, status: 'FINISHED' } }) }),
+  }) }))
 })
 
 test('dashboard rejects an anonymous request before reading favorites', async () => {

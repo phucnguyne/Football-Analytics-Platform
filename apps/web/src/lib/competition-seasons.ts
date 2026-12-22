@@ -9,6 +9,9 @@ export const defaultCompetition = competitions[0]
 // Historical imports use a different league ID, so scope by the canonical name.
 export const premierLeagueWhere = { name: defaultCompetition.name }
 export const premierLeagueMatchWhere = { league: premierLeagueWhere } satisfies Prisma.MatchWhereInput
+export const currentPremierLeagueTeamWhere = {
+  seasons: { some: { season: { league: premierLeagueWhere, isCurrent: true } } },
+} satisfies Prisma.TeamWhereInput
 export const premierLeagueTeamWhere = {
   OR: [
     { seasons: { some: { season: { league: premierLeagueWhere } } } },
@@ -22,7 +25,7 @@ export const premierLeagueTeamWhere = {
 
 export const premierLeaguePlayerWhere = {
   OR: [
-    { teams: { some: { team: premierLeagueTeamWhere } } },
+    { teams: { some: { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere } } },
     { lineups: { some: { match: premierLeagueMatchWhere } } },
     { events: { some: { match: premierLeagueMatchWhere } } },
     { relatedEvents: { some: { match: premierLeagueMatchWhere } } },
