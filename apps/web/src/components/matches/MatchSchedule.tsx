@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { DesignLabel, DesignScoreCard, designMatchFromFixture } from '@/components/home/DesignScoreCard'
-import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
 import { SeasonSelector } from '@/components/seasons/SeasonSelector'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
 import { DesignPageHeader } from '@/components/ui/DesignPageHeader'
@@ -13,7 +12,7 @@ import { Container } from '@/components/ui/grid'
 import { CardGridSkeleton } from '@/components/ui/Skeleton'
 import { useMatches } from '@/hooks/useMatches'
 import { useMatchLive } from '@/hooks/useMatchLive'
-import { defaultCompetition, getCompetition, parseSeasonIdentifier } from '@/lib/competition-seasons'
+import { defaultCompetition, parseSeasonIdentifier } from '@/lib/competition-seasons'
 import { getMatchdays, getUpcomingFixtures } from '@/lib/match-schedule'
 import { cn } from '@/lib/utils'
 import type { Match } from '@/types/TypesBarrel'
@@ -25,9 +24,8 @@ const views = {
 
 type ScheduleView = keyof typeof views
 
-function scheduleHref(view: ScheduleView, competition: string, seasonId: string) {
+function scheduleHref(view: ScheduleView, seasonId: string) {
   const params = new URLSearchParams()
-  if (competition !== defaultCompetition.code) params.set('competition', competition)
   if (seasonId) params.set('seasonId', seasonId)
   const query = params.toString()
   return query ? `${views[view]}?${query}` : views[view]
@@ -108,7 +106,7 @@ export function MatchSchedule({ view }: { view: ScheduleView }) {
   const now = useNow({ updateInterval: 60_000 })
   const router = useRouter()
   const params = useSearchParams()
-  const selected = getCompetition(params.get('competition')) ?? defaultCompetition
+  const selected = defaultCompetition
   const season = parseSeasonIdentifier(params.get('seasonId'))
   const seasonId = season === undefined ? '' : String(season)
   const upcoming = view === 'upcoming'
@@ -143,15 +141,13 @@ export function MatchSchedule({ view }: { view: ScheduleView }) {
         description={t(upcoming ? 'fixtureOrder' : 'roundOrder')}
         actions={
           <div className="flex flex-col gap-2 sm:flex-row">
-            <CompetitionSelector design className="sm:w-56" value={selected.code}
-              onChange={(code) => router.replace(scheduleHref(view, code, ''), { scroll: false })} />
             <SeasonSelector design competition={selected.code} value={seasonId}
-              onChange={(value) => router.replace(scheduleHref(view, selected.code, value), { scroll: false })} />
+              onChange={(value) => router.replace(scheduleHref(view, value), { scroll: false })} />
           </div>
         }>
         <nav aria-label={t('scheduleViews')} className="mt-6 flex gap-1 border-b border-design-line">
           {(['matchdays', 'upcoming'] as const).map((item) => (
-            <Link key={item} href={scheduleHref(item, selected.code, seasonId)} aria-current={view === item ? 'page' : undefined}
+            <Link key={item} href={scheduleHref(item, seasonId)} aria-current={view === item ? 'page' : undefined}
               className={cn(
                 'relative -mb-px border-b-2 px-4 py-3 text-xs font-bold tracking-wider uppercase',
                 item === view ? 'border-design-accent text-design-fg' : 'border-transparent text-design-mute hover:text-design-fg',

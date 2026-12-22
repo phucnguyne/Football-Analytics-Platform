@@ -7,7 +7,6 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Container } from "@/components/ui/grid";
 import { DesignPageHeader } from "@/components/ui/DesignPageHeader";
-import { getCompetition } from "@/lib/competition-seasons";
 import { ChartSkeleton, PageSkeleton } from "@/components/ui/Skeleton";
 
 const PlayerComparisonDashboard = dynamic(
@@ -66,8 +65,6 @@ function CompareContent() {
           initialPlayer2Id={player2Id}
           initialPlayer1TeamId={player1TeamId}
           initialPlayer2TeamId={player2TeamId}
-          initialCompetition1={getCompetition(searchParams.get('p1Competition') ?? '')?.code}
-          initialCompetition2={getCompetition(searchParams.get('p2Competition') ?? '')?.code}
         />
       </Container>
     </div>

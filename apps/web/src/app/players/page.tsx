@@ -13,9 +13,8 @@ import { DesignSelect } from '@/components/ui/DesignSelect'
 import { DesignLabel } from '@/components/home/DesignScoreCard'
 import { cn } from '@/lib/utils'
 import { PlayerPhoto } from '@/components/players/PlayerPhoto'
-import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
 import { TeamCrest } from '@/components/teams/TeamCrest'
-import { defaultCompetition, getCompetition } from '@/lib/competition-seasons'
+import { defaultCompetition } from '@/lib/competition-seasons'
 
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -36,18 +35,17 @@ function PositionBadge({ position }: { position: string }) {
 function PlayersContent() {
   const searchParams = useSearchParams()
   const urlTeamId = searchParams.get('teamId') ?? ''
-  const urlCompetition = getCompetition(searchParams.get('competition'))?.code ?? defaultCompetition.code
-  return <PlayersDirectory key={`${urlCompetition}:${urlTeamId}`} urlCompetition={urlCompetition} urlTeamId={urlTeamId} />
+  return <PlayersDirectory key={urlTeamId} urlTeamId={urlTeamId} />
 }
 
-function PlayersDirectory({ urlCompetition, urlTeamId }: { urlCompetition: string; urlTeamId: string }) {
+function PlayersDirectory({ urlTeamId }: { urlTeamId: string }) {
   const t = useTranslations('Player')
-  const [competition, setCompetition] = useState(urlCompetition)
+  const competition = defaultCompetition.code
   const [selectedTeamId, setSelectedTeamId] = useState(urlTeamId)
   const [search, setSearch] = useState('')
 
   const { data: teams, isLoading: loadingTeams, isError: teamsError, refetch: refetchTeams } = useTeams(competition)
-  const activeTeam = selectedTeamId || teams?.[0]?.id || ''
+  const activeTeam = teams?.some((team) => team.id === selectedTeamId) ? selectedTeamId : teams?.[0]?.id || ''
   const club = teams?.find((team) => team.id === activeTeam)
   const { data: players, isLoading, isError, refetch } = usePlayers(activeTeam, competition)
 
@@ -57,13 +55,8 @@ function PlayersDirectory({ urlCompetition, urlTeamId }: { urlCompetition: strin
 
   return (
     <div className="design-reference bg-design-bg text-design-fg">
-      <DesignPageHeader title={t('title')} description={t('browse')} kicker={<DesignLabel kind="recorded">{getCompetition(competition)?.name}</DesignLabel>}>
+      <DesignPageHeader title={t('title')} description={t('browse')} kicker={<DesignLabel kind="recorded">{defaultCompetition.name}</DesignLabel>}>
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <CompetitionSelector design value={competition} className="sm:w-56" onChange={(code) => {
-            setCompetition(code)
-            setSelectedTeamId('')
-            setSearch('')
-          }} />
           <DesignSelect label={t('club')} className="shrink-0 sm:w-52"
             value={activeTeam}
             aria-label={t('club')}

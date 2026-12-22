@@ -7,12 +7,11 @@ import { CardGridSkeleton } from '@/components/ui/Skeleton'
 import { ErrorMessage } from '@/components/ui/ErrorMessage'
 import { DesignPageHeader } from '@/components/ui/DesignPageHeader'
 import { DesignArrow, DesignLabel } from '@/components/home/DesignScoreCard'
-import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
 import { SeasonSelector } from '@/components/seasons/SeasonSelector'
 import { TeamCrest } from '@/components/teams/TeamCrest'
 import { DesignFormPill } from '@/components/teams/DesignFormPill'
 import { clubPresentation } from '@/components/teams/club-presentation'
-import { defaultCompetition, getCompetition } from '@/lib/competition-seasons'
+import { defaultCompetition } from '@/lib/competition-seasons'
 import { recentTeamForm } from '@/lib/team-form'
 import { useMatches } from '@/hooks/useMatches'
 import { useStandingTables } from '@/hooks/useStandings'
@@ -20,24 +19,20 @@ import { useMemo, useState } from 'react'
 
 export default function TeamsPage() {
   const t = useTranslations('Team')
-  const [competition, setCompetition] = useState(defaultCompetition.code)
+  const competition = defaultCompetition.code
   const [seasonId, setSeasonId] = useState('')
   const { data: teams, isLoading, isError, refetch } = useTeams(competition, seasonId)
   const { data: tables } = useStandingTables(competition, seasonId || undefined)
   const { data: fixtures } = useMatches(competition, seasonId)
   const results = useMemo(() => recentTeamForm(fixtures ?? []), [fixtures])
   const standings = new Map(tables?.flatMap(({ rows }) => rows.map((row) => [row.team.id, row] as const)))
-  const league = getCompetition(competition) ?? defaultCompetition
+  const league = defaultCompetition
 
   return (
     <div className="design-reference bg-design-bg text-design-fg">
       <DesignPageHeader title={t('title')} description={t('directoryDescription', { competition: league.name })}
         kicker={<DesignLabel kind="recorded">{league.name}</DesignLabel>} actions={
         <div className="flex flex-col gap-2 sm:flex-row">
-          <CompetitionSelector design value={competition} className="sm:w-56" onChange={(code) => {
-            setCompetition(code)
-            setSeasonId('')
-          }} />
           <SeasonSelector design competition={competition} value={seasonId} onChange={setSeasonId} />
         </div>
       } />
