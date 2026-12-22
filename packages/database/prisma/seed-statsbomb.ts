@@ -24,8 +24,8 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env.local') })
 
 const HF_BASE = 'https://huggingface.co/datasets/phucnguyne/statsbomb-open-data/resolve/main/data'
 
-/** Top competitions to seed (StatsBomb competition IDs) */
-const TARGET_COMPETITION_IDS = new Set([2, 11, 16, 37, 43, 49])
+/** Premier League (StatsBomb competition ID) */
+const TARGET_COMPETITION_IDS = new Set([2])
 
 /** Maximum number of matches to fetch events for (most-recent first) */
 const EVENT_MATCH_LIMIT = 50
@@ -223,10 +223,11 @@ export async function seedStatsBomb(options: { dryRun?: boolean } = {}) {
     for (const comp of filtered) {
       console.log(`\n📌 ${comp.competition_name} — ${comp.season_name}`)
 
-      // Upsert League
+      // Resolve the existing Premier League ID before importing historical fixtures.
+      let leagueId = comp.competition_id
       if (!dryRun && prisma) {
-        await prisma.league.upsert({
-          where: { id: comp.competition_id },
+        const league = await prisma.league.upsert({
+          where: { name: comp.competition_name },
           create: {
             id: comp.competition_id,
             name: comp.competition_name,
@@ -237,6 +238,7 @@ export async function seedStatsBomb(options: { dryRun?: boolean } = {}) {
             country: comp.country_name,
           },
         })
+        leagueId = league.id
       } else {
         console.log(`  [DRY] Upsert League id=${comp.competition_id} name="${comp.competition_name}"`)
       }
@@ -248,9 +250,9 @@ export async function seedStatsBomb(options: { dryRun?: boolean } = {}) {
       let seasonId: number | null = null
       if (!dryRun && prisma) {
         const season = await prisma.season.upsert({
-          where: { leagueId_year: { leagueId: comp.competition_id, year: seasonYear } },
+          where: { leagueId_year: { leagueId, year: seasonYear } },
           create: {
-            leagueId: comp.competition_id,
+            leagueId,
             year: seasonYear,
             startDate,
             endDate,
@@ -316,7 +318,7 @@ export async function seedStatsBomb(options: { dryRun?: boolean } = {}) {
               matchday: match.match_week,
               homeTeamId,
               awayTeamId,
-              leagueId: comp.competition_id,
+              leagueId,
               seasonId,
               rawData: match as object,
             },

@@ -64,7 +64,7 @@ function runPostgresChecks() {
     const storedFetch = global.fetch
     const outbox = []
     const email = (label) => `${label}-${randomUUID()}@example.com`
-    const leagueId = 2002
+    const leagueId = 2021
     const home = 1_990_410
     const away = 1_990_411
     const fixtureId = 1_990_412
@@ -143,7 +143,7 @@ function runPostgresChecks() {
         throw new Error('Unexpected network request in smoke tests')
       })
       await prisma.league.upsert({
-        where: { id: leagueId }, update: {}, create: { id: leagueId, name: 'Bundesliga', country: 'Germany' },
+        where: { id: leagueId }, update: {}, create: { id: leagueId, name: 'Premier League', country: 'England' },
       })
       season = await prisma.season.upsert({
         where: { leagueId_year: { leagueId, year: 2026 } }, update: {},
@@ -683,7 +683,9 @@ function runPostgresChecks() {
       expect((await send(auth.verify, { email: address, code: current, password })).status).toBe(429)
     }, 15_000)
 
-    test('competition and local season identities prevent cross-league reads', async () => {
+    test('Premier League-only constraint and API prevent cross-league writes and reads', async () => {
+      await expect(prisma.league.create({ data: { id: 2014, name: 'La Liga', country: 'Spain' } })).rejects.toThrow()
+      expect(await prisma.league.count({ where: { name: { not: 'Premier League' } } })).toBe(0)
       for (const route of [matches, teams, standings]) {
         for (const competition of ['UNKNOWN', 'PD']) {
           const response = await route.GET(new NextRequest(`${app}/api/test?seasonId=${season.id}`), {
@@ -730,12 +732,12 @@ function runPostgresChecks() {
       }
       const fixtures = [fixture, { ...fixture, id: fixtureId }]
       const paths = new Map([
-        ['/competitions/BL1', { id: leagueId, name: 'Bundesliga', currentSeason: { startDate, endDate } }],
-        ['/competitions/BL1/teams?season=2026', { teams: [
+        ['/competitions/PL', { id: leagueId, name: 'Premier League', currentSeason: { startDate, endDate } }],
+        ['/competitions/PL/teams?season=2026', { teams: [
           { id: home, name: 'Smoke Home', shortName: 'H' }, { id: away, name: 'Smoke Away', shortName: 'A' },
         ] }],
-        ['/competitions/BL1/matches?season=2026', { matches: fixtures }],
-        ['/competitions/BL1/standings?season=2026', { standings: [{ type: 'TOTAL', table: [standingsRow] }] }],
+        ['/competitions/PL/matches?season=2026', { matches: fixtures }],
+        ['/competitions/PL/standings?season=2026', { standings: [{ type: 'TOTAL', table: [standingsRow] }] }],
       ])
       const provider = createServer((request, response) => {
         const body = paths.get(request.url)
@@ -746,15 +748,15 @@ function runPostgresChecks() {
       const cwd = resolve(__dirname, '../../../packages/database')
       try {
         const runImport = () => promisify(execFile)('./node_modules/.bin/tsx',
-          ['scripts/sync-current.ts', '--competition=BL1', '--season=2026', '--require-standings'], {
+          ['scripts/sync-current.ts', '--competition=PL', '--season=2026', '--require-standings'], {
             cwd, timeout: 15_000, env: { ...process.env, FOOTBALL_DATA_API_KEY: 'smoke-only',
               FOOTBALL_DATA_API_URL: `http://127.0.0.1:${provider.address().port}` },
           })
         expect(await prisma.match.findUnique({ where: { id: newFixtureId } })).toBeNull()
         await runImport()
 
-        const response = await matches.GET(new NextRequest(`${app}/api/competitions/BL1/matches?seasonId=${season.id}`), {
-          params: Promise.resolve({ competition: 'BL1' }),
+        const response = await matches.GET(new NextRequest(`${app}/api/competitions/PL/matches?seasonId=${season.id}`), {
+          params: Promise.resolve({ competition: 'PL' }),
         })
         expect(response.status).toBe(200)
         expect((await response.json()).matches).toEqual(expect.arrayContaining([

@@ -7,7 +7,7 @@ const webEnvFile = new URL('../../../apps/web/.env', import.meta.url)
 const web = existsSync(webEnvFile) ? parse(readFileSync(webEnvFile)) : {}
 const key = process.env.API_FOOTBALL_API_KEY || web.API_FOOTBALL_API_KEY
 const address = process.env.API_FOOTBALL_API_URL || web.API_FOOTBALL_API_URL || 'https://v3.football.api-sports.io'
-const leagueId = Number(process.env.API_FOOTBALL_LEAGUE_ID || web.API_FOOTBALL_LEAGUE_ID || '39')
+const leagueId = 39
 const argument = (name: string) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1]
 const year = Number(argument('season'))
 const firstPage = Number(argument('page') ?? 1)
