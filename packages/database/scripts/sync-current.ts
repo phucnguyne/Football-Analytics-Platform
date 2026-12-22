@@ -132,9 +132,7 @@ async function syncCurrentSeason() {
     skipDuplicates: true,
   })
   const importingCurrentSeason = String(year) === currentYear
-  const domesticLeague = competition.type === 'LEAGUE'
-    || ['PL', 'BL1', 'SA', 'PD', 'FL1', 'PPL', 'ELC', 'DED'].includes(competitionCode)
-  const squadLinks = importingCurrentSeason ? await refreshCurrentTeamProfiles(prisma, teams.teams, teamFetchStartedAt, domesticLeague) : 0
+  const squadLinks = importingCurrentSeason ? await refreshCurrentTeamProfiles(prisma, teams.teams, teamFetchStartedAt, true) : 0
   const fixtures = matches.matches.flatMap((item) => {
     const home = item.homeTeam?.id
     const away = item.awayTeam?.id

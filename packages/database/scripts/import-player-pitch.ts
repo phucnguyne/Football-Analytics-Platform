@@ -33,7 +33,7 @@ async function wyscout() {
   const players = await roster()
   const externalPlayers: { wyId: number; birthDate: string; shortName?: string; firstName?: string; lastName?: string }[] =
     JSON.parse(input('players'))
-  const externalMatches: { wyId: number; dateutc: string }[] = JSON.parse(input('fixtures'))
+  const externalMatches: { wyId: number; dateutc: string; competitionId: number }[] = JSON.parse(input('fixtures'))
   const events: { id: number; playerId: number; matchId: number; matchPeriod: string; eventName: string; positions?: { x: number; y: number }[] }[] =
     JSON.parse(input('events'))
 
@@ -41,7 +41,9 @@ async function wyscout() {
     const local = playerByNameAndBirthDate(players, player.birthDate, [player.shortName, `${player.firstName ?? ''} ${player.lastName ?? ''}`])
     return local ? [[player.wyId, local.id] as const] : []
   }))
-  const matches = new Map(externalMatches.flatMap((match) => {
+  const premierLeagueMatches = externalMatches.filter(match => match.competitionId === 364)
+  if (!premierLeagueMatches.length) throw new Error('The Wyscout fixture file contains no verified Premier League matches (364)')
+  const matches = new Map(premierLeagueMatches.flatMap((match) => {
     const date = new Date(`${match.dateutc.replace(' ', 'T')}Z`)
     return Number.isFinite(+date) && date >= new Date('2017-07-01') && date < new Date('2018-07-01')
       ? [[match.wyId, date] as const] : []
