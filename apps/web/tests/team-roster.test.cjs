@@ -3,6 +3,19 @@ const { resolveRosterPlayer, verifiedProviderLinks, resolvePremierLeagueSeason }
 const { verifiedPitchProfile } = require('../../../packages/database/scripts/pitch-api-player-identity')
 const { matchingPitchIdentity, resolveOfficialRosterIds } = require('@app/database/src/player-identities')
 
+test('verified PitchAPI name aliases can resolve a different provider in the same dated club roster', () => {
+  const player = { id: 1500000001, name: 'Juan Riquelme Angulo Caicedo',
+    pitchApiAliases: [{ sourceId: 'p_0w0r86', name: 'Juan Riquelme Angulo' }],
+    teams: [{ teamId: 71, from: new Date('2026-10-10'), to: null }] }
+  const date = new Date('2026-12-20')
+  const resolve = (roster, teamId, matchDate = date) => resolveRosterPlayer(roster, 'player_fkqf22g0zi9w',
+    'Juan Riquelme Angulo', teamId, matchDate, new Map())
+  expect(resolve([player], 71)).toBe(player)
+  expect(resolve([player], 63)).toBeUndefined()
+  expect(resolve([player], 71, new Date('2026-08-01'))).toBeUndefined()
+  expect(resolve([player, { ...player, id: 1500000002 }], 71)).toBeUndefined()
+})
+
 test('the PitchAPI profile and confirmed lineup verify alternate IDs without conflating shirt numbers', () => {
   const profile = { id: 'p_heatmap', name: 'Juan Riquelme Angulo Caicedo', position_id: 3, country_code: 'ECU', shirt_number: '50' }
   const lineup = { id: 'p_lineup', name: 'Juan Riquelme Angulo', shirtNumber: 50 }

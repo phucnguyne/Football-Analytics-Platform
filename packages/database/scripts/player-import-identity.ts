@@ -140,7 +140,8 @@ export function resolveRosterPlayer<T extends RosterMember>(roster: readonly T[]
   const alias = verifiedAliases.find(([id, remote]) => id === sourceId && nameKey(remote) === nameKey(name))
   if (alias) return dated.find(player => player.id === alias[2] && nameKey(player.name) === nameKey(alias[3]))
 
-  const exact = dated.filter(player => rosterKey(player.name) === rosterKey(name))
+  const exact = dated.filter(player => rosterKey(player.name) === rosterKey(name) ||
+    player.pitchApiAliases?.some(alias => rosterKey(alias.name) === rosterKey(name)))
   if (exact.length) return exact.length === 1 ? exact[0] : undefined
   // A full-name variant verified for one provider can also resolve the same
   // unique dated club identity when another provider reports that name.

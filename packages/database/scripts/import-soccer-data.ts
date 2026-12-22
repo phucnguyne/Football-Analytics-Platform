@@ -133,7 +133,8 @@ async function run() {
   }
   const roster = shotMapsOnly ? [] : await db.player.findMany({
     where: { teams: { some: {} } },
-    select: { id: true, name: true, teams: { select: { teamId: true, from: true, to: true } } },
+    select: { id: true, name: true, pitchApiAliases: { select: { sourceId: true, name: true } },
+      teams: { select: { teamId: true, from: true, to: true } } },
   })
   const identities = verifiedProviderLinks(seasonFixtures.flatMap(fixture => {
     const saved = readMatchCoverage(fixture.rawData).soccerDataBoxScore
