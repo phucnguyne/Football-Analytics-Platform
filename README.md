@@ -2,8 +2,13 @@
 
 # ⚽ Football Analytics Platform
 
-**A football analytics platform for live scores, fixtures, match insights, and
-player and team statistics.**
+**A Premier League analytics platform for live scores, fixtures, match insights,
+and player and team statistics.**
+
+Competition data, statistics and club squads are limited to the Premier League.
+Player career history can include clubs from other competitions as names only.
+Dates, season statistics and fixtures are published only from verified Premier
+League records.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)](https://react.dev)
@@ -53,7 +58,7 @@ flowchart LR
     Browser[Browser]
     Web[Next.js on Vercel<br/>Web UI and API routes]
     Database[(Supabase PostgreSQL<br/>matches and match_scores)]
-    Cron[Supabase Cron<br/>30s during live play / 60s otherwise]
+    Cron[Supabase Cron<br/>10s during live play / 60s otherwise]
     Function[Edge Function<br/>sync-live]
     Realtime[Supabase Realtime]
 
@@ -360,10 +365,10 @@ example `?status=IN_PLAY,PAUSED`.
 
 | Method | Route                                | Description                  |
 | ------ | ------------------------------------ | ---------------------------- |
-| GET    | `/api/competitions/[code]/matches`   | All matches in a competition |
+| GET    | `/api/competitions/[code]/matches`   | Premier League matches |
 | GET    | `/api/competitions/[code]/standings` | League table                 |
-| GET    | `/api/competitions/[code]/teams`     | Teams in competition         |
-| GET    | `/api/competitions/[code]/seasons`   | Competition seasons          |
+| GET    | `/api/competitions/[code]/teams`     | Premier League teams         |
+| GET    | `/api/competitions/[code]/seasons`   | Premier League seasons          |
 
 ### Players
 
@@ -986,7 +991,7 @@ failed readiness probes emit JSON events in the deployment logs.
 ## ⚠️ Known Limitations
 
 - The Live worker updates known matches. The separate fixture and standings job
-  imports new matches for configured competitions.
+  imports new Premier League matches.
 - Live-score freshness depends on the scheduled job and the availability and
   rate limits of football-data.org, Supabase Edge Functions, and Realtime.
 - Readiness checks PostgreSQL. Scheduled sync and upstream provider health
