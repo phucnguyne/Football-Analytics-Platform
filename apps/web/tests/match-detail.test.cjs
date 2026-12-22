@@ -140,79 +140,16 @@ test('concurrent Premier League match pages share one history load and fit', asy
   expect(matches.every(({ data }) => data.prediction?.homeWin > 0)).toBe(true)
 })
 
-test('non-Premier League predictions refresh from scored history in the fixture league and season', async () => {
-  jest.useFakeTimers({ now: new Date('2026-12-09T12:03:00Z') })
+test('fixtures outside Premier League never produce a match detail or prediction', async () => {
   const fixture = {
     ...match, league: { id: 2014, name: 'La Liga' }, leagueId: 2014, seasonId: 8,
-    utcDate: new Date('2026-12-12T19:00:00Z'), winProbKey: null,
-    winProbHome: 99, winProbDraw: 1, winProbAway: 0,
+    utcDate: new Date(Date.now() + 86_400_000), winProbHome: 99, winProbDraw: 1, winProbAway: 0,
   }
-  const scoredMatch = {
-    homeTeamId: 1, awayTeamId: 2, leagueId: fixture.leagueId, seasonId: fixture.seasonId,
-    status: 'FINISHED', utcDate: new Date('2026-12-08T19:00:00Z'),
-    score: { homeTeamGoals: 2, awayTeamGoals: 1 },
-  }
-  const history = [
-    scoredMatch,
-    { ...scoredMatch, seasonId: 7, score: { homeTeamGoals: 8, awayTeamGoals: 8 } },
-    { ...scoredMatch, utcDate: new Date('2026-12-09T13:00:00Z'), score: { homeTeamGoals: 9, awayTeamGoals: 9 } },
-    { ...scoredMatch, status: 'IN_PLAY', score: { homeTeamGoals: 7, awayTeamGoals: 7 } },
-    { ...scoredMatch, score: null },
-  ]
-  let stored = fixture
-  prisma.match.findUnique.mockImplementation(async () => stored)
-  prisma.match.findMany.mockImplementation(async ({ where, take }) =>
-    where.OR ? [] : history.filter(row =>
-      (where.leagueId === undefined || row.leagueId === where.leagueId) &&
-      (where.seasonId === undefined || row.seasonId === where.seasonId) &&
-      (where.utcDate === undefined || row.utcDate < where.utcDate.lt) &&
-      (!where.score || row.score !== null) && row.status === where.status,
-    ).slice(0, take))
-  prisma.match.updateMany.mockImplementation(async ({ data }) => {
-    stored = { ...stored, ...data }
-    return { count: 1 }
-  })
-
-  try {
-    expect(toMatchResponse(fixture).prediction).toBeNull()
-    const predict = async () => (await getMatchDetail(fixture.id)).data.prediction
-    const original = await predict()
-    expect(original).toEqual({ homeWin: 60.6, draw: 21.2, awayWin: 18.3 })
-    expect(prisma.match.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { leagueId: 2014, seasonId: 8, status: 'FINISHED', utcDate: { lt: new Date('2026-12-09T12:00:00Z') },
-        score: { isNot: null } },
-      orderBy: [{ utcDate: 'desc' }, { id: 'desc' }],
-      take: 200,
-    }))
-    expect(toMatchResponse(stored).prediction).toEqual(original)
-    expect(prisma.match.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        id: fixture.id, leagueId: 2014, seasonId: 8, homeTeamId: 1, awayTeamId: 2, winProbKey: null,
-        utcDate: { equals: fixture.utcDate, gt: new Date('2026-12-09T12:03:00Z') },
-        status: { in: ['SCHEDULED', 'TIMED'] },
-      }),
-    }))
-
-    await expect(predict()).resolves.toEqual(original)
-    expect(prisma.match.updateMany).toHaveBeenCalledTimes(1)
-
-    history.unshift({ ...scoredMatch, leagueId: 2002, score: { homeTeamGoals: 10, awayTeamGoals: 11 } })
-    jest.setSystemTime(new Date('2026-12-09T12:08:00Z'))
-    await expect(predict()).resolves.toEqual(original)
-    expect(prisma.match.updateMany).toHaveBeenCalledTimes(2)
-
-    history.unshift({ ...scoredMatch, score: { homeTeamGoals: 1, awayTeamGoals: 4 } })
-    jest.setSystemTime(new Date('2026-12-09T12:13:00Z'))
-    const refreshed = await predict()
-    expect(refreshed).not.toEqual(original)
-    expect(toMatchResponse(stored).prediction).toEqual(refreshed)
-    expect(toMatchResponse({ ...stored, utcDate: new Date('2026-12-13T19:00:00Z') }).prediction).toBeNull()
-  } finally {
-    prisma.match.findUnique.mockReset()
-    prisma.match.findMany.mockReset()
-    prisma.match.updateMany.mockReset()
-    jest.useRealTimers()
-  }
+  prisma.match.findUnique.mockResolvedValueOnce(fixture)
+  prisma.match.findMany.mockClear()
+  expect((await getMatchDetail(fixture.id)).status).toBe(404)
+  expect(toMatchResponse(fixture).prediction).toBeNull()
+  expect(prisma.match.findMany).not.toHaveBeenCalled()
 })
 
 test('identical provider lookups share in-flight requests and retry after failure', async () => {

@@ -1,3 +1,4 @@
+import { premierLeagueTeamWhere, isPremierLeagueClub } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import type { Position } from '@app/database'
@@ -26,7 +27,7 @@ export async function GET(
 
   try {
     const team = await prisma.team.findUnique({
-      where: { id },
+      where: { id, ...premierLeagueTeamWhere },
       include: {
         players: {
           where: { to: null, rosterCurrent: true },
@@ -46,8 +47,9 @@ export async function GET(
       )
       if (!res.ok) return NextResponse.json({ error: 'upstream error' }, { status: res.status })
       const data: FootballDataTeamDetail = await res.json()
+      if (!isPremierLeagueClub(data)) return NextResponse.json({ error: 'team not found' }, { status: 404 })
       const coach = completeCoachProfile(id, data.coach)
-      const apiTeam = await getApiFootballTeamAndSquad(data.name, undefined, undefined, coach).catch(() => null)
+      const apiTeam = await getApiFootballTeamAndSquad(data.name, undefined, getApiFootballLeagueId('PL'), coach).catch(() => null)
       return NextResponse.json({ ...data, coach: completeCoachProfile(id, data.coach, apiTeam?.coach) })
     }
 
@@ -82,11 +84,8 @@ export async function GET(
     const primaryCoach = externalData?.coach ?? syncedCoach
     const externalSquad: FootballDataPerson[] = externalData?.squad ?? externalData?.players ?? []
     const playerPhotos = new Map(dbPlayers.map((player) => [player.id, player.photo]))
-    const domesticCode = externalData?.runningCompetitions?.find(({ code }) =>
-      code && code !== 'CL' && code !== 'WC' && getApiFootballLeagueId(code),
-    )?.code
     const apiTeam = await getApiFootballTeamAndSquad(
-      team.name, undefined, domesticCode ? getApiFootballLeagueId(domesticCode) : undefined, completeCoachProfile(id, primaryCoach, undefined, previousCoach),
+      team.name, undefined, getApiFootballLeagueId('PL'), completeCoachProfile(id, primaryCoach, undefined, previousCoach),
     ).catch(() => null)
     const coach = completeCoachProfile(id, primaryCoach, apiTeam?.coach, previousCoach)
     if (coach) {

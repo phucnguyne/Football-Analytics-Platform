@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { hasMatchStats, isHistoricalEventMatch, readMatchCoverage, readVerifiedMatchCards, readVerifiedMatchStatistics, type CoverageEvent } from '@app/database/src/match-coverage'
@@ -81,7 +82,7 @@ export async function GET(
     }
 
     const match = await prisma.match.findUnique({
-      where: { id: matchId },
+      where: { id: matchId, ...premierLeagueMatchWhere },
       select: {
         status: true, utcDate: true, minute: true, rawData: true,
         id: true,

@@ -2,14 +2,10 @@ import { NextResponse } from 'next/server'
 import { Prisma } from '@app/database'
 import prisma from '@app/database/src/client'
 import { getUserId } from '@/lib/auth'
-import { competitions, defaultCompetition } from '@/lib/competition-seasons'
+import { premierLeagueMatchWhere, premierLeagueTeamWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { isEntityId, upcomingStatuses } from '@/lib/dashboard'
 import { toAccountProfile } from '@/lib/account/profile'
 import { predictionMatchSelect, predictionSelect, toPredictionHistoryItem } from '@/lib/personal-predictions'
-
-const domesticLeagueIds = competitions
-  .filter(({ code }) => code !== 'CL' && code !== 'WC')
-  .map(({ id }) => id)
 
 const matchSelect = {
   id: true,
@@ -48,6 +44,7 @@ async function teamFixturePages(ids: number[], now: Date) {
       SELECT id, "utcDate", "homeTeamId", "awayTeamId", (count(*) OVER ())::integer AS "fixtureCount"
       FROM matches
       WHERE "utcDate" > ${now} AND status IN (${statuses})
+        AND "leagueId" IN (SELECT id FROM leagues WHERE name = ${premierLeagueWhere.name})
         AND ("homeTeamId" = club.id OR "awayTeamId" = club.id)
       ORDER BY "utcDate", id
       LIMIT ${clubPageSize + 1}
@@ -89,7 +86,7 @@ export async function GET(request?: Request) {
   if (teamId !== null && !ids.includes(teamId)) return NextResponse.json({ error: 'team not followed' }, { status: 404 })
   const scope = teamId === null ? ids : [teamId]
   const now = new Date()
-  const scheduled: Prisma.MatchWhereInput = { utcDate: { gt: now }, status: { in: [...upcomingStatuses] } }
+  const scheduled: Prisma.MatchWhereInput = { ...premierLeagueMatchWhere, utcDate: { gt: now }, status: { in: [...upcomingStatuses] } }
   const upcoming: Prisma.MatchWhereInput = {
     ...scheduled, OR: [{ homeTeamId: { in: scope } }, { awayTeamId: { in: scope } }],
   }
@@ -109,7 +106,7 @@ export async function GET(request?: Request) {
 
   const [favoriteTeams, fixtures, recent, fixtureCount, user, fixturesByTeam] = await Promise.all([
     prisma.team.findMany({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, ...premierLeagueTeamWhere },
       select: {
         id: true, name: true, shortName: true, crest: true,
         standings: {
@@ -118,7 +115,7 @@ export async function GET(request?: Request) {
             position: { gt: 0 },
             season: {
               isCurrent: true,
-              league: { OR: [{ id: { in: domesticLeagueIds } }, { name: defaultCompetition.name }] },
+              league: premierLeagueWhere,
             },
           },
           orderBy: [{ season: { startDate: 'desc' } }, { updatedAt: 'desc' }, { id: 'asc' }],
@@ -130,7 +127,7 @@ export async function GET(request?: Request) {
     }),
     fixturesQuery,
     prisma.prediction.findMany({
-      where: { userId },
+      where: { userId, match: premierLeagueMatchWhere },
       select: { ...predictionSelect, match: { select: predictionMatchSelect } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 10,

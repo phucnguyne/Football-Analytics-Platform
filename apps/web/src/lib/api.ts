@@ -171,7 +171,7 @@ export async function getTeamAllMatches(teamId: string): Promise<TeamHistoryMatc
   })
 }
 
-/** Live & in-play matches across all competitions */
+/** Live and in-play Premier League matches */
 export async function getLiveMatches(): Promise<Match[]> {
   return cached('matches:live', async () => {
     const data = await fdFetch<{ matches: FootballDataMatch[] }>('/matches?status=IN_PLAY,PAUSED')

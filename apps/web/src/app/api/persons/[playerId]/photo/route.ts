@@ -1,3 +1,5 @@
+import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
+import { premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { findVerifiedApiFootballPlayerId, getApiFootballPlayerId } from '@/lib/api-football'
@@ -48,7 +50,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   try {
     const local = await prisma.player.findUnique({
-      where: { id }, select: {
+      where: { id, ...premierLeaguePlayerWhere }, select: {
         name: true, photo: true, dateOfBirth: true, apiFootballId: true,
         teams: { where: { to: null, rosterCurrent: true }, select: { teamId: true }, take: 1,
           orderBy: [{ from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }] },
@@ -65,7 +67,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       })
       if (!response.ok) return unavailablePhoto()
       const official = await response.json() as FootballDataPerson & { currentTeam?: { id: number } }
-      if (official.id !== id || !official.name?.trim()) return unavailablePhoto()
+      if (official.id !== id || !official.name?.trim() || !await isPremierLeaguePerson(official)) return unavailablePhoto()
       person = { name: official.name, photo: official.photo ?? null, dateOfBirth: official.dateOfBirth ?? undefined,
         apiFootballId: null, teamId: official.currentTeam?.id }
     }

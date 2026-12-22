@@ -133,21 +133,29 @@ test('the team picker includes a verified PitchAPI profile missing from the offi
 })
 
 test('searches a competition roster when no local profiles match', async () => {
-  const madrid = { id: 86, name: 'Real Madrid CF', shortName: 'Real Madrid', squad: [{ id: 102, name: 'Jude Bellingham' }] }
-  global.fetch.mockResolvedValue(Response.json({ teams: [madrid] }))
-  const response = await GET(new NextRequest('http://localhost/api/persons?competition=PD&query=bellingham+jude'))
+  const club = { ...team, squad: [{ id: 102, name: 'Declan Rice' }] }
+  global.fetch.mockResolvedValue(Response.json({ teams: [club] }))
+  const response = await GET(new NextRequest('http://localhost/api/persons?competition=PL&query=rice+declan'))
 
   expect(response.status).toBe(200)
   expect((await response.json()).players).toEqual([
-    expect.objectContaining({ id: 102, team: expect.objectContaining({ id: 86 }) }),
+    expect.objectContaining({ id: 102, team: expect.objectContaining({ id: 57 }) }),
   ])
-  expect(global.fetch).toHaveBeenCalledWith('https://provider.example/competitions/PD/teams', expect.any(Object))
+  expect(global.fetch).toHaveBeenCalledWith('https://provider.example/competitions/PL/teams', expect.any(Object))
   expect(prisma.player.findMany).toHaveBeenCalledWith({
     where: { id: { in: [102] } }, select: { id: true, position: true },
   })
 })
 
-test.each(['teamId=57', 'competition=PD'].flatMap((scope) => [
+test('rejects non-EPL competition and club roster requests', async () => {
+  expect((await GET(new NextRequest('http://localhost/api/persons?competition=PD&query=player'))).status).toBe(404)
+  expect(global.fetch).not.toHaveBeenCalled()
+  prisma.team.findUnique.mockResolvedValue(null)
+  global.fetch.mockResolvedValue(Response.json({ id: 86, name: 'Real Madrid', runningCompetitions: [{ code: 'PD' }], squad: [officialPlayer] }))
+  expect((await GET(new NextRequest('http://localhost/api/persons?teamId=86'))).status).toBe(404)
+})
+
+test.each(['teamId=57', 'competition=PL'].flatMap((scope) => [
   [scope, 'FORWARD', 1, [[103, 'FORWARD']]],
   [scope, 'OUTFIELD', 3, [[102, 'DEFENDER'], [103, 'FORWARD'], [104, 'MIDFIELDER']]],
   [scope, 'GOALKEEPER', 1, [[101, 'GOALKEEPER']]],
@@ -285,13 +293,13 @@ test('restores a missing shirt number from the latest verified lineup for the sa
   expect((await response.json()).players[0]).toMatchObject({ id: 101, shirtNumber: 7 })
 })
 
-test('uses the domestic league for squad enrichment and the club-specific shirt number as fallback', async () => {
+test('uses Premier League for squad enrichment and the club-specific shirt number as fallback', async () => {
   const player = { id: 101, name: 'A. Player', position: 'Forward' }
   prisma.player.findMany.mockResolvedValue([{ ...player, shirtNumber: 99, teams: [{ shirtNumber: 17 }] }])
-  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [player], runningCompetitions: [{ code: 'CL' }, { code: 'PD' }] }))
+  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [player], runningCompetitions: [{ code: 'CL' }, { code: 'PL' }] }))
 
-  const response = await GET(request('&competition=CL'))
-  expect(getApiFootballTeamSquad).toHaveBeenCalledWith(team.name, expect.anything(), 140)
+  const response = await GET(request('&competition=PL'))
+  expect(getApiFootballTeamSquad).toHaveBeenCalledWith(team.name, expect.anything(), 39)
   expect((await response.json()).players[0]).toMatchObject({ id: 101, shirtNumber: 17 })
 })
 

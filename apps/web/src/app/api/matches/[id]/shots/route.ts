@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { matchFormHistory, xgModelInfo } from '@/lib/xg-model'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -16,7 +17,7 @@ export async function GET(
   }
 
   const match = await prisma.match.findUnique({
-    where: { id: matchId }, select: {
+    where: { id: matchId, ...premierLeagueMatchWhere }, select: {
       id: true, status: true, rawData: true, utcDate: true, season: { select: { year: true } },
       score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
       homeTeam: { select: { id: true, name: true } }, awayTeam: { select: { id: true, name: true } },

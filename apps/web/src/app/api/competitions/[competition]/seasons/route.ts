@@ -10,7 +10,7 @@ export async function GET(
   const { competition: code } = await params
   const competition = getCompetition(code)
   if (!competition) return NextResponse.json({ error: 'Unsupported competition' }, { status: 404 })
-  const league = competition.code === 'PL' ? { name: competition.name } : { id: competition.id }
+  const league = { name: competition.name }
 
   const seasons = await prisma.season.findMany({
     where: { league },

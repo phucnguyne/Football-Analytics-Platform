@@ -1,7 +1,4 @@
 import type { Prisma } from "@app/database";
-import { getCompetitionLeagueId } from "@/lib/competition-seasons";
-
-const premierLeagueId = getCompetitionLeagueId("PL");
 
 // Deliberately minimal response shape: API routes can use Prisma `select` rather
 // than materialising every database column solely to serialize a match response.
@@ -77,20 +74,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function matchPredictionScope(
-  match: Pick<MatchWithIncludes, "leagueId" | "seasonId" | "homeTeamId" | "awayTeamId" | "utcDate">,
-) {
-  return `league-poisson-v1:${match.leagueId}:${match.seasonId}:${match.homeTeamId}:${match.awayTeamId}:${match.utcDate.getTime()}:`;
-}
-
 function storedPrediction(m: MatchWithIncludes) {
   if (m.winProbHome == null || (m.status !== "SCHEDULED" && m.status !== "TIMED")) return null;
 
-  if (m.league.id !== premierLeagueId) {
-    if (m.utcDate.getTime() <= Date.now() || m.seasonId == null ||
-        !m.winProbKey?.startsWith(matchPredictionScope(m)) || m.winProbDraw == null || m.winProbAway == null) return null;
-    return { homeWin: m.winProbHome, draw: m.winProbDraw, awayWin: m.winProbAway };
-  }
+  if (m.league.name !== "Premier League") return null;
 
   // Older Premier League list data can contain decimal probabilities.
   const factor = m.winProbHome <= 1 ? 100 : 1;

@@ -33,7 +33,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const competition = getCompetition(searchParams.get("competition"))?.code;
+    const requested = searchParams.get("competition");
+    const competition = getCompetition(requested)?.code;
+    if (requested !== null && !competition) return NextResponse.json({ error: "Unsupported competition" }, { status: 404 });
     const result = await searchPlayers({ query, limit, teamId, competition, position });
     return NextResponse.json(result.data, {
       status: result.status,

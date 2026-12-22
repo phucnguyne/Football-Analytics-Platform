@@ -31,7 +31,7 @@ jest.mock('@/lib/auth', () => ({ getUserId: jest.fn() }))
 jest.mock('@/lib/env', () => ({ env: {} }))
 jest.mock('@/lib/api-football', () => ({
   apiFootballSeasonYear: jest.fn(() => 2026),
-  getApiFootballLeagueId: jest.fn((code) => ({ PD: 140, BL1: 78 })[code]),
+  getApiFootballLeagueId: jest.fn((code) => ({ PL: 39 })[code]),
   getPlayerSeasonMetricsForTeam: jest.fn(),
   getFixturePlayerPerformance: jest.fn(),
   resolveApiFootballFixtureId: jest.fn(),
@@ -281,8 +281,8 @@ test('comparison requests the selected clubs for the same season and withholds u
   apiFootball.getPlayerSeasonMetricsForTeam.mockResolvedValue(null)
 
   const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1TeamId=10&p2TeamId=20'))
-  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('First', 'Club A', 2026)
-  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('Second', 'Club B', 2026)
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('First', 'Club A', 2026, 39)
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('Second', 'Club B', 2026, 39)
   expect(await response.json()).toMatchObject({
     player1: { team: { id: 10 }, stats: null },
     player2: { team: { id: 20 }, stats: null },
@@ -403,23 +403,11 @@ test('comparison aggregates recorded goalkeeper saves and keeps missing keeper s
   })
 })
 
-test('comparison requests season metrics for each selected league', async () => {
-  prisma.player.findUnique
-    .mockResolvedValueOnce({ id: 1, name: 'First', position: 'FORWARD', teams: [{ team: { id: 81, name: 'Barcelona' } }], stats: null })
-    .mockResolvedValueOnce({ id: 2, name: 'Second', position: 'FORWARD', teams: [{ team: { id: 5, name: 'Bayern München' } }], stats: null })
-  prisma.playerSeasonSnapshot.findMany.mockResolvedValueOnce([])
-  apiFootball.getPlayerSeasonMetricsForTeam
-    .mockResolvedValueOnce({ matchesPlayed: 22 })
-    .mockResolvedValueOnce({ matchesPlayed: 26 })
-
-  const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1TeamId=81&p2TeamId=5&p1Competition=PD&p2Competition=BL1'))
-  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('First', 'Barcelona', 2026, 140)
-  expect(apiFootball.getPlayerSeasonMetricsForTeam).toHaveBeenCalledWith('Second', 'Bayern München', 2026, 78)
-  expect(await response.json()).toMatchObject({
-    statsSeason: 2026,
-    player1: { stats: { matchesPlayed: 22 } },
-    player2: { stats: { matchesPlayed: 26 } },
-  })
+test('comparison rejects competitions outside Premier League before fetching players', async () => {
+  const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2&p1Competition=PD&p2Competition=BL1'))
+  expect(response.status).toBe(404)
+  expect(prisma.player.findUnique).not.toHaveBeenCalled()
+  expect(apiFootball.getPlayerSeasonMetricsForTeam).not.toHaveBeenCalled()
 })
 
 test('matches route rejects an invalid status and serves live results without caching', async () => {
@@ -436,7 +424,7 @@ test('live feed can include only recent finished fixtures that have scores', asy
   prisma.match.findMany.mockResolvedValue([])
   await matches.GET(request('/api/matches?status=IN_PLAY,PAUSED&recentResults=true'))
   expect(prisma.match.findMany).toHaveBeenCalledWith(expect.objectContaining({
-    where: { OR: [
+    where: { league: { name: 'Premier League' }, OR: [
       { status: { in: ['IN_PLAY', 'PAUSED'] } },
       { status: 'FINISHED', utcDate: { gte: expect.any(Date) }, score: { isNot: null } },
     ] },
@@ -537,7 +525,7 @@ test('dashboard returns club crests and current domestic ranks for followed team
   prisma.favorite.findMany.mockResolvedValueOnce([{ entityId: '12' }, { entityId: '36' }])
   prisma.team.findMany.mockResolvedValueOnce([
     { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png',
-      standings: [{ position: 5, season: { league: { name: 'La Liga' } } }] },
+      standings: [{ position: 5, season: { league: { name: 'Premier League' } } }] },
     { id: 36, name: 'Other Club', shortName: 'Other', crest: null, standings: [] },
   ])
   prisma.match.findMany.mockResolvedValueOnce([])
@@ -548,16 +536,15 @@ test('dashboard returns club crests and current domestic ranks for followed team
   const result = await response.json()
   expect(result.profile).toEqual({ displayName: 'Supporter', nextEditAt: null })
   expect(result.teams).toEqual([
-    { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png', standing: { position: 5, league: 'La Liga' } },
+    { id: 12, name: 'First Club', shortName: 'First', crest: '/crest.png', standing: { position: 5, league: 'Premier League' } },
     { id: 36, name: 'Other Club', shortName: 'Other', crest: null, standing: null },
   ])
   const request = prisma.team.findMany.mock.calls[0][0]
-  expect(request.where).toEqual({ id: { in: [12, 36] } })
+  expect(request.where).toMatchObject({ id: { in: [12, 36] }, OR: expect.any(Array) })
   const rankQuery = request.select.standings
   expect(rankQuery.take).toBe(1)
   expect(rankQuery.where).toMatchObject({ type: 'TOTAL', season: { isCurrent: true } })
-  expect(rankQuery.where.season.league.OR[0].id.in).toContain(2014)
-  expect(rankQuery.where.season.league.OR[0].id.in).not.toContain(2001)
+  expect(rankQuery.where.season.league).toEqual({ name: 'Premier League' })
 })
 
 test('personal predictions reject values outside the supported choices', async () => {

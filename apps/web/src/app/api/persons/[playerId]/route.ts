@@ -1,3 +1,5 @@
+import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
+import { premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import type { PlayerOptaSeason, Prisma } from '@app/database'
@@ -47,8 +49,8 @@ export async function GET(
       },
       stats: !identityOnly,
     } satisfies Prisma.PlayerInclude
-    const player = await prisma.player.findUnique({ where: { id }, include }) ??
-      await prisma.player.findUnique({ where: { footballDataId: id }, include })
+    const player = await prisma.player.findUnique({ where: { id, ...premierLeaguePlayerWhere }, include }) ??
+      await prisma.player.findUnique({ where: { footballDataId: id, ...premierLeaguePlayerWhere }, include })
 
     if (!player) {
       if (id >= LOCAL_PLAYER_ID_START || playerId.startsWith('p_') || playerId.startsWith('lineup-')) {
@@ -60,7 +62,9 @@ export async function GET(
         { headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY }, redirect: 'error' }
       )
       if (!res.ok) return NextResponse.json({ error: 'not found' }, { status: res.status })
-      return NextResponse.json(await res.json())
+      const person = await res.json()
+      if (!await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'not found' }, { status: 404 })
+      return NextResponse.json(person)
     }
     if (isPlaceholderPlayerName(player.name)) {
       return NextResponse.json({ error: 'not found' }, { status: 404 })

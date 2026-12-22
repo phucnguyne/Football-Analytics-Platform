@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { MatchStatus, type Prisma } from '@app/database'
@@ -19,6 +20,7 @@ export async function GET(
     const limitParam = req.nextUrl.searchParams.get('limit')
 
     const where: Prisma.MatchWhereInput = {
+      ...premierLeagueMatchWhere,
       OR: [{ homeTeamId: id }, { awayTeamId: id }],
     }
 

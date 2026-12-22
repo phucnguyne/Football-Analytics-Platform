@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import 'server-only'
 import { createHash } from 'node:crypto'
 import prisma from '@app/database/src/client'
@@ -7,7 +8,7 @@ type Locale = 'en' | 'vi'
 
 export async function getInsightSnapshot(matchId: number) {
   const match = await prisma.match.findUnique({
-    where: { id: matchId },
+    where: { id: matchId, ...premierLeagueMatchWhere },
     select: {
       id: true, status: true, utcDate: true, rawData: true,
       homeTeam: { select: { id: true, name: true } },

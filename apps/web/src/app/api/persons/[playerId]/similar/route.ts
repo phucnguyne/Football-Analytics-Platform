@@ -1,3 +1,4 @@
+import { premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -10,7 +11,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
 
   try {
     const target = await prisma.player.findUnique({
-      where: { id },
+      where: { id, ...premierLeaguePlayerWhere },
       include: { stats: true, teams: { where: { to: null, rosterCurrent: true }, orderBy: { from: 'desc' }, take: 1 } },
     })
     if (!target || isPlaceholderPlayerName(target.name)) {

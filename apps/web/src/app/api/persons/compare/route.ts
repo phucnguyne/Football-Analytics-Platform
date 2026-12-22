@@ -1,3 +1,6 @@
+import { premierLeagueTeamWhere, isPremierLeagueClub } from '@/lib/competition-seasons'
+import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
+import { premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { fetchProvider, measureProviderCalls } from '@/lib/provider-timing'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { NextRequest, NextResponse } from 'next/server'
@@ -32,10 +35,10 @@ interface ProviderPerson {
 async function getPlayer(id: number) {
   const include = {
     stats: true,
-    teams: { include: { team: true }, orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }] },
+    teams: { where: { team: premierLeagueTeamWhere }, include: { team: true }, orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }] },
   } satisfies Prisma.PlayerInclude
-  const player = await prisma.player.findUnique({ where: { id }, include }) ??
-    await prisma.player.findUnique({ where: { footballDataId: id }, include })
+  const player = await prisma.player.findUnique({ where: { id, ...premierLeaguePlayerWhere }, include }) ??
+    await prisma.player.findUnique({ where: { footballDataId: id, ...premierLeaguePlayerWhere }, include })
 
   if (player) return player
   if (id >= LOCAL_PLAYER_ID_START) return null
@@ -50,6 +53,7 @@ async function getPlayer(id: number) {
   }
 
   const person = (await response.json()) as ProviderPerson
+  if (!await isPremierLeaguePerson(person)) return null
   return {
     id: person.id,
     name: person.name,
@@ -87,7 +91,7 @@ async function getTeamForComparison(
   if (fallback?.id === teamId) return fallback
 
   const team = await prisma.team.findUnique({
-    where: { id: teamId },
+    where: { id: teamId, ...premierLeagueTeamWhere },
     select: { id: true, name: true, shortName: true, crest: true },
   })
   if (team) return team
@@ -98,7 +102,8 @@ async function getTeamForComparison(
   })
   if (!response.ok) return undefined
 
-  const data = await response.json() as ComparisonTeam
+  const data = await response.json() as ComparisonTeam & { runningCompetitions?: { code?: string }[] }
+  if (!isPremierLeagueClub(data)) return undefined
   return data.id === teamId && data.name ? data : undefined
 }
 
@@ -115,8 +120,9 @@ async function load(req: NextRequest) {
   const p2Id = Number(p2Str)
   const p1TeamId = Number(searchParams.get('p1TeamId'))
   const p2TeamId = Number(searchParams.get('p2TeamId'))
-  const competition1 = getCompetition(searchParams.get('p1Competition'))
-  const competition2 = getCompetition(searchParams.get('p2Competition'))
+  const competition1 = getCompetition(searchParams.get('p1Competition') ?? 'PL')
+  const competition2 = getCompetition(searchParams.get('p2Competition') ?? 'PL')
+  if (!competition1 || !competition2) return NextResponse.json({ error: 'Unsupported competition' }, { status: 404 })
 
   if (!Number.isInteger(p1Id) || !Number.isInteger(p2Id) || p1Id <= 0 || p2Id <= 0) {
     return NextResponse.json({ error: 'both p1 and p2 are required and must be valid integers' }, { status: 400 })

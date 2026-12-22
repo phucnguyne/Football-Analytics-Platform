@@ -11,18 +11,10 @@ import type { ProviderCoach } from '@/lib/coach-profile'
 type ApiFootballResponse<T> = { response?: T[] }
 const pendingProviderRequests = new Map<string, Promise<unknown[]>>()
 
-const apiFootballLeagues = new Map([
-  ['PL', 39], ['BL1', 78], ['SA', 135], ['PD', 140], ['FL1', 61],
-  ['PPL', 94], ['ELC', 40], ['DED', 88], ['CL', 2], ['WC', 1],
-])
-
-const leagueCountries = new Map([
-  [39, 'England'], [40, 'England'], [78, 'Germany'], [135, 'Italy'],
-  [140, 'Spain'], [61, 'France'], [94, 'Portugal'], [88, 'Netherlands'],
-])
+const leagueCountries = new Map([[39, 'England']])
 
 export function getApiFootballLeagueId(competition: string) {
-  return competition === 'PL' ? env.API_FOOTBALL_LEAGUE_ID ?? 39 : apiFootballLeagues.get(competition)
+  return competition === 'PL' ? 39 : undefined
 }
 
 function parseMap(value: string | undefined): Record<string, number> {
@@ -296,7 +288,7 @@ async function getApiFootballLeagueTeam(
   teamName: string,
   season: number,
   signal?: AbortSignal,
-  leagueId = env.API_FOOTBALL_LEAGUE_ID,
+  leagueId = 39,
 ) {
   if (!leagueId) return undefined
   const teams = await request<ApiFootballTeam>('teams', {
@@ -312,7 +304,7 @@ async function getApiFootballLeagueTeam(
 export async function getApiFootballTeamAndSquad(
   teamName: string,
   signal?: AbortSignal,
-  leagueId = env.API_FOOTBALL_LEAGUE_ID,
+  leagueId = 39,
   coach?: { name: string; dateOfBirth?: string | null } | null,
 ) {
   if (!isApiFootballConfigured()) return null
@@ -408,7 +400,7 @@ async function getVerifiedCoachDetails(teamId: number, coach: { name: string; da
 export async function getApiFootballTeamSquad(
   teamName: string,
   signal?: AbortSignal,
-  leagueId = env.API_FOOTBALL_LEAGUE_ID,
+  leagueId = 39,
 ): Promise<ApiFootballSquadPlayer[] | null> {
   const result = await getApiFootballTeamAndSquad(teamName, signal, leagueId)
   return result?.players ?? null
@@ -526,12 +518,11 @@ export async function getPlayerSeasonMetrics(
   const playerRecords = await request<ApiFootballPlayerRecord>('players', {
     id: apiPlayerId,
     season,
-    league: env.API_FOOTBALL_LEAGUE_ID,
+    league: 39,
   }, 86400)
   const record = playerRecords.find((entry) => entry.player?.id === apiPlayerId)
   const stats = record?.statistics?.find((entry) =>
-    env.API_FOOTBALL_LEAGUE_ID === undefined ||
-    entry.league?.id === env.API_FOOTBALL_LEAGUE_ID,
+    entry.league?.id === 39,
   )
   if (!stats) return null
   return toSeasonMetrics(stats, season)
@@ -580,7 +571,7 @@ export async function resolveApiFootballPlayerId(localPlayerId: number, playerNa
   const players = await request<{ player?: { id?: number; name?: string } }>('players', {
     search: playerName,
     season: apiFootballSeasonYear(),
-    league: env.API_FOOTBALL_LEAGUE_ID,
+    league: 39,
   }, 86400)
   const normalizedName = normalizePlayerName(playerName).join('')
   const ids = [...new Set(players.flatMap(({ player }) =>

@@ -1,3 +1,4 @@
+import { premierLeagueTeamWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
@@ -118,7 +119,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tea
 
   try {
     const team = await prisma.team.findUnique({
-      where: { id }, select: { name: true, crest: true, venue: true, founded: true },
+      where: { id, ...premierLeagueTeamWhere }, select: { name: true, crest: true, venue: true, founded: true },
     })
     if (!team) return NextResponse.json({ error: 'team not found' }, { status: 404 })
 

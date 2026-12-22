@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
@@ -12,7 +13,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   try {
     const match = await prisma.match.findUnique({
-      where: { id: matchId },
+      where: { id: matchId, ...premierLeagueMatchWhere },
       select: {
         status: true,
         rawData: true,

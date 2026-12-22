@@ -1,3 +1,5 @@
+import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
+import { premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { teamKey } from '@app/database/src/match-coverage'
@@ -27,7 +29,7 @@ export async function GET(
 
   try {
     const player = await prisma.player.findUnique({
-      where: { id },
+      where: { id, ...premierLeaguePlayerWhere },
       select: {
         name: true,
         apiFootballId: true,
@@ -56,7 +58,8 @@ export async function GET(
       })
       if (response.status === 404) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       if (!response.ok) return NextResponse.json({ error: 'player provider unavailable' }, { status: 502 })
-      const person: { name?: string } = await response.json()
+      const person: { name?: string; currentTeam?: { id?: number } } = await response.json()
+      if (!await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       name = person.name
     }
     if (!name || isPlaceholderPlayerName(name)) {

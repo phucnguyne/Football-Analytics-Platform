@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import prisma from '@app/database/src/client'
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   if (!isEntityId(matchId) || (before !== null && !isEntityId(Number(before)))) {
     return NextResponse.json({ error: 'Invalid match or cursor' }, { status: 400 })
   }
-  const match = await prisma.match.findUnique({ where: { id: matchId }, select: { id: true } })
+  const match = await prisma.match.findUnique({ where: { id: matchId, ...premierLeagueMatchWhere }, select: { id: true } })
   if (!match) return NextResponse.json({ error: 'Match not found' }, { status: 404 })
 
   const [viewer, records] = await Promise.all([

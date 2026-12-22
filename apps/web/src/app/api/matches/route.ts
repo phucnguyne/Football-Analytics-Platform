@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { toMatchResponse } from '@/lib/db-helpers'
@@ -21,11 +22,12 @@ const teamFields = { id: true, name: true, shortName: true, crest: true, founded
 async function loadMatches(statuses: (typeof matchStatuses)[number][], includeRecentResults: boolean, liveFeed = false) {
   const matches = await prisma.match.findMany({
     where: includeRecentResults ? {
+      ...premierLeagueMatchWhere,
       OR: [
         { status: { in: statuses } },
         { status: 'FINISHED', utcDate: { gte: new Date(Date.now() - 12 * 60 * 60_000) }, score: { isNot: null } },
       ],
-    } : { status: { in: statuses } },
+    } : { ...premierLeagueMatchWhere, status: { in: statuses } },
     select: {
       id: true, utcDate: true, status: true, minute: true, matchday: true, stage: true, lastUpdated: true,
       leagueId: true, seasonId: true, homeTeamId: true, awayTeamId: true,

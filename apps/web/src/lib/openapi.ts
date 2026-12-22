@@ -63,7 +63,7 @@ function add(path: string, method: Method, summary: string, options: {
   const code = options.success ?? 200
   const params = Array.from(path.matchAll(/\{([^}]+)\}/g), ([, name]) => ({
     name, in: 'path', required: true,
-    schema: name === 'competition' || name === 'asset' || name === 'action' || name === 'userId' ? text : id,
+    schema: name === 'competition' ? { type: 'string', enum: ['PL'] } : name === 'asset' || name === 'action' || name === 'userId' ? text : id,
   }))
   const authFailures = options.concealAccess ? [404] : access === 'admin' ? [401, 403] : access === 'public' ? [] : [401]
   const statusCodes = new Set([...(options.failures ?? []), ...authFailures])
