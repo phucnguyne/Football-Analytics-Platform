@@ -166,8 +166,16 @@ export function getMatch(matchId: string): Promise<FootballDataMatchDetail> {
 /** All recorded fixtures and results for a club. */
 export async function getTeamAllMatches(teamId: string): Promise<TeamHistoryMatch[]> {
   return cached(`matches:team:history:${teamId}`, async () => {
-    const data = await fdFetch<{ matches: TeamHistoryMatch[] }>(`/teams/${teamId}/matches`)
-    return data.matches ?? []
+    const matches: TeamHistoryMatch[] = []
+    let offset: number | null = 0
+    while (offset !== null) {
+      const data: { matches: TeamHistoryMatch[]; nextOffset?: number | null } = await fdFetch(`/teams/${teamId}/matches?offset=${offset}`)
+      matches.push(...(data.matches ?? []))
+      const next = data.nextOffset
+      if (next != null && (!Number.isSafeInteger(next) || next <= offset)) throw new Error('Invalid team match pagination')
+      offset = next ?? null
+    }
+    return matches
   })
 }
 

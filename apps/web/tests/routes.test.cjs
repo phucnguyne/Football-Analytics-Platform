@@ -48,6 +48,7 @@ const search = require('@/app/api/search/route')
 const persons = require('@/app/api/persons/route')
 const compare = require('@/app/api/persons/compare/route')
 const matches = require('@/app/api/matches/route')
+const teamMatches = require('@/app/api/teams/[teamId]/matches/route')
 const dashboard = require('@/app/api/dashboard/route')
 const matchPrediction = require('@/app/api/predictions/matches/[matchId]/route')
 const form = require('@/app/api/persons/[playerId]/form/route')
@@ -451,6 +452,35 @@ test('matches route rejects an invalid status and serves live results without ca
   const response = await matches.GET(request('/api/matches'))
   expect(response.headers.get('Cache-Control')).toBe('no-store')
   expect(await response.json()).toEqual({ matches: [] })
+})
+
+test('team match history validates identifiers, statuses and pagination before accessing the database', async () => {
+  for (const [teamId, query] of [
+    ['57oops', '?limit=1'], ['0', ''], ['2147483648', ''], ['57', '?limit=oops'],
+    ['57', '?limit=-1'], ['57', '?limit=101'], ['57', '?offset=-1'], ['57', '?offset=1.5'],
+    ['57', '?status=FINISHED,OTHER'],
+  ]) {
+    const result = await teamMatches.GET(request(`/api/teams/${teamId}/matches${query}`), { params: Promise.resolve({ teamId }) })
+    expect(result.status).toBe(400)
+  }
+  expect(prisma.match.findMany).not.toHaveBeenCalled()
+})
+
+test('team match history returns bounded pages with a continuation offset', async () => {
+  const fixture = {
+    id: 100, utcDate: new Date('2026-12-01T20:00Z'), status: 'FINISHED',
+    homeTeam: { id: 57, name: 'Arsenal', shortName: 'ARS' }, awayTeam: { id: 65, name: 'Man City', shortName: 'MCI' },
+    league: { id: 2021, name: 'Premier League' }, score: null, season: { year: 2026 },
+  }
+  prisma.match.findMany.mockResolvedValueOnce([fixture, { ...fixture, id: 99 }]).mockResolvedValueOnce([])
+  const context = { params: Promise.resolve({ teamId: '57' }) }
+  const first = await teamMatches.GET(request('/api/teams/57/matches?limit=1&offset=0&status=FINISHED'), context)
+  expect(first.status).toBe(200)
+  expect(await first.json()).toMatchObject({ matches: [{ id: 100 }], nextOffset: 1 })
+  expect(prisma.match.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 0, take: 2 }))
+  const second = await teamMatches.GET(request('/api/teams/57/matches?limit=1&offset=1'), context)
+  expect(await second.json()).toEqual({ matches: [], nextOffset: null })
+  expect(prisma.match.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 1, take: 2 }))
 })
 
 test('live feed can include only recent finished fixtures that have scores', async () => {
