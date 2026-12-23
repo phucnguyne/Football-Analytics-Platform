@@ -1,3 +1,4 @@
+import { premierLeagueTeamWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { getUserId } from '@/lib/auth'
@@ -15,7 +16,7 @@ async function favorite(request: Request, { params }: Context) {
   const key = { userId, entityType: 'TEAM' as const, entityId: String(id) }
 
   if (request.method === 'PUT') {
-    const team = await prisma.team.findUnique({ where: { id }, select: { id: true } })
+    const team = await prisma.team.findUnique({ where: { id, ...premierLeagueTeamWhere }, select: { id: true } })
     if (!team) return NextResponse.json({ error: 'team not found' }, { status: 404 })
     await prisma.favorite.createMany({ data: [key], skipDuplicates: true })
     return NextResponse.json({ favorite: true })

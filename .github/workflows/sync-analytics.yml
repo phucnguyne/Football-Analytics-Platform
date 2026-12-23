@@ -94,7 +94,14 @@ jobs:
         run: pnpm --filter @app/database exec tsx scripts/import-soccer-data.ts --current-season --fill-gaps --requests=22 --write
       - name: Import missing player action heatmaps
         if: ${{ !cancelled() && (steps.soccer_data.outcome == 'success' || steps.soccer_data.outcome == 'failure') }}
+        id: pitch_heatmaps
         env:
           DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
           PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
         run: pnpm --filter @app/database exec tsx scripts/import-pitch-api.ts --current-season --fill-gaps --requests=200 --write
+      - name: Import verified passing networks, tactical metrics and shot maps
+        if: ${{ !cancelled() && (steps.pitch_heatmaps.outcome == 'success' || steps.pitch_heatmaps.outcome == 'failure') }}
+        env:
+          DATABASE_URL: ${{ secrets.FIXTURE_SYNC_DATABASE_URL }}
+          PITCH_API_KEY: ${{ secrets.PITCH_API_KEY }}
+        run: pnpm --filter @app/database exec tsx scripts/import-pitch-api-analytics.ts --current-season --requests=300 --write

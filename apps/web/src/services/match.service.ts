@@ -1,10 +1,10 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import "server-only";
 import { unstable_cache } from "next/cache";
-import type { Match } from "@app/database";
 import prisma from "@app/database/src/client";
-import { matchPredictionScope, toMatchDetailResponse } from "@/lib/db-helpers";
-import { computeTeamStrengths, computeMatchProbabilities } from "@/lib/poisson";
-import { fitPremierLeagueParameters, premierLeagueExpectedGoals, PREMIER_LEAGUE_ID } from "@/lib/epl-poisson";
+import { toMatchDetailResponse } from "@/lib/db-helpers";
+import { computeMatchProbabilities } from "@/lib/poisson";
+import { fitPremierLeagueParameters, premierLeagueExpectedGoals } from "@/lib/epl-poisson";
 import { shareInFlight } from "@/lib/in-flight";
 import { timePredictionFit } from "@/lib/provider-timing";
 import { getHistoricalPremierLeagueMatchById } from "@/lib/football-data-uk";
@@ -13,6 +13,7 @@ import type { MatchFormResult, MatchPredictionInputs } from "@/types/football-da
 
 const DETAILS_FETCHED_AT = "__matchDetailsFetchedAt";
 const LEAGUE_PREDICTION_REFRESH_SECONDS = 300;
+const RECENT_FORM_REFRESH_SECONDS = 30;
 
 function estimateCards(results: { rawData: unknown }[]): NonNullable<MatchPredictionInputs["cards"]> {
   const snapshots = results.map(({ rawData }) => readVerifiedMatchCards(rawData));
@@ -32,35 +33,25 @@ function estimateCards(results: { rawData: unknown }[]): NonNullable<MatchPredic
   return estimates;
 }
 
-const pendingLeagueFits = new Map<string, Promise<{
-  strengths: ReturnType<typeof computeTeamStrengths>;
-  historyMatches: number;
-  cards: NonNullable<MatchPredictionInputs["cards"]>;
-}>>();
-const getLeagueModel = unstable_cache(
+const pendingSeasonDiscipline = new Map<string, Promise<NonNullable<MatchPredictionInputs["cards"]>>>();
+const getSeasonDiscipline = unstable_cache(
   (leagueId: number, seasonId: number, cutoff: number) =>
-    shareInFlight(pendingLeagueFits, `${leagueId}:${seasonId}:${cutoff}`, async () => {
-      const results = await prisma.match.findMany({
-        where: {
-          leagueId, seasonId, status: "FINISHED",
-          utcDate: { lt: new Date(cutoff) }, score: { isNot: null },
-        },
-        select: {
-          homeTeamId: true,
-          awayTeamId: true,
-          score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
-          rawData: true,
-        },
-        orderBy: [{ utcDate: "desc" }, { id: "desc" }],
-        take: 200,
-      });
-      return {
-        strengths: timePredictionFit(() => computeTeamStrengths(results)),
-        historyMatches: results.length,
-        cards: estimateCards(results),
-      };
+    shareInFlight(pendingSeasonDiscipline, `${leagueId}:${seasonId}:${cutoff}`, async () => {
+      // Fetch only the card snapshots. Whole match JSON also contains shot
+      // coordinates, lineups and pass graphs, which are irrelevant to the fit.
+      const results = await prisma.$queryRaw<{ rawData: unknown }[]>`
+        SELECT jsonb_build_object(${MATCH_COVERAGE_KEY}::text, jsonb_build_object(
+          'discipline', m."rawData" -> ${MATCH_COVERAGE_KEY}::text -> 'discipline',
+          'statistics', m."rawData" -> ${MATCH_COVERAGE_KEY}::text -> 'statistics'
+        )) AS "rawData"
+        FROM matches m JOIN match_scores s ON s."matchId" = m.id
+        WHERE m."leagueId" = ${leagueId} AND m."seasonId" = ${seasonId}
+          AND m.status = 'FINISHED' AND m."utcDate" < ${new Date(cutoff)}
+        ORDER BY m."utcDate" DESC, m.id DESC LIMIT 200
+      `;
+      return estimateCards(results);
     }),
-  ["league-season-prediction-model-v3"],
+  ["epl-season-discipline-v1"],
   { revalidate: LEAGUE_PREDICTION_REFRESH_SECONDS },
 );
 
@@ -113,55 +104,12 @@ async function getRecentForm(teamId: number, matchId: number, before: Date): Pro
   });
 }
 
-async function getLeaguePrediction(
-  match: Pick<Match, "id" | "leagueId" | "seasonId" | "utcDate" | "homeTeamId" | "awayTeamId" | "winProbKey">,
-  now: number,
-  cached: ReturnType<typeof computeMatchProbabilities> | null,
-): Promise<{ prediction: ReturnType<typeof computeMatchProbabilities> | null; inputs?: MatchPredictionInputs }> {
-  const { id, leagueId, seasonId, utcDate, homeTeamId, awayTeamId, winProbKey } = match;
-  if (seasonId == null) return { prediction: null };
-
-  const windowMs = LEAGUE_PREDICTION_REFRESH_SECONDS * 1000;
-  const cutoff = now - now % windowMs;
-  const key = `${matchPredictionScope(match)}${cutoff}`;
-
-  try {
-    const { strengths: model, historyMatches, cards } = await getLeagueModel(leagueId, seasonId, cutoff);
-    let prediction = null;
-    let inputs: MatchPredictionInputs | undefined;
-    if (model && model.leagueAvgHome > 0 && model.leagueAvgAway > 0) {
-      const { strengths, leagueAvgHome, leagueAvgAway } = model;
-      const home = strengths[homeTeamId];
-      const away = strengths[awayTeamId];
-      const expectedGoals = {
-        home: (home?.has ?? 1) * (away?.ads ?? 1) * leagueAvgHome,
-        away: (away?.aas ?? 1) * (home?.hds ?? 1) * leagueAvgAway,
-      };
-      prediction = computeMatchProbabilities(expectedGoals.home, expectedGoals.away);
-      inputs = { expectedGoals, historyMatches, cards, cutoff: new Date(cutoff).toISOString(), source: "season-results" };
-    }
-
-    // A reschedule or a concurrent refresh can invalidate the fixture read above.
-    if (winProbKey !== key) await prisma.match.updateMany({
-      where: {
-        id, leagueId, seasonId, homeTeamId, awayTeamId, winProbKey,
-        utcDate: { equals: utcDate, gt: new Date() },
-        status: { in: ["SCHEDULED", "TIMED"] },
-      },
-      data: {
-        winProbHome: prediction?.homeWin ?? null,
-        winProbDraw: prediction?.draw ?? null,
-        winProbAway: prediction?.awayWin ?? null,
-        winProbKey: key,
-      },
-    });
-
-    return { prediction, inputs };
-  } catch (err) {
-    console.warn("[Prediction] Failed to compute prediction:", err);
-    return { prediction: cached };
-  }
-}
+const pendingRecentForm = new Map<string, Promise<MatchFormResult[]>>();
+const getCachedRecentForm = unstable_cache(
+  (teamId: number, matchId: number, before: string) => shareInFlight(pendingRecentForm,
+    `${teamId}:${matchId}:${before}`, () => getRecentForm(teamId, matchId, new Date(before))),
+  ["match-recent-form-v1"], { revalidate: RECENT_FORM_REFRESH_SECONDS },
+);
 
 export async function getMatchDetail(matchId: number) {
   if (matchId > 0) return getStoredMatchDetail(matchId);
@@ -205,7 +153,7 @@ export async function getMatchDetail(matchId: number) {
 
 async function getStoredMatchDetail(matchId: number) {
   const match = await prisma.match.findUnique({
-    where: { id: matchId },
+    where: { id: matchId, ...premierLeagueMatchWhere },
     select: {
       id: true,
       utcDate: true,
@@ -285,17 +233,22 @@ async function getStoredMatchDetail(matchId: number) {
     },
   });
 
-  if (!match) return { data: { error: "match not found" }, status: 404 };
+  if (!match || match.league.name !== "Premier League") return { data: { error: "match not found" }, status: 404 };
 
   const rawData = match.rawData && typeof match.rawData === "object" && !Array.isArray(match.rawData)
     ? match.rawData : null;
   const detailsAlreadyFetched = Boolean(rawData?.[DETAILS_FETCHED_AT]);
   const now = Date.now();
   const { status } = match;
+  const upcoming = (status === "SCHEDULED" || status === "TIMED") && match.utcDate.getTime() > now;
   const before = new Date(Math.min(match.utcDate.getTime(), now));
+  const formBefore = upcoming ? new Date(now - now % (RECENT_FORM_REFRESH_SECONDS * 1000)) : before;
+  const recent = (teamId: number) => upcoming || status === "FINISHED"
+    ? getCachedRecentForm(teamId, matchId, formBefore.toISOString())
+    : getRecentForm(teamId, matchId, before);
   const [home, away] = await Promise.all([
-    getRecentForm(match.homeTeamId, matchId, before).catch(() => []),
-    getRecentForm(match.awayTeamId, matchId, before).catch(() => []),
+    recent(match.homeTeamId).catch(() => []),
+    recent(match.awayTeamId).catch(() => []),
   ]);
 
   const cachedDetail = detailsAlreadyFetched ? { ...rawData } : {};
@@ -309,35 +262,30 @@ async function getStoredMatchDetail(matchId: number) {
     recentForm: { home, away },
   };
 
-  const upcoming = (status === "SCHEDULED" || status === "TIMED") && match.utcDate.getTime() > now;
-  const usePremierLeagueModel = upcoming && (match.league.id === PREMIER_LEAGUE_ID || match.league.name === "Premier League");
   let prediction = null;
   let predictionInputs: MatchPredictionInputs | undefined;
-  if (usePremierLeagueModel) {
+  if (upcoming) {
     // The UTC day controls both the cache key and the fit's historical cutoff.
     const day = new Date(now).toISOString().slice(0, 10);
     const windowMs = LEAGUE_PREDICTION_REFRESH_SECONDS * 1000;
     const [model, discipline] = await Promise.all([
       getPremierLeagueModel(match.leagueId, day).catch(() => timePredictionFit(() => fitPremierLeagueParameters([], new Date(day)))),
-      match.seasonId == null ? null : getLeagueModel(match.leagueId, match.seasonId, now - now % windowMs).catch(() => null),
+      match.seasonId == null ? null : getSeasonDiscipline(match.leagueId, match.seasonId, now - now % windowMs).catch(() => null),
     ]);
     if (model) {
       const goals = premierLeagueExpectedGoals(model, match.homeTeam.name, match.awayTeam.name);
       prediction = computeMatchProbabilities(goals.home, goals.away, 15);
       predictionInputs = {
         expectedGoals: goals, historyMatches: model.historyMatches, cutoff: new Date(day).toISOString(),
-        source: "premier-league-history", cards: discipline?.cards,
+        source: "premier-league-history", cards: discipline ?? undefined,
       };
     }
-  } else if (upcoming) {
-    const resultPrediction = await getLeaguePrediction(match, now, result.prediction);
-    prediction = resultPrediction.prediction;
-    predictionInputs = resultPrediction.inputs;
   }
 
   return {
     data: { ...result, prediction, ...(predictionInputs && { predictionInputs }) },
     cache: status === "FINISHED" ? "finished" as const
-      : status === "IN_PLAY" || status === "PAUSED" ? "live" as const : undefined,
+      : status === "IN_PLAY" || status === "PAUSED" ? "live" as const
+      : upcoming && match.utcDate.getTime() - now > 60_000 ? "upcoming" as const : undefined,
   };
 }

@@ -2,8 +2,13 @@
 
 # ⚽ Football Analytics Platform
 
-**A football analytics platform for live scores, fixtures, match insights, and
-player and team statistics.**
+**A Premier League analytics platform for live scores, fixtures, match insights,
+and player and team statistics.**
+
+Competition data, statistics and club squads are limited to the Premier League.
+Player career history can include clubs from other competitions as names only.
+Dates, season statistics and fixtures are published only from verified Premier
+League records.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)](https://react.dev)
@@ -53,7 +58,7 @@ flowchart LR
     Browser[Browser]
     Web[Next.js on Vercel<br/>Web UI and API routes]
     Database[(Supabase PostgreSQL<br/>matches and match_scores)]
-    Cron[Supabase Cron<br/>30s during live play / 60s otherwise]
+    Cron[Supabase Cron<br/>10s during live play / 60s otherwise]
     Function[Edge Function<br/>sync-live]
     Realtime[Supabase Realtime]
 
@@ -360,10 +365,10 @@ example `?status=IN_PLAY,PAUSED`.
 
 | Method | Route                                | Description                  |
 | ------ | ------------------------------------ | ---------------------------- |
-| GET    | `/api/competitions/[code]/matches`   | All matches in a competition |
+| GET    | `/api/competitions/[code]/matches`   | Premier League matches |
 | GET    | `/api/competitions/[code]/standings` | League table                 |
-| GET    | `/api/competitions/[code]/teams`     | Teams in competition         |
-| GET    | `/api/competitions/[code]/seasons`   | Competition seasons          |
+| GET    | `/api/competitions/[code]/teams`     | Premier League teams         |
+| GET    | `/api/competitions/[code]/seasons`   | Premier League seasons          |
 
 ### Players
 
@@ -808,9 +813,27 @@ profiles agree on the shirt number, country and position for the same fixture.
 Existing profile links, match data and heatmaps retain their local IDs when a
 matching Football-data roster ID becomes available. [PitchAPI player records](https://pitchapi.dev/docs/teams-players)
 
+Current-season passing networks, team tactical metrics and shot maps can also
+be imported from PitchAPI after final scores are recorded.
+
+```bash
+pnpm db:import-pitch-api-analytics development --season=2026 --requests=600 --write
+```
+
+The importer verifies the competition, season, teams, kickoff and final score.
+Passing networks cover the period through each team's first substitution and
+use the provider's inferred recipients and recorded pass origins. Connections
+with unavailable locations remain listed by player and count. Shot maps retain
+each source's original records and use verified alternative coverage when it
+improves completeness. Own goals without a corresponding attacking shot remain
+in the timeline. The API also exposes the provider's independently reported
+team shot counts when they differ from the shot map. [PitchAPI advanced analytics](https://pitchapi.dev/docs/advanced) ·
+[PitchAPI shots](https://pitchapi.dev/docs/shots) · [PitchAPI terms](https://pitchapi.dev/terms)
+
 The analytics workflow runs Soccer Data and PitchAPI at 01:07 and 13:07 UTC,
 using `--current-season --fill-gaps` with a budget of 22 Soccer Data and 200
-PitchAPI requests per run. It requires `SOCCER_DATA_CO_API_KEY` and
+PitchAPI heatmap requests per run, followed by up to 300 PitchAPI tactical and
+shot-coverage requests. It requires `SOCCER_DATA_CO_API_KEY` and
 `PITCH_API_KEY` in the `production-sync` GitHub environment. Partial imports
 are retried across runs, and provider identity conflicts remain unresolved.
 
@@ -920,7 +943,9 @@ comments. Administrators can also remove comments. Use **Copy prediction link**
 on the match page or dashboard to share a pick without including your account
 details.
 
-For optional AI previews and reviews, set `MATCH_INSIGHTS_HF_TOKEN` to a token
+Match previews and reviews display a summary of verified fixtures, form and
+statistics when no inference provider is configured. For optional AI previews and reviews,
+set `MATCH_INSIGHTS_HF_TOKEN` to a token
 with Inference Providers access and set `MATCH_INSIGHTS_MODEL` to a chat model
 available to that account. Opening an eligible match page while signed in
 automatically requests a missing insight in the selected language. Existing
@@ -986,7 +1011,7 @@ failed readiness probes emit JSON events in the deployment logs.
 ## ⚠️ Known Limitations
 
 - The Live worker updates known matches. The separate fixture and standings job
-  imports new matches for configured competitions.
+  imports new Premier League matches.
 - Live-score freshness depends on the scheduled job and the availability and
   rate limits of football-data.org, Supabase Edge Functions, and Realtime.
 - Readiness checks PostgreSQL. Scheduled sync and upstream provider health

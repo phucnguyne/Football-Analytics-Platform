@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import prisma from '@app/database/src/client'
@@ -20,7 +21,7 @@ export async function GET(_request: Request, { params }: Context) {
   const matchId = Number((await params).matchId)
   if (!isEntityId(matchId)) return NextResponse.json({ error: 'invalid match id' }, { status: 400 })
   const [rows, user] = await Promise.all([
-    prisma.prediction.findMany({ where: { userId, matchId }, select: { ...predictionSelect, match: { select: predictionMatchSelect } } }),
+    prisma.prediction.findMany({ where: { userId, matchId, match: premierLeagueMatchWhere }, select: { ...predictionSelect, match: { select: predictionMatchSelect } } }),
     prisma.user.findUnique({ where: { id: userId }, select: { stars: true } }),
   ])
   if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401, headers })
@@ -49,7 +50,8 @@ export async function PUT(request: Request, { params }: Context) {
     // Match first, then wallet. The result writer takes the same lock order.
     const [match] = await tx.$queryRaw<{ eligible: boolean; utcDate: Date }[]>`
       SELECT status IN ('SCHEDULED', 'TIMED') AS eligible, "utcDate"
-      FROM matches WHERE id = ${matchId} FOR SHARE
+      FROM matches WHERE id = ${matchId}
+        AND "leagueId" IN (SELECT id FROM leagues WHERE name = ${premierLeagueWhere.name}) FOR SHARE
     `
     if (!match?.eligible) return { error: 'closed', status: 409 } as const
     const [user] = await tx.$queryRaw<{ stars: number }[]>`

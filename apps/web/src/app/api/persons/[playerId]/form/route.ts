@@ -1,3 +1,5 @@
+import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
+import { currentPremierLeagueTeamWhere, premierLeagueMatchWhere, premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { getFixturePlayerPerformance, resolveApiFootballFixtureId, resolveApiFootballPlayerId } from '@/lib/api-football'
@@ -39,8 +41,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
 
   try {
     const player = await prisma.player.findUnique({
-      where: { id },
-      select: { name: true, apiFootballId: true, teams: { where: { to: null, rosterCurrent: true }, select: { teamId: true } } },
+      where: { id, ...premierLeaguePlayerWhere },
+      select: { name: true, apiFootballId: true, teams: { where: { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere }, select: { teamId: true } } },
     })
     if (player && isPlaceholderPlayerName(player.name)) {
       return NextResponse.json({ error: 'player not found' }, { status: 404 })
@@ -56,6 +58,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
       if (upstream.status === 404) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       if (!upstream.ok) return NextResponse.json({ error: 'player provider unavailable' }, { status: 502 })
       const person: { name?: string; currentTeam?: { id?: number } } = await upstream.json()
+      if (!await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       playerName = person.name
       if (person.currentTeam?.id) teamIds.push(person.currentTeam.id)
     }
@@ -66,7 +69,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
       awayTeam: { select: { id: true, name: true, shortName: true, crest: true } },
       score: { select: { homeTeamGoals: true, awayTeamGoals: true, winner: true } },
     } as const
-    const where = { playerId: id, match: { status: 'FINISHED' as const } }
+    const where = { playerId: id, match: { ...premierLeagueMatchWhere, status: 'FINISHED' as const } }
     const include = { match: { select: details } }
     const orderBy = [{ match: { utcDate: 'desc' as const } }, { matchId: 'desc' as const }]
     const [legacy, soccerData] = await Promise.all([
@@ -85,6 +88,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
 
     const matches = await prisma.match.findMany({
       where: {
+        ...premierLeagueMatchWhere,
         status: 'FINISHED',
         OR: [
           { lineups: { some: { playerId: id } } },

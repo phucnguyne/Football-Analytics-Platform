@@ -36,11 +36,12 @@ export function PlayerCareerTimeline({ playerId, playerName }: { playerId: numbe
           {clubs.map((club, index) => (
             <li key={`${club.id}-${index}`} className="flex flex-wrap justify-between gap-2 py-2">
               <span className="font-medium">{club.name}</span>
-              <span className="flex flex-wrap gap-2 text-sm text-muted-foreground">
-                {(club.from || club.to) && <span>{club.from ? date(club.from) : '—'} – {club.to ? date(club.to) : '—'}</span>}
-                {!!club.seasons.length && <span>{club.seasons.join(', ')}</span>}
-                {club.source === 'api-football' && <span>(API-Football)</span>}
-              </span>
+              {(club.from || club.to || club.seasons.length > 0) && (
+                <span className="flex flex-wrap gap-2 text-sm text-muted-foreground">
+                  {(club.from || club.to) && <span>{club.from ? date(club.from) : '—'} – {club.to ? date(club.to) : '—'}</span>}
+                  {!!club.seasons.length && <span>{club.seasons.join(', ')}</span>}
+                </span>
+              )}
             </li>
           ))}
         </ul>

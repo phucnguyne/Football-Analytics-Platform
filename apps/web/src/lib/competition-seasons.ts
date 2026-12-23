@@ -1,17 +1,44 @@
+import type { Prisma } from '@app/database'
+
 export const competitions = [
   { code: 'PL', id: 2021, name: 'Premier League', flag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿' },
-  { code: 'BL1', id: 2002, name: 'Bundesliga', flag: '🇩🇪' },
-  { code: 'SA', id: 2019, name: 'Serie A', flag: '🇮🇹' },
-  { code: 'PD', id: 2014, name: 'La Liga', flag: '🇪🇸' },
-  { code: 'FL1', id: 2015, name: 'Ligue 1', flag: '🇫🇷' },
-  { code: 'PPL', id: 2017, name: 'Primeira Liga', flag: '🇵🇹' },
-  { code: 'ELC', id: 2016, name: 'Championship', flag: '🏴󠁧󠁢󠁥󠁮󠁧󠁿' },
-  { code: 'DED', id: 2003, name: 'Eredivisie', flag: '🇳🇱' },
-  { code: 'CL', id: 2001, name: 'Champions League', flag: '🇪🇺' },
-  { code: 'WC', id: 2000, name: 'FIFA World Cup', flag: '🌍' },
 ]
 
 export const defaultCompetition = competitions[0]
+
+// Historical imports use a different league ID, so scope by the canonical name.
+export const premierLeagueWhere = { name: defaultCompetition.name }
+export const premierLeagueMatchWhere = { league: premierLeagueWhere } satisfies Prisma.MatchWhereInput
+export const currentPremierLeagueTeamWhere = {
+  seasons: { some: { season: { league: premierLeagueWhere, isCurrent: true } } },
+} satisfies Prisma.TeamWhereInput
+export const premierLeagueTeamWhere = {
+  OR: [
+    { seasons: { some: { season: { league: premierLeagueWhere } } } },
+    { standings: { some: { season: { league: premierLeagueWhere } } } },
+    { homeMatches: { some: premierLeagueMatchWhere } },
+    { awayMatches: { some: premierLeagueMatchWhere } },
+    { playerSnapshots: { some: { season: { league: premierLeagueWhere } } } },
+    { playerOptaSeasons: { some: { season: { league: premierLeagueWhere } } } },
+  ],
+} satisfies Prisma.TeamWhereInput
+
+export const premierLeaguePlayerWhere = {
+  OR: [
+    { teams: { some: { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere } } },
+    { lineups: { some: { match: premierLeagueMatchWhere } } },
+    { events: { some: { match: premierLeagueMatchWhere } } },
+    { relatedEvents: { some: { match: premierLeagueMatchWhere } } },
+    { matchStats: { some: { match: premierLeagueMatchWhere } } },
+    { soccerDataMatchStats: { some: { match: premierLeagueMatchWhere } } },
+    { seasonSnapshots: { some: { season: { league: premierLeagueWhere } } } },
+    { optaSeasons: { some: { season: { league: premierLeagueWhere } } } },
+  ],
+} satisfies Prisma.PlayerWhereInput
+
+export function isPremierLeagueClub(team?: { runningCompetitions?: { code?: string | null }[] } | null) {
+  return team?.runningCompetitions?.some(({ code }) => code === defaultCompetition.code) === true
+}
 
 export function getCompetition(code: string | null) {
   return competitions.find((competition) => competition.code === code?.toUpperCase())

@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere, premierLeagueTeamWhere } from '@/lib/competition-seasons'
 import { measureProviderCalls } from '@/lib/provider-timing'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -42,13 +43,13 @@ async function load(request: NextRequest) {
     const [playerResult, teams, matches] = await Promise.all([
       searchPlayers({ query, limit: resultLimit }),
       prisma.team.findMany({
-        where: team,
+        where: { AND: [team, premierLeagueTeamWhere] },
         select: { id: true, name: true },
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take: resultLimit,
       }),
       prisma.match.findMany({
-        where: matchFilter,
+        where: { ...premierLeagueMatchWhere, ...matchFilter },
         select: {
           id: true,
           utcDate: true,

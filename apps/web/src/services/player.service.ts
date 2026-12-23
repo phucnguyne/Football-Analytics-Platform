@@ -12,7 +12,7 @@ import {
 } from "@/lib/search";
 import { isPlaceholderPlayerName } from "@/lib/data-source";
 import { env } from "@/lib/env";
-import { getCompetition } from "@/lib/competition-seasons";
+import { currentPremierLeagueTeamWhere, getCompetition, premierLeaguePlayerWhere, isPremierLeagueClub } from "@/lib/competition-seasons";
 import { apiFootballPlayerPhoto } from "@/lib/player-photo";
 import { matchesPlayerPosition, playerPositionGroup, type PlayerPositionFilter, type PlayerPositionGroup } from "@/lib/player-position";
 import {
@@ -66,7 +66,7 @@ function officialSquad(team: FootballDataTeamDetail | null) {
 async function recordedShirtNumbers(teamId: number, roster: ReadonlyArray<{ id: number; name: string }>) {
   const fixtures = await prisma.match.findMany({
     where: {
-      status: "FINISHED", season: { isCurrent: true },
+      status: "FINISHED", season: { isCurrent: true }, league: { name: "Premier League" },
       AND: [
         { OR: [{ homeTeamId: teamId }, { awayTeamId: teamId }] },
         { OR: [
@@ -101,14 +101,18 @@ async function recordedShirtNumbers(teamId: number, roster: ReadonlyArray<{ id: 
   return numbers;
 }
 
-async function searchTeamPlayers(teamId: number, query: string, limit: number, competition?: string, position?: PlayerPositionFilter): Promise<PlayerSearchResult> {
+async function searchTeamPlayers(teamId: number, query: string, limit: number, position?: PlayerPositionFilter): Promise<PlayerSearchResult> {
   const [localTeam, official] = await Promise.all([
     prisma.team.findUnique({
-      where: { id: teamId },
+      where: { id: teamId, ...currentPremierLeagueTeamWhere },
       select: { id: true, name: true, shortName: true, crest: true },
     }),
     fetchOfficialTeam(teamId),
   ]);
+
+  const officialTeam = official.team && (isPremierLeagueClub(official.team) ||
+    (localTeam && !official.team.runningCompetitions?.length)) ? official.team : null;
+  if (!localTeam && !officialTeam) return { data: { error: "team not found" }, status: 404 };
 
   const localRoster = localTeam ? await prisma.player.findMany({
     where: { teams: { some: { teamId, to: null } } },
@@ -122,12 +126,12 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
   }) : [];
   const localById = new Map(localRoster.map((player) => [player.id, player]));
   const localByOfficialId = new Map(localRoster.filter(player => player.footballDataId != null).map(player => [player.footballDataId, player.id]));
-  const officialRoster = officialSquad(official.team).map(player => ({ ...player, id: localByOfficialId.get(player.id) ?? player.id }));
+  const officialRoster = officialSquad(officialTeam).map(player => ({ ...player, id: localByOfficialId.get(player.id) ?? player.id }));
   // Seeded placeholder names should not be shown as a real roster.
   const knownPlayers = localRoster.filter((player) => !isPlaceholderPlayerName(player.name));
   const roster: FootballDataPerson[] = officialRoster.length ? [...officialRoster]
     : knownPlayers.filter((player) => player.teams?.[0]?.rosterCurrent !== false);
-  const team = official.team ?? localTeam;
+  const team = officialTeam ?? localTeam;
 
   if (!team || (roster.length === 0 && official.status !== 200 && official.status !== 404)) {
     return {
@@ -145,9 +149,7 @@ async function searchTeamPlayers(teamId: number, query: string, limit: number, c
   const candidates = [...roster, ...supplemental];
   if (!searchPlayerNames(candidates, query).length) return { data: { players: [] }, cache: "short" };
 
-  const providerCompetitions = official.team?.runningCompetitions ?? [];
-  const domesticLeague = providerCompetitions.find(({ code }) => code && code !== "CL" && code !== "WC" && getApiFootballLeagueId(code));
-  const leagueId = getApiFootballLeagueId(domesticLeague?.code ?? competition ?? "PL");
+  const leagueId = getApiFootballLeagueId("PL");
   const apiSquad = await getApiFootballTeamSquad(team.name, AbortSignal.timeout(5000), leagueId).catch(() => null);
   // Alternate squad entries are matched to profile IDs before display.
   const profiles = new Map<number, NonNullable<typeof apiSquad>>();
@@ -284,7 +286,8 @@ export async function searchPlayers({
   competition?: string;
   position?: PlayerPositionFilter;
 }): Promise<PlayerSearchResult> {
-  if (teamId) return searchTeamPlayers(teamId, query, limit, competition, position);
+  if (competition && !getCompetition(competition)) return { data: { error: "Unsupported competition" }, status: 404 };
+  if (teamId) return searchTeamPlayers(teamId, query, limit, position);
 
   const league = getCompetition(competition ?? null);
   const membership: Prisma.PlayerTeamWhereInput | undefined = league ? {
@@ -301,6 +304,7 @@ export async function searchPlayers({
 
   const players = await prisma.player.findMany({
     where: {
+      ...premierLeaguePlayerWhere,
       id: matches ? { in: matches.map(({ id }) => id) } : undefined,
       teams: membership ? { some: membership } : undefined,
       position: position === 'OUTFIELD' ? { not: 'GOALKEEPER' } : position,
@@ -313,7 +317,7 @@ export async function searchPlayers({
       photo: true,
       apiFootballId: true,
       teams: {
-        where: membership,
+        where: membership ?? { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere },
         orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
         take: 1,
         select: {

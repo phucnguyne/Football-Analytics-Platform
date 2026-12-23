@@ -63,7 +63,7 @@ function add(path: string, method: Method, summary: string, options: {
   const code = options.success ?? 200
   const params = Array.from(path.matchAll(/\{([^}]+)\}/g), ([, name]) => ({
     name, in: 'path', required: true,
-    schema: name === 'competition' || name === 'asset' || name === 'action' || name === 'userId' ? text : id,
+    schema: name === 'competition' ? { type: 'string', enum: ['PL'] } : name === 'asset' || name === 'action' || name === 'userId' ? text : id,
   }))
   const authFailures = options.concealAccess ? [404] : access === 'admin' ? [401, 403] : access === 'public' ? [] : [401]
   const statusCodes = new Set([...(options.failures ?? []), ...authFailures])
@@ -214,10 +214,10 @@ for (const [segment, summary, field, schema] of [
 
 add('/api/teams/{teamId}', 'get', 'Team profile including squad and club colors', { tag: 'Teams', schema: ref('Team'), failures: [400, 404, 500] })
 add('/api/teams/{teamId}/matches', 'get', 'Team match history', {
-  tag: 'Teams', params: [status, query('limit', integer, 'Maximum number of matches')], failures: [400, 500],
+  tag: 'Teams', params: [status, query('limit', { ...integer, minimum: 1, maximum: 100 }, 'Page size (default 100)'), query('offset', { ...integer, minimum: 0 }, 'Offset into match history')], failures: [400, 500],
   schema: object({ matches: list({ allOf: [ref('Match'), object({
     season: nullable(object({ year: integer, endDate: dateTime, isCurrent: { type: 'boolean' } })),
-  })] }) }),
+  })] }), nextOffset: nullable(integer) }),
 })
 add('/api/teams/{teamId}/scouting', 'get', 'Team scouting report with source labels', { tag: 'Teams', failures: [400, 404, 503] })
 for (const [method, summary] of [['get', 'Check followed-team status'], ['put', 'Follow a team'], ['delete', 'Unfollow a team']] as const) {

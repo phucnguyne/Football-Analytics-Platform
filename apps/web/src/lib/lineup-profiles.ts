@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import prisma from '@app/database/src/client'
 import { fixtureFingerprint, readMatchCoverage, type CoverageBenchPlayer, type CoverageFixture, type MatchCoverage } from '@app/database/src/match-coverage'
 import { apiFootballPlayerNameMatches } from '@/lib/api-football'
@@ -65,7 +66,7 @@ export async function getLineupPlayerProfile(profileId: string) {
 
   const teamSelect = { id: true, name: true, shortName: true, crest: true } as const
   const fixture = await prisma.match.findUnique({
-    where: { id: matchId },
+    where: { id: matchId, ...premierLeagueMatchWhere },
     select: { rawData: true, homeTeam: { select: teamSelect }, awayTeam: { select: teamSelect } },
   })
   if (!fixture) return null

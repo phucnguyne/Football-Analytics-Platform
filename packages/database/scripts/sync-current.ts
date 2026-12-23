@@ -69,7 +69,7 @@ function duration(value: string | null | undefined): Duration | null {
 }
 
 async function syncCurrentSeason() {
-  if (!/^[A-Z0-9]{2,10}$/.test(competitionCode)) throw new Error('Invalid competition code')
+  if (competitionCode !== 'PL') throw new Error('Only Premier League (PL) is supported')
   const path = `/competitions/${competitionCode}`
   const competition = await fetchApi<{
     id: number
@@ -80,6 +80,7 @@ async function syncCurrentSeason() {
     currentSeason?: { startDate: string; endDate: string }
     seasons?: { startDate: string; endDate: string }[]
   }>(path)
+  if (competition.id !== 2021 || competition.name !== 'Premier League') throw new Error('Provider returned a different competition')
   const currentYear = competition.currentSeason?.startDate.slice(0, 4)
   if (requestedYear !== undefined && (!Number.isInteger(requestedYear) || requestedYear < 1992)) {
     throw new Error('Use a four-digit season start year')
@@ -131,9 +132,7 @@ async function syncCurrentSeason() {
     skipDuplicates: true,
   })
   const importingCurrentSeason = String(year) === currentYear
-  const domesticLeague = competition.type === 'LEAGUE'
-    || ['PL', 'BL1', 'SA', 'PD', 'FL1', 'PPL', 'ELC', 'DED'].includes(competitionCode)
-  const squadLinks = importingCurrentSeason ? await refreshCurrentTeamProfiles(prisma, teams.teams, teamFetchStartedAt, domesticLeague) : 0
+  const squadLinks = importingCurrentSeason ? await refreshCurrentTeamProfiles(prisma, teams.teams, teamFetchStartedAt, true) : 0
   const fixtures = matches.matches.flatMap((item) => {
     const home = item.homeTeam?.id
     const away = item.awayTeam?.id

@@ -13,7 +13,8 @@ import { matchesPitchFixture, pitchApiClient, pitchApiEvents, pitchApiLineups, t
 const argument = (name: string) => process.argv.find((value) => value.startsWith(`--${name}=`))?.slice(name.length + 3)
 const source = argument('source') ?? 'archive'
 const year = argument('season') ? Number(argument('season')) : undefined
-const league = argument('league')
+const league = 'Premier League'
+if (argument('league') && argument('league')?.trim().toLowerCase() !== league.toLowerCase()) throw new Error('Only Premier League is supported')
 const matchId = argument('match') ? Number(argument('match')) : undefined
 const matchday = argument('matchday') ? Number(argument('matchday')) : undefined
 const recentHours = argument('recent-hours') ? Number(argument('recent-hours')) : undefined
@@ -257,7 +258,7 @@ async function runCycle() {
           try {
             const candidates = matchId
               ? await apiFootball.list(group.utcDate.toISOString().slice(0, 10))
-              : await apiFootball.season(Number(process.env.API_FOOTBALL_LEAGUE_ID || webEnv.API_FOOTBALL_LEAGUE_ID || 39), season)
+              : await apiFootball.season(39, season)
             for (const fixture of pending) {
               const matches = candidates.filter((entry) => matchesApiFootballFixture(fixture, entry))
               if (matches.length !== 1) continue

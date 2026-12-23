@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
-import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
 import { SeasonSelector } from '@/components/seasons/SeasonSelector'
 import { TeamCrest } from '@/components/teams/TeamCrest'
 import { DesignFormPill } from '@/components/teams/DesignFormPill'
@@ -15,7 +14,7 @@ import { Container } from '@/components/ui/grid'
 import { PageSkeleton } from '@/components/ui/Skeleton'
 import { useStandingTables } from '@/hooks/useStandings'
 import { useMatches } from '@/hooks/useMatches'
-import { defaultCompetition, getCompetition } from '@/lib/competition-seasons'
+import { defaultCompetition } from '@/lib/competition-seasons'
 import { recentTeamForm } from '@/lib/team-form'
 import { cn } from '@/lib/utils'
 
@@ -31,24 +30,19 @@ const zoneLabels = ['topFourZone', 'fifthSixthZone', 'bottomThreeZone'] as const
 export default function StandingsPage() {
   const t = useTranslations('Export')
   const common = useTranslations('Common')
-  const [competition, setCompetition] = useState(defaultCompetition.code)
+  const competition = defaultCompetition.code
   const [seasonId, setSeasonId] = useState('')
   const { data: tables, isLoading, isError, refetch } = useStandingTables(competition, seasonId || undefined)
   const { data: fixtures } = useMatches(competition, seasonId || undefined)
   const forms = useMemo(() => recentTeamForm(fixtures ?? []), [fixtures])
-  const league = getCompetition(competition) ?? defaultCompetition
+  const league = defaultCompetition
   const title = t('tableTitle', { competition: league.name })
-  const premierLeague = competition === defaultCompetition.code
 
   return (
     <div className="design-reference bg-design-bg text-design-fg">
       <DesignPageHeader title={title} kicker={<DesignLabel kind="recorded">{league.name}</DesignLabel>}
         description={t('tableDescription')} actions={
           <div className="flex w-full flex-wrap gap-3 sm:w-auto">
-            <CompetitionSelector design value={competition} className="w-full sm:w-52" onChange={(code) => {
-              setCompetition(code)
-              setSeasonId('')
-            }} />
             <SeasonSelector design competition={competition} value={seasonId} onChange={setSeasonId} />
           </div>
         } />
@@ -90,8 +84,8 @@ export default function StandingsPage() {
                       {rows.map((row) => (
                         <tr key={row.team.id} className="border-t border-design-line hover:bg-design-panel2/60">
                           <td className="relative px-3 py-2.5 text-center font-bold">
-                            {premierLeague && <span aria-hidden="true" className={cn('absolute inset-y-1 left-0 w-[3px]',
-                              row.position <= 4 ? zones[0] : row.position <= 6 ? zones[1] : row.position >= 18 ? zones[2] : '')} />}
+                            <span aria-hidden="true" className={cn('absolute inset-y-1 left-0 w-[3px]',
+                              row.position <= 4 ? zones[0] : row.position <= 6 ? zones[1] : row.position >= 18 ? zones[2] : '')} />
                             {row.position}
                           </td>
                           <th scope="row" className="sticky left-0 z-10 bg-design-panel px-3 text-left font-sans">
@@ -121,7 +115,7 @@ export default function StandingsPage() {
                   </table>
                 </div>
                 <ul className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-[10px] tracking-widest text-design-mute uppercase">
-                  {premierLeague && zoneLabels.map((label, index) => (
+                  {zoneLabels.map((label, index) => (
                     <li key={label} className="flex items-center gap-2"><span className={cn('h-3 w-[3px]', zones[index])} aria-hidden="true" />{t(label)}</li>
                   ))}
                   <li className="flex flex-wrap items-center gap-2">

@@ -1,3 +1,5 @@
+import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
+import { premierLeagueMatchWhere, premierLeaguePlayerWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { teamKey } from '@app/database/src/match-coverage'
@@ -27,18 +29,22 @@ export async function GET(
 
   try {
     const player = await prisma.player.findUnique({
-      where: { id },
+      where: { id, ...premierLeaguePlayerWhere },
       select: {
         name: true,
         apiFootballId: true,
         seasonSnapshots: {
+          where: { season: { league: premierLeagueWhere } },
           select: { team: { select: { id: true, name: true } }, season: { select: { year: true } }, metrics: true },
           orderBy: [{ season: { year: 'desc' } }, { teamId: 'asc' }],
         },
-        matchStats: { where: { minutes: { gt: 0 }, match: { status: 'FINISHED' } }, select: appearanceSelect },
-        soccerDataMatchStats: { where: { minutes: { gt: 0 }, match: { status: 'FINISHED' } }, select: appearanceSelect },
+        matchStats: { where: { minutes: { gt: 0 }, match: { ...premierLeagueMatchWhere, status: 'FINISHED' } }, select: appearanceSelect },
+        soccerDataMatchStats: { where: { minutes: { gt: 0 }, match: { ...premierLeagueMatchWhere, status: 'FINISHED' } }, select: appearanceSelect },
         teams: {
-          select: { from: true, to: true, team: { select: { id: true, name: true } } },
+          select: { from: true, to: true, team: { select: { id: true, name: true, seasons: {
+            where: { season: { league: premierLeagueWhere } },
+            select: { season: { select: { startDate: true, endDate: true } } },
+          } } } },
           orderBy: [{ from: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
         },
         stats: {
@@ -56,7 +62,8 @@ export async function GET(
       })
       if (response.status === 404) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       if (!response.ok) return NextResponse.json({ error: 'player provider unavailable' }, { status: 502 })
-      const person: { name?: string } = await response.json()
+      const person: { name?: string; currentTeam?: { id?: number } } = await response.json()
+      if (!await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       name = person.name
     }
     if (!name || isPlaceholderPlayerName(name)) {
@@ -69,17 +76,25 @@ export async function GET(
         .then((providerId) => providerId ? getPlayerCareerTeams(providerId) : [])
         .catch(() => []),
       stats?.seasonId
-        ? prisma.season.findUnique({ where: { id: stats.seasonId }, select: { year: true } })
+        ? prisma.season.findFirst({ where: { id: stats.seasonId, league: premierLeagueWhere }, select: { year: true } })
         : null,
     ])
     const verifiedSeasons = player?.seasonSnapshots?.map(({ season, team, metrics }) => {
       const { matchesPlayed, minutesPlayed, goals, assists } = metrics as unknown as PlayerSeasonMetrics
       return { year: season.year, team: team.name, matchesPlayed, minutesPlayed, goals, assists }
     })
-    const clubs: CareerHistory['clubs'] = (player?.teams ?? []).map(({ team, from, to }) => ({
-      id: team.id, name: team.name, from: from?.toISOString() ?? null,
-      to: to?.toISOString() ?? null, seasons: [], source: 'database',
-    }))
+    const clubs: CareerHistory['clubs'] = []
+    for (const { team, from, to } of player?.teams ?? []) {
+      const premierLeagueTenure = team.seasons.some(({ season }) =>
+        (!from || from <= season.endDate) && (!to || to >= season.startDate))
+      if (!premierLeagueTenure && clubs.some(club => teamKey(club.name) === teamKey(team.name))) continue
+      clubs.push({
+        id: team.id, name: team.name,
+        from: premierLeagueTenure ? from?.toISOString() ?? null : null,
+        to: premierLeagueTenure ? to?.toISOString() ?? null : null,
+        seasons: [], source: 'database',
+      })
+    }
     const undatedClubs = new Map<string, CareerHistory['clubs'][number]>()
     for (const club of clubs) {
       if (!club.from && !club.to) undatedClubs.set(teamKey(club.name), club)
@@ -110,14 +125,15 @@ export async function GET(
       const team = [match.homeTeam, match.awayTeam].find(({ id }) => id === teamId)
       if (team && match.season) addSeasons(team, [match.season.year], 'database')
     }
-    for (const { team, seasons } of providerClubs) addSeasons(team, seasons, 'api-football')
+    // A provider's club history includes every competition. Only local EPL evidence establishes a season here.
+    for (const { team } of providerClubs) addSeasons(team, [], 'api-football')
     for (const club of clubs) club.seasons.sort((a, b) => b - a)
     clubs.sort((a, b) => (b.seasons[0] ?? Number(b.from?.slice(0, 4) ?? 0)) -
       (a.seasons[0] ?? Number(a.from?.slice(0, 4) ?? 0)))
     const history: CareerHistory = {
       clubs,
-      seasonStats: stats ? {
-        season: season?.year ?? null, matchesPlayed: stats.matchesPlayed,
+      seasonStats: stats && season ? {
+        season: season.year, matchesPlayed: stats.matchesPlayed,
         minutesPlayed: stats.minutesPlayed, goals: stats.goals, assists: stats.assists,
       } : null,
       ...(verifiedSeasons?.length ? { verifiedSeasons } : {}),

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import Fastify from "fastify";
+import Fastify, { type FastifyError } from "fastify";
 import cors from "@fastify/cors";
 import { healthRoutes } from "./routes/health.js";
 import { liveScoresRoutes } from "./routes/live-scores.js";
@@ -27,7 +27,7 @@ async function buildServer() {
   await app.register(healthRoutes);
   await app.register(liveScoresRoutes, { prefix: "/api" });
 
-  app.setErrorHandler((error, request, reply) => {
+  app.setErrorHandler<FastifyError>((error, request, reply) => {
     const status = error.statusCode ?? 500;
     if (status >= 500) request.log.error({ code: error.code }, "API request failed");
     reply.status(status).send({ error: status < 500 ? error.message : "Internal Server Error" });

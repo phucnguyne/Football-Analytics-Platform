@@ -1,3 +1,4 @@
+import { currentPremierLeagueTeamWhere, premierLeaguePlayerWhere, premierLeagueTeamWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -10,13 +11,17 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
 
   try {
     const target = await prisma.player.findUnique({
-      where: { id },
-      include: { stats: true, teams: { where: { to: null, rosterCurrent: true }, orderBy: { from: 'desc' }, take: 1 } },
+      where: { id, ...premierLeaguePlayerWhere },
+      include: { stats: true, teams: { where: { to: null, rosterCurrent: true, team: currentPremierLeagueTeamWhere }, orderBy: { from: 'desc' }, take: 1 } },
     })
     if (!target || isPlaceholderPlayerName(target.name)) {
       return NextResponse.json({ error: 'player not found' }, { status: 404 })
     }
-    const legacy = target.stats?.dataSource === 'REAL' && target.stats.seasonId ? target.stats : null
+    const legacyStats = target.stats?.dataSource === 'REAL' && target.stats.seasonId ? target.stats : null
+    const legacySeason = legacyStats?.seasonId ? await prisma.season.findFirst({
+      where: { id: legacyStats.seasonId, league: premierLeagueWhere }, select: { year: true },
+    }) : null
+    const legacy = legacySeason ? legacyStats : null
     const recorded = legacy ? null : await getRecordedPlayerSeason(target, target.teams[0]?.teamId)
     const stats = legacy ?? recorded?.target.stats
     if (!stats) return NextResponse.json({ similarPlayers: [], statsProvenance: 'unavailable' })
@@ -26,7 +31,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
         id: { not: id }, position: target.position,
         stats: { is: { seasonId: legacy.seasonId, dataSource: 'REAL', minutesPlayed: { gte: 270 } } },
       },
-      include: { stats: true, teams: { include: { team: true } } },
+      include: { stats: true, teams: { where: { team: premierLeagueTeamWhere }, include: { team: true } } },
       orderBy: [{ stats: { minutesPlayed: 'desc' } }, { id: 'asc' }],
     }) : []
     const cohort = recorded ? eligibleSeasonPeers(recorded.cohort, id)
@@ -54,7 +59,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
     return NextResponse.json({
       targetPlayer: { id, name: target.name, position: target.position },
       similarPlayers,
-      statsSeason: recorded?.season ?? null,
+      statsSeason: recorded?.season ?? legacySeason?.year ?? null,
       statsSource: recorded?.source ?? 'database',
       statsProvenance: similarPlayers.length ? 'real' : 'unavailable',
     }, { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } })

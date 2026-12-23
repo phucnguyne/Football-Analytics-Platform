@@ -9,7 +9,6 @@ import { usePathname } from 'next/navigation'
 import { Radar } from '@/components/home/DesignCharts'
 import { PlayerPhoto } from '@/components/players/PlayerPhoto'
 import { PlayerFormTrend } from '@/components/players/PlayerFormTrend'
-import { CompetitionSelector } from '@/components/seasons/CompetitionSelector'
 import { TeamCrest } from '@/components/teams/TeamCrest'
 import { DataExport } from '@/components/ui/DataExport'
 import { DesignSelect } from '@/components/ui/DesignSelect'
@@ -181,9 +180,7 @@ function PlayerPicker({ side, selection, player, otherId, otherPosition, loading
             setActiveIndex(-1)
           }
         }}>
-          <div className="grid gap-2 sm:grid-cols-[1fr_1.25fr]">
-            <CompetitionSelector design label={t(side === 'A' ? 'competitionA' : 'competitionB')} value={selection.competition}
-              onChange={(competition) => changeFilters({ competition })} />
+          <div className="grid gap-2">
             <DesignSelect label={t('clubContext')} aria-label={t(side === 'A' ? 'clubA' : 'clubB')}
               value={selection.teamId ?? ''} onChange={(event) => {
                 const teamId = Number(event.target.value) || undefined
@@ -268,8 +265,6 @@ interface Props {
   initialPlayer2Id?: number
   initialPlayer1TeamId?: number
   initialPlayer2TeamId?: number
-  initialCompetition1?: string
-  initialCompetition2?: string
 }
 
 const resultPanel = 'min-w-0 overflow-hidden rounded-xl border border-design-line bg-design-panel'
@@ -352,8 +347,8 @@ export function PlayerComparisonDashboard(props: Props) {
   const t = useTranslations('Compare')
   const metric = useTranslations('PlayerMetrics')
   const pathname = usePathname()
-  const [a, setA] = useState<Selection>({ playerId: props.initialPlayer1Id, teamId: props.initialPlayer1TeamId, competition: props.initialCompetition1 ?? defaultCompetition.code })
-  const [b, setB] = useState<Selection>({ playerId: props.initialPlayer2Id, teamId: props.initialPlayer2TeamId, competition: props.initialCompetition2 ?? defaultCompetition.code })
+  const [a, setA] = useState<Selection>({ playerId: props.initialPlayer1Id, teamId: props.initialPlayer1TeamId, competition: defaultCompetition.code })
+  const [b, setB] = useState<Selection>({ playerId: props.initialPlayer2Id, teamId: props.initialPlayer2TeamId, competition: defaultCompetition.code })
   const teamA = a.teamId ?? a.player?.team?.id
   const teamB = b.teamId ?? b.player?.team?.id
   const same = !!a.playerId && a.playerId === b.playerId

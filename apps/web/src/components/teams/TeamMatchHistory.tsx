@@ -19,7 +19,6 @@ export function TeamMatchHistory({ teamId, matches }: { teamId: number; matches:
   const t = useTranslations('Team')
   const common = useTranslations('Common')
   const [seasonChoice, setSeason] = useState<string>()
-  const [competitionChoice, setCompetition] = useState('all')
   const seasons = new Map<number, NonNullable<TeamHistoryMatch['season']>>()
   for (const { season } of matches) {
     if (!season) continue
@@ -33,20 +32,15 @@ export function TeamMatchHistory({ teamId, matches }: { teamId: number; matches:
   const years = [...seasons.keys()].sort((a, b) => b - a)
   const current = years.find((year) => seasons.get(year)?.isCurrent) ?? years[0]
   const season = seasonChoice ?? (current == null ? 'all' : String(current))
-  const inSeason = season === 'all' ? matches : matches.filter((match) => String(match.season?.year) === season)
-  const competitions = [...new Map(inSeason.flatMap(({ competition }) => competition?.name ? [[String(competition.id), competition.name] as const] : []))]
-    .sort((a, b) => a[1].localeCompare(b[1]))
-  const canFilterCompetition = competitions.length > 1 || (competitions.length === 1 && inSeason.some(({ competition }) => !competition?.name))
-  const competition = canFilterCompetition && competitions.some(([id]) => id === competitionChoice) ? competitionChoice : 'all'
-  const visible = competition === 'all' ? inSeason : inSeason.filter((match) => String(match.competition?.id) === competition)
+  const visible = season === 'all' ? matches : matches.filter((match) => String(match.season?.year) === season)
 
   return (
     <section id="team-match-history" aria-labelledby="team-match-history-title" className="scroll-mt-24 space-y-4">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-4">
         <h2 id="team-match-history-title" className="text-2xl font-black tracking-tight sm:text-3xl">{t('results')}</h2>
-        {(years.length > 0 || canFilterCompetition) && (
+        {years.length > 0 && (
           <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:gap-3">
-            {!!years.length && <label className="grid min-w-0 flex-1 gap-1.5 text-xs font-semibold text-muted-foreground sm:flex-none">
+            <label className="grid min-w-0 flex-1 gap-1.5 text-xs font-semibold text-muted-foreground sm:flex-none">
               {common('season')}
               <select className={filterClass} value={season} onChange={(event) => setSeason(event.target.value)}>
                 {years.map((year) => {
@@ -55,18 +49,11 @@ export function TeamMatchHistory({ teamId, matches }: { teamId: number; matches:
                 })}
                 <option value="all">{t('historyAllSeasons')}</option>
               </select>
-            </label>}
-            {canFilterCompetition && <label className="grid min-w-0 flex-1 gap-1.5 text-xs font-semibold text-muted-foreground sm:flex-none">
-              {t('historyCompetition')}
-              <select className={filterClass} value={competition} onChange={(event) => setCompetition(event.target.value)}>
-                <option value="all">{t('historyAllCompetitions')}</option>
-                {competitions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select>
-            </label>}
+            </label>
           </div>
         )}
       </header>
-      {visible.length ? <HistoryLists key={`${season}:${competition}`} matches={visible} teamId={teamId} />
+      {visible.length ? <HistoryLists key={season} matches={visible} teamId={teamId} />
         : <p className="rounded-lg border bg-card px-4 py-6 text-sm text-muted-foreground">{t('noMatches')}</p>}
     </section>
   )

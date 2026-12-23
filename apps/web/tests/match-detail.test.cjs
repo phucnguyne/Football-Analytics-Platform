@@ -12,6 +12,7 @@ jest.mock('@app/database/src/client', () => ({
     matchEvent: { findMany: jest.fn().mockResolvedValue([]) },
     playerTeam: { findMany: jest.fn() },
     playerPitchPoint: { findMany: jest.fn() },
+    $queryRaw: jest.fn(),
   },
 }))
 
@@ -27,11 +28,12 @@ const providerEvents = require('@/app/api/matches/[id]/provider-events/route')
 const { getLineupPlayerProfile } = require('@/lib/lineup-profiles')
 const statsRoute = require('@/app/api/matches/[id]/stats/route')
 const shotsRoute = require('@/app/api/matches/[id]/shots/route')
-const { MATCH_COVERAGE_KEY, fixtureFingerprint, matchCoverageCounts, matchFixture } = require('@app/database/src/match-coverage')
+const { MATCH_COVERAGE_KEY, fixtureFingerprint, matchCoverageCounts, matchFixture, selectVerifiedShots } = require('@app/database/src/match-coverage')
 const { statsBombCoverage } = require('@/lib/statsbomb-match-coverage')
 const { highlightlyCoverage } = require('@app/database/src/highlightly-match-details')
 const { apiFootballCoverage } = require('@app/database/src/api-football-match-details')
 const { matchesPitchFixture, pitchApiEvents, pitchApiLineups } = require('@app/database/src/pitch-api-match-details')
+const { normalizePitchNetworks, normalizePitchShots, enrichBookingPlayers } = require('@app/database/src/pitch-api-analytics')
 
 const homeTeam = { id: 1, name: 'Manchester United FC' }
 const awayTeam = { id: 2, name: 'Brentford FC' }
@@ -41,6 +43,54 @@ const match = {
   homeTeam, awayTeam, score: null, league: { id: 2021, name: 'Premier League' },
   winProbHome: null, events: [], lineups: [],
 }
+
+test('PitchAPI networks retain inferred links when a receiving player has no recorded location', () => {
+  const remote = { id: 'm_example', home_team: { id: 't_home', name: 'Manchester United' }, away_team: { id: 't_away', name: 'Brentford' } }
+  const passer = { id: 'p_passer', name: 'Passer', shirt_number: 8 }
+  const receiver = { id: 'p_receiver', name: 'Receiver', shirt_number: 9 }
+  const result = normalizePitchNetworks(match, remote, { match_id: remote.id, networks: [{ team: remote.home_team,
+    window: { until_seconds: 230 }, nodes: [{ player: passer, avg_x: 52.5, avg_y: 34, passes: 1, passes_received: 0 },
+      { player: receiver, avg_x: null, avg_y: null, passes: 0, passes_received: 1 }], edges: [{ from: passer, to: receiver, passes: 1 }] }] })
+  expect(result.get(homeTeam.id)).toMatchObject({ untilSeconds: 230, nodes: [{ id: passer.id, x: 50, y: 50 }, { id: receiver.id, x: null, y: null }], links: [{ source: passer.id, target: receiver.id, count: 1 }] })
+})
+
+test('PitchAPI shots exclude own goals verified in the timeline and reject unexplained score gaps', () => {
+  const fixture = { ...match, score: { homeTeamGoals: 1, awayTeamGoals: 0 } }
+  const remote = { id: 'm_example', home_team: { id: 't_home', name: 'Manchester United' }, away_team: { id: 't_away', name: 'Brentford' } }
+  const player = { id: 'p_example', name: 'Player' }
+  const payload = { match_id: remote.id, periods: [{ period: 'FirstHalf', shots: [
+    { id: 's_own', player, team_id: 't_away', x: 1, y: 34, minute: 20, event_type: 'Goal', is_own_goal: true, expected_goals: 0 },
+    { id: 's_normal', player, team_id: 't_home', x: 52.5, y: 34, minute: 25, event_type: 'Miss', expected_goals: 0.05 },
+  ] }] }
+  expect(normalizePitchShots(fixture, remote, payload, () => 12)).toBeUndefined()
+  const result = normalizePitchShots(fixture, remote, payload, () => 12, [{ eventType: 'goal', type: 'OWN', team: homeTeam, minute: 20 }])
+  expect(result).toMatchObject({ source: 'pitch-api-shots', ownGoalsExcluded: { home: 1, away: 0 }, values: [{ playerId: 12, x: 50, y: 50, xG: 0.05 }] })
+  const original = { ...result, source: 'understat-shots', values: [...result.values, { ...result.values[0], id: 'own', playerId: null }] }
+  const withCoverage = { ...fixture, rawData: { [MATCH_COVERAGE_KEY]: { shots: original, pitchApiShots: result, statistics: { source: 'highlightly', values: { shots: { home: 1, away: 0 } } } } } }
+  expect(selectVerifiedShots(withCoverage)).toBe(result)
+})
+
+test('ambiguous bookings remain unnamed when the provider has two events at the same minute', () => {
+  const booking = { eventType: 'booking', team: homeTeam, minute: 42, injuryTime: null, card: 'YELLOW_CARD', player: null }
+  const named = { ...booking, player: { id: 'p_player', name: 'Player' } }
+  expect(enrichBookingPlayers([booking], [booking, named])).toEqual([booking])
+  expect(enrichBookingPlayers([booking], [named])).toMatchObject([{ player: named.player, playerSource: 'pitch-api' }])
+})
+
+test('match stats use independently verified shot totals only when they agree with the selected shot map', async () => {
+  const fixture = { ...match, status: 'FINISHED', score: { homeTeamGoals: 1, awayTeamGoals: 0 }, statistics: [] }
+  const fingerprint = fixtureFingerprint(fixture)
+  const shot = { id: 's1', teamId: homeTeam.id, player: 'Player', playerId: 4, minute: 20, outcome: 'Goal', x: 90, y: 50, xG: 0.4 }
+  const coverage = { statistics: { source: 'highlightly', values: { shots: { home: 2, away: 0 } } },
+    pitchApiShots: { source: 'pitch-api-shots', fingerprint, values: [shot] },
+    pitchApiShotTotals: { fingerprint, values: { home: 1, away: 0 } } }
+  prisma.match.findUnique.mockResolvedValueOnce({ ...fixture, rawData: { id: fixture.id, [MATCH_COVERAGE_KEY]: coverage } })
+    .mockResolvedValueOnce({ ...fixture, rawData: { id: fixture.id, [MATCH_COVERAGE_KEY]: { ...coverage, pitchApiShotTotals: { fingerprint, values: { home: 3, away: 0 } } } } })
+  const context = { params: Promise.resolve({ id: String(fixture.id) }) }
+  const request = new Request('http://localhost')
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 1, away: 0 }, shotSource: 'pitch-api', alternativeShotTotals: { source: 'highlightly', home: 2, away: 0 } })
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 2, away: 0 }, source: 'highlightly' })
+})
 
 test('verified shot coordinates keep provider xG separate and are skipped after a score correction', async () => {
   const fixture = { ...match, status: 'FINISHED', score: { homeTeamGoals: 2, awayTeamGoals: 1 } }
@@ -140,79 +190,16 @@ test('concurrent Premier League match pages share one history load and fit', asy
   expect(matches.every(({ data }) => data.prediction?.homeWin > 0)).toBe(true)
 })
 
-test('non-Premier League predictions refresh from scored history in the fixture league and season', async () => {
-  jest.useFakeTimers({ now: new Date('2026-12-09T12:03:00Z') })
+test('fixtures outside Premier League never produce a match detail or prediction', async () => {
   const fixture = {
     ...match, league: { id: 2014, name: 'La Liga' }, leagueId: 2014, seasonId: 8,
-    utcDate: new Date('2026-12-12T19:00:00Z'), winProbKey: null,
-    winProbHome: 99, winProbDraw: 1, winProbAway: 0,
+    utcDate: new Date(Date.now() + 86_400_000), winProbHome: 99, winProbDraw: 1, winProbAway: 0,
   }
-  const scoredMatch = {
-    homeTeamId: 1, awayTeamId: 2, leagueId: fixture.leagueId, seasonId: fixture.seasonId,
-    status: 'FINISHED', utcDate: new Date('2026-12-08T19:00:00Z'),
-    score: { homeTeamGoals: 2, awayTeamGoals: 1 },
-  }
-  const history = [
-    scoredMatch,
-    { ...scoredMatch, seasonId: 7, score: { homeTeamGoals: 8, awayTeamGoals: 8 } },
-    { ...scoredMatch, utcDate: new Date('2026-12-09T13:00:00Z'), score: { homeTeamGoals: 9, awayTeamGoals: 9 } },
-    { ...scoredMatch, status: 'IN_PLAY', score: { homeTeamGoals: 7, awayTeamGoals: 7 } },
-    { ...scoredMatch, score: null },
-  ]
-  let stored = fixture
-  prisma.match.findUnique.mockImplementation(async () => stored)
-  prisma.match.findMany.mockImplementation(async ({ where, take }) =>
-    where.OR ? [] : history.filter(row =>
-      (where.leagueId === undefined || row.leagueId === where.leagueId) &&
-      (where.seasonId === undefined || row.seasonId === where.seasonId) &&
-      (where.utcDate === undefined || row.utcDate < where.utcDate.lt) &&
-      (!where.score || row.score !== null) && row.status === where.status,
-    ).slice(0, take))
-  prisma.match.updateMany.mockImplementation(async ({ data }) => {
-    stored = { ...stored, ...data }
-    return { count: 1 }
-  })
-
-  try {
-    expect(toMatchResponse(fixture).prediction).toBeNull()
-    const predict = async () => (await getMatchDetail(fixture.id)).data.prediction
-    const original = await predict()
-    expect(original).toEqual({ homeWin: 60.6, draw: 21.2, awayWin: 18.3 })
-    expect(prisma.match.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { leagueId: 2014, seasonId: 8, status: 'FINISHED', utcDate: { lt: new Date('2026-12-09T12:00:00Z') },
-        score: { isNot: null } },
-      orderBy: [{ utcDate: 'desc' }, { id: 'desc' }],
-      take: 200,
-    }))
-    expect(toMatchResponse(stored).prediction).toEqual(original)
-    expect(prisma.match.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        id: fixture.id, leagueId: 2014, seasonId: 8, homeTeamId: 1, awayTeamId: 2, winProbKey: null,
-        utcDate: { equals: fixture.utcDate, gt: new Date('2026-12-09T12:03:00Z') },
-        status: { in: ['SCHEDULED', 'TIMED'] },
-      }),
-    }))
-
-    await expect(predict()).resolves.toEqual(original)
-    expect(prisma.match.updateMany).toHaveBeenCalledTimes(1)
-
-    history.unshift({ ...scoredMatch, leagueId: 2002, score: { homeTeamGoals: 10, awayTeamGoals: 11 } })
-    jest.setSystemTime(new Date('2026-12-09T12:08:00Z'))
-    await expect(predict()).resolves.toEqual(original)
-    expect(prisma.match.updateMany).toHaveBeenCalledTimes(2)
-
-    history.unshift({ ...scoredMatch, score: { homeTeamGoals: 1, awayTeamGoals: 4 } })
-    jest.setSystemTime(new Date('2026-12-09T12:13:00Z'))
-    const refreshed = await predict()
-    expect(refreshed).not.toEqual(original)
-    expect(toMatchResponse(stored).prediction).toEqual(refreshed)
-    expect(toMatchResponse({ ...stored, utcDate: new Date('2026-12-13T19:00:00Z') }).prediction).toBeNull()
-  } finally {
-    prisma.match.findUnique.mockReset()
-    prisma.match.findMany.mockReset()
-    prisma.match.updateMany.mockReset()
-    jest.useRealTimers()
-  }
+  prisma.match.findUnique.mockResolvedValueOnce(fixture)
+  prisma.match.findMany.mockClear()
+  expect((await getMatchDetail(fixture.id)).status).toBe(404)
+  expect(toMatchResponse(fixture).prediction).toBeNull()
+  expect(prisma.match.findMany).not.toHaveBeenCalled()
 })
 
 test('identical provider lookups share in-flight requests and retry after failure', async () => {
@@ -540,9 +527,11 @@ test('fixture prediction uses complete discipline records in the season sample',
     } } } },
   }))
   prisma.match.findUnique.mockResolvedValueOnce(fixture)
-  prisma.match.findMany.mockImplementation(async ({ where }) => where.seasonId === 5 ? results : [])
+  prisma.match.findMany.mockResolvedValue([])
+  prisma.$queryRaw.mockResolvedValueOnce(results)
   try {
     const prediction = await getMatchDetail(fixture.id)
+    expect(prediction.cache).toBe('upcoming')
     expect(prediction.data.predictionInputs).toMatchObject({
       expectedGoals: { home: expect.any(Number), away: expect.any(Number) }, source: 'premier-league-history',
       cards: { yellowCards: { average: 5, matches: 10, sources: ['football-data.co.uk'] } },
@@ -550,5 +539,6 @@ test('fixture prediction uses complete discipline records in the season sample',
     expect(prediction.data.predictionInputs.cards.redCards).toBeUndefined()
   } finally {
     prisma.match.findMany.mockReset()
+    prisma.$queryRaw.mockReset()
   }
 })

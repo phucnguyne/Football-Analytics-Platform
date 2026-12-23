@@ -32,7 +32,8 @@ const recentHours = argv('recent-hours') ? Number(argv('recent-hours')) : undefi
 const limit = Number(argv('limit') ?? 10)
 const requestBudget = Number(argv('requests') ?? 80)
 const offset = Number(argv('offset') ?? 0)
-const league = argv('league')?.trim() || 'Premier League'
+const league = 'Premier League'
+if (argv('league') && argv('league')?.trim().toLowerCase() !== league.toLowerCase()) throw new Error('Only Premier League is supported')
 const write = process.argv.includes('--write')
 const missingOnly = process.argv.includes('--missing-only')
 const fillGaps = process.argv.includes('--fill-gaps')

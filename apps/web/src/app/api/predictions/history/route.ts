@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { getUserId } from '@/lib/auth'
@@ -40,10 +41,10 @@ export async function GET(request: NextRequest) {
       return json(data)
     }
 
-    const cursor = after ? await tx.prediction.findFirst({ where: { id: after, userId }, select: { id: true, createdAt: true } }) : null
+    const cursor = after ? await tx.prediction.findFirst({ where: { id: after, userId, match: premierLeagueMatchWhere }, select: { id: true, createdAt: true } }) : null
     if (after && !cursor) return json({ error: 'invalid cursor' }, 400)
     const rows = await tx.prediction.findMany({
-      where: { userId, ...(cursor ? { OR: [
+      where: { userId, match: premierLeagueMatchWhere, ...(cursor ? { OR: [
         { createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } },
       ] } : {}) },
       select: { ...predictionSelect, match: { select: predictionMatchSelect } },

@@ -4,6 +4,7 @@ import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
 import { getExternalSeasonQuery } from '@/lib/competition-seasons'
 import { resolveCompetitionSeason } from '@/lib/resolve-competition-season'
+import type { FootballDataTeam } from '@/types/football-data'
 
 export async function GET(
   _req: NextRequest,
@@ -48,7 +49,15 @@ export async function GET(
           { status: res.status },
         )
       }
-      return NextResponse.json(await res.json(), {
+      const data = await res.json() as { teams?: FootballDataTeam[]; competition?: { code?: string } }
+      if (data.competition?.code && data.competition.code !== selection.competition.code) {
+        return NextResponse.json({ error: 'Unexpected competition from football data provider' }, { status: 502 })
+      }
+      if (!Array.isArray(data.teams)) return NextResponse.json({ error: 'Invalid team list' }, { status: 502 })
+      return NextResponse.json({ teams: data.teams.map(team => toTeamResponse({
+        id: team.id, name: team.name, shortName: team.shortName ?? team.tla ?? team.name,
+        crest: team.crest ?? null, founded: team.founded ?? null, venue: team.venue ?? null,
+      })) }, {
         headers: {
           'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         },

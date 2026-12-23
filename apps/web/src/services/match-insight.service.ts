@@ -1,3 +1,4 @@
+import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import 'server-only'
 import { createHash } from 'node:crypto'
 import prisma from '@app/database/src/client'
@@ -7,7 +8,7 @@ type Locale = 'en' | 'vi'
 
 export async function getInsightSnapshot(matchId: number) {
   const match = await prisma.match.findUnique({
-    where: { id: matchId },
+    where: { id: matchId, ...premierLeagueMatchWhere },
     select: {
       id: true, status: true, utcDate: true, rawData: true,
       homeTeam: { select: { id: true, name: true } },
@@ -57,6 +58,36 @@ export async function getInsightSnapshot(matchId: number) {
 
 type Snapshot = Exclude<Awaited<ReturnType<typeof getInsightSnapshot>>, null | false>
 
+export function summarizeVerifiedInsight(snapshot: Snapshot, locale: Locale) {
+  const { kind, facts } = snapshot
+  const vi = locale === 'vi'
+  if (kind === 'preview') {
+    const form = (team: string, matches: typeof facts.homeForm) => {
+      if (!matches.length) return vi ? `${team} chưa có dữ liệu phong độ gần đây.` : `Recent form is unavailable for ${team}.`
+      const wins = matches.filter(match => match.scored > match.conceded).length
+      const draws = matches.filter(match => match.scored === match.conceded).length
+      const losses = matches.length - wins - draws
+      const goals = matches.reduce((sum, match) => sum + match.scored, 0)
+      const conceded = matches.reduce((sum, match) => sum + match.conceded, 0)
+      return vi ? `${team}: ${wins} thắng, ${draws} hòa, ${losses} thua trong ${matches.length} trận gần nhất, ghi ${goals} bàn và thủng lưới ${conceded} bàn.`
+        : `${team}: ${wins} wins, ${draws} draws and ${losses} losses in ${matches.length} recent matches, with ${goals} goals scored and ${conceded} conceded.`
+    }
+    return [form(facts.home, facts.homeForm), form(facts.away, facts.awayForm)].join(' ')
+  }
+
+  const { score, statistics } = facts
+  const lines = [`${facts.home} ${score.homeTeamGoals}–${score.awayTeamGoals} ${facts.away}.`]
+  const pair = (key: 'shots' | 'shotsOnTarget' | 'possession') => Array.isArray(statistics)
+    ? { home: statistics.find(row => row.team === 'HOME')?.[key], away: statistics.find(row => row.team === 'AWAY')?.[key] }
+    : statistics[key]
+  const shots = pair('shots'), target = pair('shotsOnTarget'), possession = pair('possession')
+  if (shots?.home != null && shots.away != null) lines.push(vi ? `Cú sút (chủ–khách): ${shots.home}–${shots.away}.` : `Shots (home–away): ${shots.home}–${shots.away}.`)
+  if (target?.home != null && target.away != null) lines.push(vi ? `Sút trúng đích: ${target.home}–${target.away}.` : `Shots on target: ${target.home}–${target.away}.`)
+  if (possession?.home != null && possession.away != null) lines.push(vi ? `Kiểm soát bóng: ${possession.home}%–${possession.away}%.` : `Possession: ${possession.home}%–${possession.away}%.`)
+  if (lines.length === 1) lines.push(vi ? 'Các thống kê bổ sung chưa có dữ liệu đã xác minh.' : 'Additional verified statistics are unavailable.')
+  return lines.join(' ')
+}
+
 export async function loadMatchInsight(matchId: number, locale: Locale, snapshot: Snapshot, generate: boolean) {
   const { kind, facts } = snapshot
   const model = process.env.MATCH_INSIGHTS_MODEL?.trim()
@@ -68,7 +99,7 @@ export async function loadMatchInsight(matchId: number, locale: Locale, snapshot
   if (cached?.fingerprint === fingerprint && cached.text) {
     return { state: 'ready', kind, text: cached.text, model: cached.model, generatedAt: cached.generatedAt }
   }
-  if (!model || !token) return { state: 'disabled' }
+  if (!model || !token) return { state: 'ready', kind, text: summarizeVerifiedInsight(snapshot, locale), model: null, source: 'verified-statistics' }
   if (cached?.fingerprint === fingerprint && cached.retryAt > new Date()) return { state: 'pending' }
   if (!generate) return { state: 'missing' }
 

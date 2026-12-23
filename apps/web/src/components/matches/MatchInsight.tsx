@@ -13,6 +13,7 @@ type Insight = {
   kind: 'preview' | 'review'
   text: string
   model: string | null
+  source?: 'verified-statistics'
 } | { state: 'missing' | 'pending' | 'disabled' | 'unavailable' }
 
 export function MatchInsight({ matchId, status }: { matchId: string; status: string }) {
@@ -42,12 +43,17 @@ export function MatchInsight({ matchId, status }: { matchId: string; status: str
   if (!eligible || data?.state === 'disabled' || data?.state === 'unavailable') return null
   if (isLoading) return <ChartSkeleton className="h-32" />
   if (!data) return null
+  const heading = data.state === 'ready' && data.source === 'verified-statistics'
+    ? data.kind === 'review' ? 'verifiedReview' : 'verifiedPreview'
+    : data.state === 'ready' ? data.kind : status === 'FINISHED' ? 'review' : 'preview'
 
   return (
     <section className="space-y-2 rounded-2xl border bg-card p-5">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-bold">{t(data?.state === 'ready' ? data.kind : status === 'FINISHED' ? 'review' : 'preview')}</h2>
-        {data?.state === 'ready' && <DataSourceLabel kind="ai" detail={data.model ?? undefined} />}
+        <h2 className="text-lg font-bold">{t(heading)}</h2>
+        {data?.state === 'ready' && (data.source === 'verified-statistics'
+          ? <DataSourceLabel kind="real" detail={t('verifiedSummary')} />
+          : <DataSourceLabel kind="ai" detail={data.model ?? undefined} />)}
       </div>
       {data?.state === 'missing' ? (
         <Link href={loginLink(`/matches/${matchId}`)} className="text-sm text-primary hover:underline">{t('missing')}</Link>

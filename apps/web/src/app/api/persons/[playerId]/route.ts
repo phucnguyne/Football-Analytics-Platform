@@ -1,3 +1,5 @@
+import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
+import { premierLeaguePlayerWhere, premierLeagueTeamWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import type { PlayerOptaSeason, Prisma } from '@app/database'
@@ -42,13 +44,16 @@ export async function GET(
 
     const include = {
       teams: {
-        include: { team: true },
+        where: { team: premierLeagueTeamWhere },
+        include: { team: { include: { seasons: {
+          where: { season: { league: premierLeagueWhere, isCurrent: true } }, select: { seasonId: true },
+        } } } },
         orderBy: [{ to: { sort: 'desc', nulls: 'first' } }, { rosterCurrent: 'desc' }, { from: { sort: 'desc', nulls: 'last' } }],
       },
       stats: !identityOnly,
     } satisfies Prisma.PlayerInclude
-    const player = await prisma.player.findUnique({ where: { id }, include }) ??
-      await prisma.player.findUnique({ where: { footballDataId: id }, include })
+    const player = await prisma.player.findUnique({ where: { id, ...premierLeaguePlayerWhere }, include }) ??
+      await prisma.player.findUnique({ where: { footballDataId: id, ...premierLeaguePlayerWhere }, include })
 
     if (!player) {
       if (id >= LOCAL_PLAYER_ID_START || playerId.startsWith('p_') || playerId.startsWith('lineup-')) {
@@ -60,13 +65,21 @@ export async function GET(
         { headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY }, redirect: 'error' }
       )
       if (!res.ok) return NextResponse.json({ error: 'not found' }, { status: res.status })
-      return NextResponse.json(await res.json())
+      const person = await res.json()
+      if (person.id !== id || !await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'not found' }, { status: 404 })
+      const team = person.currentTeam
+      return NextResponse.json({
+        id: person.id, name: person.name, position: person.position, dateOfBirth: person.dateOfBirth,
+        nationality: person.nationality, shirtNumber: person.shirtNumber, photo: person.photo,
+        currentTeam: team ? { id: team.id, name: team.name, shortName: team.shortName, crest: team.crest } : null,
+      })
     }
     if (isPlaceholderPlayerName(player.name)) {
       return NextResponse.json({ error: 'not found' }, { status: 404 })
     }
     id = player.id
-    const currentTeam = player.teams.find(({ to, rosterCurrent }) => to == null && rosterCurrent !== false)?.team
+    const currentTeam = player.teams.find(({ to, rosterCurrent, team }) =>
+      to == null && rosterCurrent !== false && team.seasons.length > 0)?.team
     if (identityOnly) {
       const team = currentTeam
       return NextResponse.json({
@@ -76,7 +89,11 @@ export async function GET(
       }, { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } })
     }
 
-    const trustedStats = player.stats?.dataSource === 'REAL' ? player.stats : null
+    const legacyStats = player.stats?.dataSource === 'REAL' && player.stats.seasonId ? player.stats : null
+    const databaseSeason = legacyStats?.seasonId
+      ? await prisma.season.findFirst({ where: { id: legacyStats.seasonId, league: premierLeagueWhere }, select: { year: true } })
+      : null
+    const trustedStats = databaseSeason ? legacyStats : null
     const [recorded, [opta]] = await Promise.all([
       trustedStats ? null : getRecordedPlayerSeason(player, currentTeam?.id),
       prisma.$queryRaw<OptaProfile[]>`
@@ -84,7 +101,8 @@ export async function GET(
         FROM "opta_player_seasons" p
         JOIN teams t ON t.id = p."teamId"
         JOIN seasons s ON s.id = p."seasonId"
-        WHERE p."playerId" = ${id} AND (${currentTeam?.id ?? null}::int IS NULL OR p."teamId" = ${currentTeam?.id ?? null})
+        JOIN leagues l ON l.id = s."leagueId"
+        WHERE l.name = 'Premier League' AND p."playerId" = ${id} AND (${currentTeam?.id ?? null}::int IS NULL OR p."teamId" = ${currentTeam?.id ?? null})
         ORDER BY s.year DESC, p."exportedAt" DESC, p."teamId" ASC LIMIT 1
       `,
     ])
@@ -107,10 +125,6 @@ export async function GET(
         dribblesSuccess: true,
       }
     }) : null
-    const databaseSeason = trustedStats?.seasonId
-      ? await prisma.season.findUnique({ where: { id: trustedStats.seasonId }, select: { year: true } })
-      : null
-
     const response = {
       id: player.id,
       name: player.name,

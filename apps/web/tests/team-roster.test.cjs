@@ -82,7 +82,7 @@ jest.mock('@/lib/env', () => ({ env: {
 } }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
-  default: { $queryRaw: jest.fn(), $executeRaw: jest.fn().mockResolvedValue(1), team: { findUnique: jest.fn() }, player: { findMany: jest.fn(), findUnique: jest.fn() }, match: { findMany: jest.fn() } },
+  default: { $queryRaw: jest.fn(), $executeRaw: jest.fn().mockResolvedValue(1), team: { findUnique: jest.fn(), findMany: jest.fn() }, player: { findMany: jest.fn(), findUnique: jest.fn() }, match: { findMany: jest.fn() } },
 }))
 jest.mock('@/lib/api-football', () => ({
   ...jest.requireActual('@/lib/api-football'),
@@ -103,6 +103,7 @@ const originalFetch = global.fetch
 beforeEach(() => {
   global.fetch = jest.fn()
   prisma.team.findUnique.mockResolvedValue(team)
+  prisma.team.findMany.mockResolvedValue([team, { id: 65, name: 'Manchester City FC', shortName: 'Man City' }, { id: 61, name: 'Chelsea FC', shortName: 'Chelsea' }])
   prisma.player.findMany.mockResolvedValue([])
   prisma.match.findMany.mockResolvedValue([])
   prisma.$queryRaw.mockResolvedValue([])
@@ -133,21 +134,29 @@ test('the team picker includes a verified PitchAPI profile missing from the offi
 })
 
 test('searches a competition roster when no local profiles match', async () => {
-  const madrid = { id: 86, name: 'Real Madrid CF', shortName: 'Real Madrid', squad: [{ id: 102, name: 'Jude Bellingham' }] }
-  global.fetch.mockResolvedValue(Response.json({ teams: [madrid] }))
-  const response = await GET(new NextRequest('http://localhost/api/persons?competition=PD&query=bellingham+jude'))
+  const club = { ...team, squad: [{ id: 102, name: 'Declan Rice' }] }
+  global.fetch.mockResolvedValue(Response.json({ teams: [club] }))
+  const response = await GET(new NextRequest('http://localhost/api/persons?competition=PL&query=rice+declan'))
 
   expect(response.status).toBe(200)
   expect((await response.json()).players).toEqual([
-    expect.objectContaining({ id: 102, team: expect.objectContaining({ id: 86 }) }),
+    expect.objectContaining({ id: 102, team: expect.objectContaining({ id: 57 }) }),
   ])
-  expect(global.fetch).toHaveBeenCalledWith('https://provider.example/competitions/PD/teams', expect.any(Object))
+  expect(global.fetch).toHaveBeenCalledWith('https://provider.example/competitions/PL/teams', expect.any(Object))
   expect(prisma.player.findMany).toHaveBeenCalledWith({
     where: { id: { in: [102] } }, select: { id: true, position: true },
   })
 })
 
-test.each(['teamId=57', 'competition=PD'].flatMap((scope) => [
+test('rejects non-EPL competition and club roster requests', async () => {
+  expect((await GET(new NextRequest('http://localhost/api/persons?competition=PD&query=player'))).status).toBe(404)
+  expect(global.fetch).not.toHaveBeenCalled()
+  prisma.team.findUnique.mockResolvedValue(null)
+  global.fetch.mockResolvedValue(Response.json({ id: 86, name: 'Real Madrid', runningCompetitions: [{ code: 'PD' }], squad: [officialPlayer] }))
+  expect((await GET(new NextRequest('http://localhost/api/persons?teamId=86'))).status).toBe(404)
+})
+
+test.each(['teamId=57', 'competition=PL'].flatMap((scope) => [
   [scope, 'FORWARD', 1, [[103, 'FORWARD']]],
   [scope, 'OUTFIELD', 3, [[102, 'DEFENDER'], [103, 'FORWARD'], [104, 'MIDFIELDER']]],
   [scope, 'GOALKEEPER', 1, [[101, 'GOALKEEPER']]],
@@ -285,13 +294,13 @@ test('restores a missing shirt number from the latest verified lineup for the sa
   expect((await response.json()).players[0]).toMatchObject({ id: 101, shirtNumber: 7 })
 })
 
-test('uses the domestic league for squad enrichment and the club-specific shirt number as fallback', async () => {
+test('uses Premier League for squad enrichment and the club-specific shirt number as fallback', async () => {
   const player = { id: 101, name: 'A. Player', position: 'Forward' }
   prisma.player.findMany.mockResolvedValue([{ ...player, shirtNumber: 99, teams: [{ shirtNumber: 17 }] }])
-  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [player], runningCompetitions: [{ code: 'CL' }, { code: 'PD' }] }))
+  global.fetch.mockResolvedValue(Response.json({ ...team, squad: [player], runningCompetitions: [{ code: 'CL' }, { code: 'PL' }] }))
 
-  const response = await GET(request('&competition=CL'))
-  expect(getApiFootballTeamSquad).toHaveBeenCalledWith(team.name, expect.anything(), 140)
+  const response = await GET(request('&competition=PL'))
+  expect(getApiFootballTeamSquad).toHaveBeenCalledWith(team.name, expect.anything(), 39)
   expect((await response.json()).players[0]).toMatchObject({ id: 101, shirtNumber: 17 })
 })
 
@@ -344,7 +353,7 @@ test('coach photo and career use the verified person from the matched club', asy
 test('the Arsenal team API supplies the verified coach profile if API-Football returns no team', async () => {
   const coach = { id: 179744, name: 'Mikel Arteta', dateOfBirth: '1982-03-26', nationality: 'Spain' }
   const params = { params: Promise.resolve({ teamId: '57' }) }
-  prisma.team.findUnique.mockResolvedValue({ ...team, players: [] })
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [{ seasonId: 1 }] })
   global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
     ? { ...team, coach } : { response: [] }))
 
@@ -365,9 +374,17 @@ test('the Arsenal team API supplies the verified coach profile if API-Football r
   expect((await differentCoach.json()).coach.photo).toBeUndefined()
 })
 
+test('a historical EPL club keeps its club profile without exposing the current non-EPL squad', async () => {
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [] })
+  const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), { params: Promise.resolve({ teamId: '57' }) })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ id: team.id, name: team.name, squad: [], coach: null })
+  expect(global.fetch).not.toHaveBeenCalled()
+})
+
 test('a dated current coaching appointment can replace a stale coach from the primary provider', async () => {
   const coach = { id: 15, name: 'Former Coach', contract: { start: '2024-01-01' } }
-  prisma.team.findUnique.mockResolvedValue({ ...team, venue: 'Old stadium', players: [] })
+  prisma.team.findUnique.mockResolvedValue({ ...team, venue: 'Old stadium', players: [], seasons: [{ seasonId: 1 }] })
   global.fetch
     .mockResolvedValueOnce(Response.json({ ...team, coach, venue: 'Current stadium', website: 'https://club.example', runningCompetitions: [{ code: 'PL' }] }))
     .mockResolvedValueOnce(Response.json({ response: [{ team: { id: 42, name: 'Arsenal', country: 'England' } }] }))
@@ -393,7 +410,7 @@ test('a dated current coaching appointment can replace a stale coach from the pr
 test('Manchester United uses the verified Pochettino appointment while the primary feed still lists Carrick', async () => {
   const united = { id: 66, name: 'Manchester United FC', shortName: 'Man United', crest: null }
   const oldCoach = { id: 19, name: 'Michael Carrick', photo: 'old-coach.png' }
-  prisma.team.findUnique.mockResolvedValue({ ...united, players: [] })
+  prisma.team.findUnique.mockResolvedValue({ ...united, players: [], seasons: [{ seasonId: 1 }] })
   global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
     ? { ...united, coach: oldCoach } : { response: [] }))
   const params = { params: Promise.resolve({ teamId: '66' }) }
@@ -424,7 +441,7 @@ test('a later verified appointment supersedes the dated Manchester United correc
 
 test('the last verified coaching appointment and club info survive an outdated primary response', async () => {
   const latest = { id: 'api-football-716', name: 'New Coach', contract: { start: '2026-11-01' } }
-  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], coachProfile: latest,
+  prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [{ seasonId: 1 }], coachProfile: latest,
     profileSnapshot: { address: 'Club address', website: 'https://club.example' } })
   global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
     ? { ...team, coach: { id: 12, name: 'Old Coach', contract: { start: '2024-01-01' } } }

@@ -8,7 +8,7 @@
  *   cd packages/database
  *   HF_TOKEN=hf_xxx tsx scripts/seed-statsbomb.ts
  *   HF_TOKEN=hf_xxx tsx scripts/seed-statsbomb.ts --dry-run
- *   HF_TOKEN=hf_xxx tsx scripts/seed-statsbomb.ts --competition=11 --season=1
+ *   HF_TOKEN=hf_xxx tsx scripts/seed-statsbomb.ts --competition=2 --season=1
  *   HF_TOKEN=hf_xxx tsx scripts/seed-statsbomb.ts --events           # also seed match events
  *   HF_TOKEN=hf_xxx tsx scripts/seed-statsbomb.ts --lineups          # also seed lineups
  */
@@ -26,19 +26,9 @@ const SEED_LINEUPS = process.argv.includes('--lineups')
 const FILTER_COMPETITION = process.argv.find((a) => a.startsWith('--competition='))?.split('=')[1]
 const FILTER_SEASON = process.argv.find((a) => a.startsWith('--season='))?.split('=')[1]
 
-// Top competitions to seed by default (StatsBomb competition_id)
-const DEFAULT_COMPETITIONS = [
-  11,   // La Liga
-  2,    // Premier League  (StatsBomb)
-  9,    // Bundesliga
-  7,    // Ligue 1
-  12,   // Serie A
-  16,   // Champions League
-  37,   // NWSL
-  43,   // FIFA World Cup
-  55,   // UEFA Euro
-  72,   // Men's Olympics
-]
+// StatsBomb Premier League competition ID.
+const DEFAULT_COMPETITIONS = [2]
+if (FILTER_COMPETITION && FILTER_COMPETITION !== '2') throw new Error('Only Premier League (2) is supported')
 
 // ── HuggingFace fetch helpers ─────────────────────────────────────────────────
 const HF_TOKEN = process.env.HF_TOKEN ?? ''
@@ -229,10 +219,11 @@ async function seedStatsBomb() {
   for (const comp of targets) {
     console.log(`\n📁  ${comp.competition_name} ${comp.season_name} (${comp.competition_id}/${comp.season_id})`)
 
-    // 3. Upsert League
+    // Resolve the existing Premier League ID before importing historical fixtures.
+    let leagueId = comp.competition_id
     if (!DRY_RUN) {
-      await prisma.league.upsert({
-        where: { id: comp.competition_id },
+      const league = await prisma.league.upsert({
+        where: { name: comp.competition_name },
         update: { name: comp.competition_name, country: comp.country_name },
         create: {
           id: comp.competition_id,
@@ -240,6 +231,7 @@ async function seedStatsBomb() {
           country: comp.country_name,
         },
       })
+      leagueId = league.id
     }
 
     // 4. Upsert Season
@@ -247,10 +239,10 @@ async function seedStatsBomb() {
     let seasonId: number | null = null
     if (!DRY_RUN) {
       const season = await prisma.season.upsert({
-        where: { leagueId_year: { leagueId: comp.competition_id, year } },
+        where: { leagueId_year: { leagueId, year } },
         update: { isCurrent: false },
         create: {
-          leagueId: comp.competition_id,
+          leagueId,
           year,
           startDate: new Date(`${year}-07-01`),
           endDate: new Date(`${year + 1}-06-30`),
@@ -314,7 +306,7 @@ async function seedStatsBomb() {
             stage: m.competition_stage?.name,
             homeTeamId: m.home_team.home_team_id,
             awayTeamId: m.away_team.away_team_id,
-            leagueId: comp.competition_id,
+            leagueId,
             ...(seasonId ? { seasonId } : {}),
           },
         })
