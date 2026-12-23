@@ -813,9 +813,27 @@ profiles agree on the shirt number, country and position for the same fixture.
 Existing profile links, match data and heatmaps retain their local IDs when a
 matching Football-data roster ID becomes available. [PitchAPI player records](https://pitchapi.dev/docs/teams-players)
 
+Current-season passing networks, team tactical metrics and shot maps can also
+be imported from PitchAPI after final scores are recorded.
+
+```bash
+pnpm db:import-pitch-api-analytics development --season=2026 --requests=600 --write
+```
+
+The importer verifies the competition, season, teams, kickoff and final score.
+Passing networks cover the period through each team's first substitution and
+use the provider's inferred recipients and recorded pass origins. Connections
+with unavailable locations remain listed by player and count. Shot maps retain
+each source's original records and use verified alternative coverage when it
+improves completeness. Own goals without a corresponding attacking shot remain
+in the timeline. The API also exposes the provider's independently reported
+team shot counts when they differ from the shot map. [PitchAPI advanced analytics](https://pitchapi.dev/docs/advanced) ·
+[PitchAPI shots](https://pitchapi.dev/docs/shots) · [PitchAPI terms](https://pitchapi.dev/terms)
+
 The analytics workflow runs Soccer Data and PitchAPI at 01:07 and 13:07 UTC,
 using `--current-season --fill-gaps` with a budget of 22 Soccer Data and 200
-PitchAPI requests per run. It requires `SOCCER_DATA_CO_API_KEY` and
+PitchAPI heatmap requests per run, followed by up to 300 PitchAPI tactical and
+shot-coverage requests. It requires `SOCCER_DATA_CO_API_KEY` and
 `PITCH_API_KEY` in the `production-sync` GitHub environment. Partial imports
 are retried across runs, and provider identity conflicts remain unresolved.
 

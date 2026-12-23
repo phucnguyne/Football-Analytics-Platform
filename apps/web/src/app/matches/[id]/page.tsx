@@ -36,6 +36,8 @@ type MatchStats = MatchStatistics & {
   available: boolean;
   source?: string;
   cardSource?: string;
+  shotSource?: string;
+  alternativeShotTotals?: { source: string; home: number; away: number };
   momentum?: { minute: number; value: number }[];
 };
 type SupplementalDetails = {
@@ -143,7 +145,8 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
     const saved = tactics?.teams.find((entry) => entry.id === team.id);
     const provider = supplements?.lineups?.find((entry) => entry.teamId === team.id);
     const lineup = official?.length ? official : provider?.players ?? saved?.lineup.filter((player) => player.isStarter);
-    const formation = team.formation ?? provider?.formation ?? (saved?.formation ? String(saved.formation).split("").join("-") : undefined);
+    const savedFormation = typeof saved?.formation === 'number' ? String(saved.formation).split("").join("-") : saved?.formation ?? undefined;
+    const formation = team.formation ?? provider?.formation ?? savedFormation;
     const officialBench = team.bench?.filter((player) => player.name && !isPlaceholderPlayerName(player.name));
     const bench = officialBench?.length ? officialBench : provider?.bench ?? saved?.lineup.filter((player) => !player.isStarter);
     const squad = { ...team, lineup, formation, bench };
@@ -159,6 +162,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
   const sections = [
     { id: "match-statistics", label: t("statistics"), available: hasStatistics },
     { id: "match-events", label: t("events"), available: timeline.length > 0 },
+    { id: "match-tactics", label: t("tactics"), available: !!tactics?.available },
     { id: "match-lineups", label: t("lineup"), available: lineups.length > 0 },
     { id: "match-form", label: t("formGuide"), available: hasForm },
   ].filter(({ available }) => available);
@@ -258,7 +262,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
         <div className="min-w-0 space-y-5">
           {matchStatistics && (
-            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} cardSource={stats?.cardSource} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} cardSource={stats?.cardSource} shotSource={stats?.shotSource} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
           {hasStarted && !hasStatistics && !loadingStats && (
             <p role="status" className="text-sm text-muted-foreground">{t(statsFailed ? "statisticsLoadFailed" : "statisticsUnavailable")}</p>
@@ -268,7 +272,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
           {stats?.momentum && stats.momentum.length > 0 && (
             <MomentumGraph momentum={stats.momentum} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
-          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} teamShots={matchStatistics?.shots} />}
+          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} teamShots={matchStatistics?.shots} alternativeShotTotals={stats?.alternativeShotTotals} />}
           {tactics?.available && <TacticalInsights data={tactics} />}
           {positiveId && status && <MatchInsight matchId={id} status={status} />}
           {isError && <p role="status" className="text-sm text-muted-foreground">{t("refreshDelayed")}</p>}

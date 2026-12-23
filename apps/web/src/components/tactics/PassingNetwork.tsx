@@ -5,12 +5,14 @@ import { PitchCanvas } from './PitchCanvas'
 import { TacticalTeamCrest } from './TacticalTeamCrest'
 import { useTranslations } from 'next-intl'
 import type { PassingNode, PassingLink } from '@/lib/tactics-generator'
+import type { CoveragePlayerId } from '@app/database/src/match-coverage'
 
 interface PassingNetworkProps {
-  nodes: (Omit<PassingNode, 'shirtNumber'> & { shirtNumber: number | null })[]
-  links: Omit<PassingLink, 'direction'>[]
+  nodes: (Omit<PassingNode, 'id' | 'shirtNumber'> & { id: CoveragePlayerId; shirtNumber: number | null })[]
+  links: (Omit<PassingLink, 'direction' | 'source' | 'target'> & { source: CoveragePlayerId; target: CoveragePlayerId })[]
   teamName: string
   teamCrest?: string
+  description?: string
 }
 
 export function PassingNetwork({
@@ -18,9 +20,10 @@ export function PassingNetwork({
   links,
   teamName,
   teamCrest,
+  description,
 }: PassingNetworkProps) {
   const t = useTranslations('Match')
-  const [hoveredNodeId, setHoveredNodeId] = useState<number | null>(null)
+  const [hoveredNodeId, setHoveredNodeId] = useState<CoveragePlayerId | null>(null)
   const [filterMinPasses, setFilterMinPasses] = useState<number>(1)
 
   const activeLinks = links.filter((l) => l.count >= filterMinPasses)
@@ -40,7 +43,7 @@ export function PassingNetwork({
           <div>
             <h4 className="font-bold text-sm tracking-tight">{t('passingNetwork', { team: teamName })}</h4>
             <p className="text-xs text-muted-foreground">
-              {t('passingNetworkDescription')}
+              {description ?? t('passingNetworkDescription')}
             </p>
           </div>
         </div>

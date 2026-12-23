@@ -30,6 +30,8 @@ interface ShotMapApiResponse {
   season?: number | null;
   xgModel?: { name: string; source: string } | null;
   form?: { homeMatches: number; awayMatches: number } | null;
+  ownGoalsExcluded?: { home: number; away: number };
+  pitchApiShotTotals?: { home: number; away: number };
 }
 
 interface ShotMapProps {
@@ -39,6 +41,7 @@ interface ShotMapProps {
   /** Legacy prop — ignored when StatsBomb data is available */
   events?: FootballDataMatchEvent[];
   teamShots?: MatchStatistics['shots'];
+  alternativeShotTotals?: { source: string; home: number; away: number };
 }
 
 export const ShotMap = memo(function ShotMap({
@@ -47,6 +50,7 @@ export const ShotMap = memo(function ShotMap({
   awayTeam,
   events = [],
   teamShots,
+  alternativeShotTotals,
 }: ShotMapProps) {
   const t = useTranslations('Match')
   // Fetch StatsBomb shot data from the new /api/matches/[id]/shots route
@@ -110,7 +114,8 @@ export const ShotMap = memo(function ShotMap({
   const shotTotalsDiffer = sbData?.available && statsHome != null && statsAway != null &&
     (statsHome !== homeShots.length || statsAway !== awayShots.length)
   const provider = sbData?.source === 'soccer-data-shots' ? 'Soccer Data'
-    : sbData?.source === 'statsbomb-open-data' ? 'StatsBomb' : sbData?.source === 'understat-shots' ? 'Understat' : undefined
+    : sbData?.source === 'statsbomb-open-data' ? 'StatsBomb' : sbData?.source === 'understat-shots' ? 'Understat'
+    : sbData?.source === 'pitch-api-shots' ? 'PitchAPI' : undefined
   const primaryXg = (shot: ShotPoint) => sbData?.xgModel ? shot.xG : shot.providerXg ?? null
   const hasXg = shots.some(shot => primaryXg(shot) !== null)
 
@@ -154,6 +159,7 @@ export const ShotMap = memo(function ShotMap({
             {sbData?.season ? `${sbData.season}/${String(sbData.season + 1).slice(-2)} · ` : ''}
             {t('recordedShotCount', { count: shots.length })}
           </p>
+          {sbData?.ownGoalsExcluded && <p className="mt-1 text-xs text-muted-foreground">{t('shotOwnGoalsExcluded', { count: sbData.ownGoalsExcluded.home + sbData.ownGoalsExcluded.away })}</p>}
         </div>
 
         {/* xG Summary */}
@@ -182,6 +188,12 @@ export const ShotMap = memo(function ShotMap({
       {shotTotalsDiffer && <p className="text-xs text-muted-foreground">
         {t('shotTotalsDiffer', { statsHome, statsAway,
           mapHome: homeShots.length, mapAway: awayShots.length })}
+      </p>}
+      {sbData?.pitchApiShotTotals && <p className="text-xs text-muted-foreground">
+        {t('pitchApiShotTotals', { home: sbData.pitchApiShotTotals.home, away: sbData.pitchApiShotTotals.away })}
+      </p>}
+      {alternativeShotTotals && <p className="text-xs text-muted-foreground">
+        {t('alternativeShotTotals', { source: alternativeShotTotals.source === 'highlightly' ? 'Highlightly' : alternativeShotTotals.source, home: alternativeShotTotals.home, away: alternativeShotTotals.away })}
       </p>}
 
       {/* Team labels */}

@@ -1,7 +1,7 @@
 import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import { hasMatchStats, isHistoricalEventMatch, readMatchCoverage, readVerifiedMatchCards, readVerifiedMatchStatistics, type CoverageEvent } from '@app/database/src/match-coverage'
+import { fixtureFingerprint, hasMatchStats, isHistoricalEventMatch, readMatchCoverage, readVerifiedMatchCards, readVerifiedMatchStatistics, selectVerifiedShots, type CoverageEvent } from '@app/database/src/match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { getVerifiedArchiveStatistics } from '@/lib/football-data-uk'
 import type { MatchStatistics } from '@/types/football-data'
@@ -124,12 +124,22 @@ export async function GET(
       ? await getVerifiedArchiveStatistics(match, match.league, match.season).catch(() => undefined) : undefined
     const baseStats = saved?.values ?? statsBomb?.values ?? archive ?? storedStats
     const cards = readVerifiedMatchCards(match.rawData)
+    const source = saved?.source ?? statsBomb?.source ?? (archive ? 'football-data.co.uk' : 'database')
+    const shotTotals = readMatchCoverage(match.rawData).pitchApiShotTotals
+    const pitchTotals = match.status === 'FINISHED' && shotTotals && shotTotals.fingerprint === fixtureFingerprint(match) &&
+      shotTotals.values.home != null && shotTotals.values.away != null ? shotTotals.values : undefined
+    const selectedShots = pitchTotals ? selectVerifiedShots(match)?.values : undefined
+    const matchesShotMap = !!selectedShots && selectedShots.filter(shot => shot.teamId === match.homeTeam.id).length === pitchTotals?.home &&
+      selectedShots.filter(shot => shot.teamId === match.awayTeam.id).length === pitchTotals?.away
+    const missingTotal = baseStats.shots?.home == null || baseStats.shots.away == null
+    const different = baseStats.shots?.home !== pitchTotals?.home || baseStats.shots?.away !== pitchTotals?.away
+    const usePitchTotals = !!pitchTotals && (missingTotal || (matchesShotMap && different))
     const stats = {
       ...baseStats,
+      ...(usePitchTotals && { shots: pitchTotals }),
       yellowCards: cards?.values.yellowCards ?? baseStats.yellowCards ?? storedStats.yellowCards,
       redCards: cards?.values.redCards ?? baseStats.redCards ?? storedStats.redCards,
     }
-    const source = saved?.source ?? statsBomb?.source ?? (archive ? 'football-data.co.uk' : 'database')
 
     const weightedEvents = match.events.filter((event) => Object.hasOwn(EVENT_WEIGHT, event.type))
     const verifiedEvents = weightedEvents.filter((event) => event.analyticsSource === 'REAL')
@@ -157,6 +167,8 @@ export async function GET(
       available: hasMatchStats(stats),
       source: hasMatchStats(stats) ? source : 'unavailable',
       ...(cards && cards.source !== source && { cardSource: cards.source }),
+      ...(usePitchTotals && { shotSource: 'pitch-api' }),
+      ...(usePitchTotals && !missingTotal && different && { alternativeShotTotals: { source, ...baseStats.shots } }),
       momentum,
       momentumProvenance: momentumEvents.length ? 'real' : 'unavailable',
     })

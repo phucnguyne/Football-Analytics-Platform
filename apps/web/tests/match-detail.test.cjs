@@ -27,11 +27,12 @@ const providerEvents = require('@/app/api/matches/[id]/provider-events/route')
 const { getLineupPlayerProfile } = require('@/lib/lineup-profiles')
 const statsRoute = require('@/app/api/matches/[id]/stats/route')
 const shotsRoute = require('@/app/api/matches/[id]/shots/route')
-const { MATCH_COVERAGE_KEY, fixtureFingerprint, matchCoverageCounts, matchFixture } = require('@app/database/src/match-coverage')
+const { MATCH_COVERAGE_KEY, fixtureFingerprint, matchCoverageCounts, matchFixture, selectVerifiedShots } = require('@app/database/src/match-coverage')
 const { statsBombCoverage } = require('@/lib/statsbomb-match-coverage')
 const { highlightlyCoverage } = require('@app/database/src/highlightly-match-details')
 const { apiFootballCoverage } = require('@app/database/src/api-football-match-details')
 const { matchesPitchFixture, pitchApiEvents, pitchApiLineups } = require('@app/database/src/pitch-api-match-details')
+const { normalizePitchNetworks, normalizePitchShots, enrichBookingPlayers } = require('@app/database/src/pitch-api-analytics')
 
 const homeTeam = { id: 1, name: 'Manchester United FC' }
 const awayTeam = { id: 2, name: 'Brentford FC' }
@@ -41,6 +42,54 @@ const match = {
   homeTeam, awayTeam, score: null, league: { id: 2021, name: 'Premier League' },
   winProbHome: null, events: [], lineups: [],
 }
+
+test('PitchAPI networks retain inferred links when a receiving player has no recorded location', () => {
+  const remote = { id: 'm_example', home_team: { id: 't_home', name: 'Manchester United' }, away_team: { id: 't_away', name: 'Brentford' } }
+  const passer = { id: 'p_passer', name: 'Passer', shirt_number: 8 }
+  const receiver = { id: 'p_receiver', name: 'Receiver', shirt_number: 9 }
+  const result = normalizePitchNetworks(match, remote, { match_id: remote.id, networks: [{ team: remote.home_team,
+    window: { until_seconds: 230 }, nodes: [{ player: passer, avg_x: 52.5, avg_y: 34, passes: 1, passes_received: 0 },
+      { player: receiver, avg_x: null, avg_y: null, passes: 0, passes_received: 1 }], edges: [{ from: passer, to: receiver, passes: 1 }] }] })
+  expect(result.get(homeTeam.id)).toMatchObject({ untilSeconds: 230, nodes: [{ id: passer.id, x: 50, y: 50 }, { id: receiver.id, x: null, y: null }], links: [{ source: passer.id, target: receiver.id, count: 1 }] })
+})
+
+test('PitchAPI shots exclude own goals verified in the timeline and reject unexplained score gaps', () => {
+  const fixture = { ...match, score: { homeTeamGoals: 1, awayTeamGoals: 0 } }
+  const remote = { id: 'm_example', home_team: { id: 't_home', name: 'Manchester United' }, away_team: { id: 't_away', name: 'Brentford' } }
+  const player = { id: 'p_example', name: 'Player' }
+  const payload = { match_id: remote.id, periods: [{ period: 'FirstHalf', shots: [
+    { id: 's_own', player, team_id: 't_away', x: 1, y: 34, minute: 20, event_type: 'Goal', is_own_goal: true, expected_goals: 0 },
+    { id: 's_normal', player, team_id: 't_home', x: 52.5, y: 34, minute: 25, event_type: 'Miss', expected_goals: 0.05 },
+  ] }] }
+  expect(normalizePitchShots(fixture, remote, payload, () => 12)).toBeUndefined()
+  const result = normalizePitchShots(fixture, remote, payload, () => 12, [{ eventType: 'goal', type: 'OWN', team: homeTeam, minute: 20 }])
+  expect(result).toMatchObject({ source: 'pitch-api-shots', ownGoalsExcluded: { home: 1, away: 0 }, values: [{ playerId: 12, x: 50, y: 50, xG: 0.05 }] })
+  const original = { ...result, source: 'understat-shots', values: [...result.values, { ...result.values[0], id: 'own', playerId: null }] }
+  const withCoverage = { ...fixture, rawData: { [MATCH_COVERAGE_KEY]: { shots: original, pitchApiShots: result, statistics: { source: 'highlightly', values: { shots: { home: 1, away: 0 } } } } } }
+  expect(selectVerifiedShots(withCoverage)).toBe(result)
+})
+
+test('ambiguous bookings remain unnamed when the provider has two events at the same minute', () => {
+  const booking = { eventType: 'booking', team: homeTeam, minute: 42, injuryTime: null, card: 'YELLOW_CARD', player: null }
+  const named = { ...booking, player: { id: 'p_player', name: 'Player' } }
+  expect(enrichBookingPlayers([booking], [booking, named])).toEqual([booking])
+  expect(enrichBookingPlayers([booking], [named])).toMatchObject([{ player: named.player, playerSource: 'pitch-api' }])
+})
+
+test('match stats use independently verified shot totals only when they agree with the selected shot map', async () => {
+  const fixture = { ...match, status: 'FINISHED', score: { homeTeamGoals: 1, awayTeamGoals: 0 }, statistics: [] }
+  const fingerprint = fixtureFingerprint(fixture)
+  const shot = { id: 's1', teamId: homeTeam.id, player: 'Player', playerId: 4, minute: 20, outcome: 'Goal', x: 90, y: 50, xG: 0.4 }
+  const coverage = { statistics: { source: 'highlightly', values: { shots: { home: 2, away: 0 } } },
+    pitchApiShots: { source: 'pitch-api-shots', fingerprint, values: [shot] },
+    pitchApiShotTotals: { fingerprint, values: { home: 1, away: 0 } } }
+  prisma.match.findUnique.mockResolvedValueOnce({ ...fixture, rawData: { id: fixture.id, [MATCH_COVERAGE_KEY]: coverage } })
+    .mockResolvedValueOnce({ ...fixture, rawData: { id: fixture.id, [MATCH_COVERAGE_KEY]: { ...coverage, pitchApiShotTotals: { fingerprint, values: { home: 3, away: 0 } } } } })
+  const context = { params: Promise.resolve({ id: String(fixture.id) }) }
+  const request = new Request('http://localhost')
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 1, away: 0 }, shotSource: 'pitch-api', alternativeShotTotals: { source: 'highlightly', home: 2, away: 0 } })
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 2, away: 0 }, source: 'highlightly' })
+})
 
 test('verified shot coordinates keep provider xG separate and are skipped after a score correction', async () => {
   const fixture = { ...match, status: 'FINISHED', score: { homeTeamGoals: 2, awayTeamGoals: 1 } }

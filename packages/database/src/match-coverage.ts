@@ -22,6 +22,7 @@ export type CoverageEvent = {
   player?: CoveragePlayer | null
   playerIn?: CoveragePlayer | null
   playerOut?: CoveragePlayer | null
+  playerSource?: 'pitch-api'
 }
 export type CoverageBenchPlayer = Omit<CoveragePlayer, 'id'> & { id?: CoveragePlayerId }
 export type CoverageLineup = { teamId: number; formation?: string; players: CoveragePlayer[]; bench?: CoverageBenchPlayer[] }
@@ -35,6 +36,32 @@ export type CoverageShot = {
   y: number
   xG: number | null
   outcome: string
+}
+export type RecordedShots = {
+  source: 'understat-shots' | 'soccer-data-shots' | 'pitch-api-shots'
+  fingerprint: string
+  values: CoverageShot[]
+  unlinkedPlayerIds?: Record<string, string>
+  ownGoalsExcluded?: { home: number; away: number }
+}
+export type CoveragePassingNetwork = {
+  nodes: { id: CoveragePlayerId; name: string; shirtNumber: number | null; x: number | null; y: number | null; touches: number }[]
+  links: { source: CoveragePlayerId; target: CoveragePlayerId; count: number }[]
+  untilSeconds: number
+}
+export type CoverageTacticalMetrics = {
+  passes: number
+  passCompletion: number | null
+  ppda: number | null
+  progressivePasses: number | null
+  fieldTilt: number | null
+  tackles: number | null
+  interceptions: number | null
+}
+export type CoverageTactics = {
+  fingerprint: string
+  matchId: string
+  teams: { teamId: number; passingNetwork: CoveragePassingNetwork | null; metrics: CoverageTacticalMetrics | null }[]
 }
 export type HighlightlyFixtureLink = {
   id: number
@@ -55,12 +82,11 @@ export type MatchCoverage = {
   apiFootballCheckedAt?: string
   pitchApiCheckedAt?: string
   highlightlyBoxScore?: { fingerprint: string; checkedAt: string; expected: number; matched: number; complete: boolean }
-  shots?: {
-    source: 'understat-shots' | 'soccer-data-shots'
-    fingerprint: string
-    values: CoverageShot[]
-    unlinkedPlayerIds?: Record<string, string>
-  }
+  shots?: RecordedShots
+  pitchApiShots?: RecordedShots
+  pitchApiShotTotals?: { fingerprint: string; values: StatPair }
+  pitchApiTactics?: CoverageTactics
+  pitchApiAnalyticsCheck?: { fingerprint: string; checkedAt: string }
   soccerDataBoxScore?: {
     fingerprint: string
     expected: number
@@ -157,6 +183,26 @@ export function readVerifiedMatchCards(raw: unknown) {
   if (!stats) return undefined
   const { yellowCards, redCards } = stats.values
   return yellowCards || redCards ? { source: stats.source, values: { yellowCards, redCards } } : undefined
+}
+
+/** Prefer a complete, internally coherent shot map and preserve the original source. */
+export function selectVerifiedShots(fixture: CoverageFixture & { rawData: unknown }): RecordedShots | undefined {
+  const coverage = readMatchCoverage(fixture.rawData)
+  const fingerprint = fixtureFingerprint(fixture)
+  const valid = (shots?: RecordedShots) => shots?.fingerprint === fingerprint && shots.values.length ? shots : undefined
+  const original = valid(coverage.shots)
+  const pitch = valid(coverage.pitchApiShots)
+  if (!original || !pitch) return pitch ?? original
+  const totals = coverage.statistics?.values.shots
+  if (totals?.home != null && totals.away != null) {
+    const deviation = (shots: RecordedShots) =>
+      Math.abs(shots.values.filter(shot => shot.teamId === fixture.homeTeam.id).length - totals.home!) +
+      Math.abs(shots.values.filter(shot => shot.teamId === fixture.awayTeam.id).length - totals.away!)
+    const difference = deviation(pitch) - deviation(original)
+    if (difference !== 0) return difference < 0 ? pitch : original
+  } else if (pitch.values.length + (pitch.ownGoalsExcluded?.home ?? 0) + (pitch.ownGoalsExcluded?.away ?? 0) < original.values.length) return original
+  const missing = (shots: RecordedShots) => shots.values.filter(shot => shot.playerId === null || shot.xG === null).length
+  return missing(pitch) < missing(original) ? pitch : original
 }
 
 export function isHistoricalEventMatch(raw: unknown): boolean {

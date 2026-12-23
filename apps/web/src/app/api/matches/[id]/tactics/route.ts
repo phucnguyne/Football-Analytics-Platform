@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { buildStatsBombPassingNetwork, buildStatsBombTeamTacticalMetrics, readStatsBombEvents } from '@/lib/statsbomb'
-import { isHistoricalEventMatch } from '@app/database/src/match-coverage'
+import { fixtureFingerprint, isHistoricalEventMatch, readMatchCoverage } from '@app/database/src/match-coverage'
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const matchId = Number((await params).id)
@@ -15,6 +15,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const match = await prisma.match.findUnique({
       where: { id: matchId, ...premierLeagueMatchWhere },
       select: {
+        id: true, utcDate: true, season: { select: { year: true } },
+        score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
         status: true,
         rawData: true,
         homeTeam: { select: { id: true, name: true, crest: true } },
@@ -28,6 +30,26 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     })
     if (!match) return NextResponse.json({ error: 'match not found' }, { status: 404 })
     const { homeTeam, awayTeam, lineups } = match
+    const coverage = readMatchCoverage(match.rawData)
+    const pitch = coverage.pitchApiTactics
+    if (match.status === 'FINISHED' && pitch?.fingerprint === fixtureFingerprint(match)) {
+      const teams = [homeTeam, awayTeam].map(team => {
+        const stored = pitch.teams.find(entry => entry.teamId === team.id)
+        const lineup = coverage.lineups?.values.find(entry => entry.teamId === team.id)
+        return { ...team, formation: lineup?.formation ?? null,
+          lineup: [
+            ...(lineup?.players ?? []).map(player => ({ ...player, isStarter: true })),
+            ...(lineup?.bench ?? []).filter(player => player.id != null).map(player => ({ ...player, isStarter: false })),
+          ], passingNetwork: stored?.passingNetwork ?? null, metrics: stored?.metrics ?? null }
+      })
+      const available = teams.some(team => team.metrics || team.passingNetwork)
+      if (available) return NextResponse.json({
+        available, source: 'pitch-api', season: match.season?.year ?? null,
+        eventCount: null, passCount: teams.every(team => team.metrics) ? teams.reduce((sum, team) => sum + team.metrics!.passes, 0) : null,
+        passingNetwork: { nodes: teams.flatMap(team => team.passingNetwork?.nodes ?? []), links: teams.flatMap(team => team.passingNetwork?.links ?? []) },
+        tacticalMetrics: { home: teams[0].metrics, away: teams[1].metrics }, teams,
+      }, { headers: { 'Cache-Control': 'public, s-maxage=300' } })
+    }
 
     const events = match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData)
       ? (await readStatsBombEvents(matchId, true)).filter((event) => (event.period ?? 1) <= 4)
@@ -65,7 +87,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const away = teamTactics(awayTeam, homeTeam.id)
     const available = home.metrics !== null || away.metrics !== null
     return NextResponse.json({
-      available, source: available ? 'statsbomb-open-data' : 'unavailable',
+      available, source: available ? 'statsbomb-open-data' : 'unavailable', season: match.season?.year ?? null,
       eventCount: identifiedEvents.length,
       passCount: (home.metrics?.passes ?? 0) + (away.metrics?.passes ?? 0),
       passingNetwork: available ? {

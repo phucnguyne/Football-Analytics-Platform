@@ -10,14 +10,14 @@ const providers: Record<string, string> = {
   'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk', 'pitch-api': 'PitchAPI',
 }
 
-export function LiveStatsBars({ stats, source, cardSource, homeTeam, awayTeam }: {
-  stats: MatchStatistics; source?: string; cardSource?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam
+export function LiveStatsBars({ stats, source, cardSource, shotSource, homeTeam, awayTeam }: {
+  stats: MatchStatistics; source?: string; cardSource?: string; shotSource?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam
 }) {
   const t = useTranslations('Match')
 
   const statRows = [
     { label: t('possession'), home: stats.possession?.home, away: stats.possession?.away },
-    { label: t('shots'), home: stats.shots?.home, away: stats.shots?.away },
+    { label: t('shots'), home: stats.shots?.home, away: stats.shots?.away, source: shotSource },
     { label: t('onTarget'), home: stats.shotsOnTarget?.home, away: stats.shotsOnTarget?.away },
     { label: t('corners'), home: stats.corners?.home, away: stats.corners?.away },
     { label: t('fouls'), home: stats.fouls?.home, away: stats.fouls?.away },

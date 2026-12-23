@@ -99,6 +99,7 @@ export interface FootballDataMatchEvent {
   scorer?: FootballDataLineupPlayer | null
   assist?: FootballDataLineupPlayer | null
   playerOut?: FootballDataLineupPlayer | null
+  playerSource?: 'pitch-api'
   playerIn?: FootballDataLineupPlayer | null
   card?: string | null
   x?: number | null

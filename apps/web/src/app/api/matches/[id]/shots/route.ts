@@ -3,7 +3,7 @@ import { matchFormHistory, xgModelInfo } from '@/lib/xg-model'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { buildStatsBombShotMap, readStatsBombEvents } from '@/lib/statsbomb'
-import { fixtureFingerprint, isHistoricalEventMatch, readMatchCoverage } from '@app/database/src/match-coverage'
+import { fixtureFingerprint, isHistoricalEventMatch, readMatchCoverage, selectVerifiedShots } from '@app/database/src/match-coverage'
 
 export async function GET(
   _req: Request,
@@ -25,10 +25,13 @@ export async function GET(
   })
   if (!match) return NextResponse.json({ error: 'match not found' }, { status: 404 })
   const season = match.season?.year ?? null
-  const saved = match.status === 'FINISHED' ? readMatchCoverage(match.rawData).shots : undefined
-  if (saved?.values.length && saved.fingerprint === fixtureFingerprint(match)) {
+  const saved = match.status === 'FINISHED' ? selectVerifiedShots(match) : undefined
+  if (saved?.values.length) {
+    const pitchTotals = readMatchCoverage(match.rawData).pitchApiShotTotals
     return NextResponse.json({
       available: true, source: saved.source, matchId, season, form: null, xgModel: null,
+      ownGoalsExcluded: saved.ownGoalsExcluded,
+      pitchApiShotTotals: pitchTotals?.fingerprint === fixtureFingerprint(match) ? pitchTotals.values : undefined,
       shots: saved.values.map(({ xG, ...shot }) => ({
         ...shot, xG: null, providerXg: xG, usesForm: false, isGoal: shot.outcome === 'Goal',
       })),
