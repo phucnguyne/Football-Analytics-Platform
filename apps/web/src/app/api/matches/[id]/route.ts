@@ -5,6 +5,7 @@ import { getMatchDetail } from "@/services/match.service";
 const cacheControl = {
   live: "public, s-maxage=30, stale-while-revalidate=60",
   finished: "public, s-maxage=120, stale-while-revalidate=300",
+  upcoming: "public, s-maxage=15",
   historical: "public, s-maxage=3600, stale-while-revalidate=86400",
 };
 

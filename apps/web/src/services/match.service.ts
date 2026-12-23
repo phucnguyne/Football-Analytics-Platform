@@ -13,6 +13,7 @@ import type { MatchFormResult, MatchPredictionInputs } from "@/types/football-da
 
 const DETAILS_FETCHED_AT = "__matchDetailsFetchedAt";
 const LEAGUE_PREDICTION_REFRESH_SECONDS = 300;
+const RECENT_FORM_REFRESH_SECONDS = 30;
 
 function estimateCards(results: { rawData: unknown }[]): NonNullable<MatchPredictionInputs["cards"]> {
   const snapshots = results.map(({ rawData }) => readVerifiedMatchCards(rawData));
@@ -36,15 +37,18 @@ const pendingSeasonDiscipline = new Map<string, Promise<NonNullable<MatchPredict
 const getSeasonDiscipline = unstable_cache(
   (leagueId: number, seasonId: number, cutoff: number) =>
     shareInFlight(pendingSeasonDiscipline, `${leagueId}:${seasonId}:${cutoff}`, async () => {
-      const results = await prisma.match.findMany({
-        where: {
-          leagueId, seasonId, status: "FINISHED",
-          utcDate: { lt: new Date(cutoff) }, score: { isNot: null },
-        },
-        select: { rawData: true },
-        orderBy: [{ utcDate: "desc" }, { id: "desc" }],
-        take: 200,
-      });
+      // Fetch only the card snapshots. Whole match JSON also contains shot
+      // coordinates, lineups and pass graphs, which are irrelevant to the fit.
+      const results = await prisma.$queryRaw<{ rawData: unknown }[]>`
+        SELECT jsonb_build_object(${MATCH_COVERAGE_KEY}::text, jsonb_build_object(
+          'discipline', m."rawData" -> ${MATCH_COVERAGE_KEY}::text -> 'discipline',
+          'statistics', m."rawData" -> ${MATCH_COVERAGE_KEY}::text -> 'statistics'
+        )) AS "rawData"
+        FROM matches m JOIN match_scores s ON s."matchId" = m.id
+        WHERE m."leagueId" = ${leagueId} AND m."seasonId" = ${seasonId}
+          AND m.status = 'FINISHED' AND m."utcDate" < ${new Date(cutoff)}
+        ORDER BY m."utcDate" DESC, m.id DESC LIMIT 200
+      `;
       return estimateCards(results);
     }),
   ["epl-season-discipline-v1"],
@@ -99,6 +103,13 @@ async function getRecentForm(teamId: number, matchId: number, before: Date): Pro
     }];
   });
 }
+
+const pendingRecentForm = new Map<string, Promise<MatchFormResult[]>>();
+const getCachedRecentForm = unstable_cache(
+  (teamId: number, matchId: number, before: string) => shareInFlight(pendingRecentForm,
+    `${teamId}:${matchId}:${before}`, () => getRecentForm(teamId, matchId, new Date(before))),
+  ["match-recent-form-v1"], { revalidate: RECENT_FORM_REFRESH_SECONDS },
+);
 
 export async function getMatchDetail(matchId: number) {
   if (matchId > 0) return getStoredMatchDetail(matchId);
@@ -229,10 +240,15 @@ async function getStoredMatchDetail(matchId: number) {
   const detailsAlreadyFetched = Boolean(rawData?.[DETAILS_FETCHED_AT]);
   const now = Date.now();
   const { status } = match;
+  const upcoming = (status === "SCHEDULED" || status === "TIMED") && match.utcDate.getTime() > now;
   const before = new Date(Math.min(match.utcDate.getTime(), now));
+  const formBefore = upcoming ? new Date(now - now % (RECENT_FORM_REFRESH_SECONDS * 1000)) : before;
+  const recent = (teamId: number) => upcoming || status === "FINISHED"
+    ? getCachedRecentForm(teamId, matchId, formBefore.toISOString())
+    : getRecentForm(teamId, matchId, before);
   const [home, away] = await Promise.all([
-    getRecentForm(match.homeTeamId, matchId, before).catch(() => []),
-    getRecentForm(match.awayTeamId, matchId, before).catch(() => []),
+    recent(match.homeTeamId).catch(() => []),
+    recent(match.awayTeamId).catch(() => []),
   ]);
 
   const cachedDetail = detailsAlreadyFetched ? { ...rawData } : {};
@@ -246,7 +262,6 @@ async function getStoredMatchDetail(matchId: number) {
     recentForm: { home, away },
   };
 
-  const upcoming = (status === "SCHEDULED" || status === "TIMED") && match.utcDate.getTime() > now;
   let prediction = null;
   let predictionInputs: MatchPredictionInputs | undefined;
   if (upcoming) {
@@ -270,6 +285,7 @@ async function getStoredMatchDetail(matchId: number) {
   return {
     data: { ...result, prediction, ...(predictionInputs && { predictionInputs }) },
     cache: status === "FINISHED" ? "finished" as const
-      : status === "IN_PLAY" || status === "PAUSED" ? "live" as const : undefined,
+      : status === "IN_PLAY" || status === "PAUSED" ? "live" as const
+      : upcoming && match.utcDate.getTime() - now > 60_000 ? "upcoming" as const : undefined,
   };
 }

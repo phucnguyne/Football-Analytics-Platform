@@ -12,6 +12,7 @@ jest.mock('@app/database/src/client', () => ({
     matchEvent: { findMany: jest.fn().mockResolvedValue([]) },
     playerTeam: { findMany: jest.fn() },
     playerPitchPoint: { findMany: jest.fn() },
+    $queryRaw: jest.fn(),
   },
 }))
 
@@ -526,9 +527,11 @@ test('fixture prediction uses complete discipline records in the season sample',
     } } } },
   }))
   prisma.match.findUnique.mockResolvedValueOnce(fixture)
-  prisma.match.findMany.mockImplementation(async ({ where }) => where.seasonId === 5 ? results : [])
+  prisma.match.findMany.mockResolvedValue([])
+  prisma.$queryRaw.mockResolvedValueOnce(results)
   try {
     const prediction = await getMatchDetail(fixture.id)
+    expect(prediction.cache).toBe('upcoming')
     expect(prediction.data.predictionInputs).toMatchObject({
       expectedGoals: { home: expect.any(Number), away: expect.any(Number) }, source: 'premier-league-history',
       cards: { yellowCards: { average: 5, matches: 10, sources: ['football-data.co.uk'] } },
@@ -536,5 +539,6 @@ test('fixture prediction uses complete discipline records in the season sample',
     expect(prediction.data.predictionInputs.cards.redCards).toBeUndefined()
   } finally {
     prisma.match.findMany.mockReset()
+    prisma.$queryRaw.mockReset()
   }
 })
