@@ -13,10 +13,10 @@
     "@app/database": "workspace:*",
     "@app/shared": "workspace:*",
     "@app/types": "workspace:*",
-    "@fastify/cors": "^9.0.1",
+    "@fastify/cors": "^11.4.3",
     "dotenv": "^17.4.2",
-    "fastify": "^4.28.1",
-    "zod": "^3.23.8"
+    "fastify": "^5.12.10",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

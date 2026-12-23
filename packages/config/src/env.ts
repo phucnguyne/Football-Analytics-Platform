@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 const databaseUrlSchema = z
-  .string({ required_error: 'DATABASE_URL is required' })
+  .string({ error: (issue) => issue.input === undefined ? 'DATABASE_URL is required' : undefined })
   .url('DATABASE_URL must be a valid PostgreSQL URL')
   .refine(
-    (value) => ['postgres:', 'postgresql:'].includes(new URL(value).protocol),
+    (value) => URL.canParse(value) && ['postgres:', 'postgresql:'].includes(new URL(value).protocol),
     'DATABASE_URL must use the postgres:// or postgresql:// protocol'
   );
 
@@ -15,7 +15,7 @@ const sharedSchema = z.object({
 
 const footballDataSchema = z.object({
   FOOTBALL_DATA_API_KEY: z
-    .string({ required_error: 'FOOTBALL_DATA_API_KEY is required' })
+    .string({ error: (issue) => issue.input === undefined ? 'FOOTBALL_DATA_API_KEY is required' : undefined })
     .min(1, 'FOOTBALL_DATA_API_KEY cannot be empty'),
   FOOTBALL_DATA_API_URL: z
     .string()

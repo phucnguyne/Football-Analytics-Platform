@@ -28,7 +28,7 @@ const realtimeEnvSchema = z
 
     // HTTP secret shared between apps/api and apps/realtime for /internal/* routes
     INTERNAL_SERVICE_SECRET: z
-      .string({ required_error: "INTERNAL_SERVICE_SECRET is required" })
+      .string({ error: (issue) => issue.input === undefined ? "INTERNAL_SERVICE_SECRET is required" : undefined })
       .min(32, "INTERNAL_SERVICE_SECRET must be at least 32 characters"),
 
     NODE_ENV: z

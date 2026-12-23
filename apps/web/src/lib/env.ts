@@ -15,14 +15,14 @@ import { emptyStringToUndefined, env as sharedEnv } from '@app/config'
 const webEnvSchema = z.object({
   // ── Server-only ─────────────────────────────────────────────────────────────
   NEXTAUTH_SECRET: z
-    .string({ required_error: 'NEXTAUTH_SECRET is required' })
+    .string({ error: (issue) => issue.input === undefined ? 'NEXTAUTH_SECRET is required' : undefined })
     .min(32, 'NEXTAUTH_SECRET must be at least 32 characters'),
 
   NEXTAUTH_URL: z.string().url().default('http://localhost:3000'),
 
   /** Server-side API key — never sent to the browser */
   FOOTBALL_DATA_API_KEY: z
-    .string({ required_error: 'FOOTBALL_DATA_API_KEY is required' })
+    .string({ error: (issue) => issue.input === undefined ? 'FOOTBALL_DATA_API_KEY is required' : undefined })
     .min(1),
   FOOTBALL_DATA_API_URL: z
     .string()
