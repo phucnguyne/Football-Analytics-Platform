@@ -1,4 +1,4 @@
-const { createHash, generateKeyPairSync, randomUUID } = require('node:crypto')
+const { createHash, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { createServer } = require('node:http')
 const { resolve } = require('node:path')
@@ -33,6 +33,17 @@ function runPostgresChecks() {
       throw new Error('Use the dedicated localhost PostgreSQL database named ci or ci_<suffix>')
     }
     const prisma = require('@app/database/src/client').default
+    const { PrismaClient } = require(require.resolve('@prisma/client', { paths: [resolve(__dirname, '../../../packages/database')] }))
+    const rolePassword = randomBytes(32).toString('hex')
+    const roleUrl = (role) => {
+      const url = new URL(database)
+      url.username = role
+      url.password = rolePassword
+      return url.href
+    }
+    const runtime = new PrismaClient({ datasources: { db: { url: roleUrl('football_web') } } })
+    const importer = new PrismaClient({ datasources: { db: { url: roleUrl('football_ingest') } } })
+    jest.doMock('@app/database/src/client', () => ({ __esModule: true, default: runtime }))
     const nextAuth = require('next-auth')
     const { NextRequest } = require('next/server')
     const { authOptions } = require('@/lib/auth')
@@ -117,6 +128,8 @@ function runPostgresChecks() {
     }
 
     beforeAll(async () => {
+      await prisma.$executeRawUnsafe(`ALTER ROLE football_web LOGIN PASSWORD '${rolePassword}'`)
+      await prisma.$executeRawUnsafe(`ALTER ROLE football_ingest LOGIN PASSWORD '${rolePassword}'`)
       const keys = generateKeyPairSync('rsa', {
         modulusLength: 2048,
         publicKeyEncoding: { type: 'spki', format: 'pem' },
@@ -185,8 +198,52 @@ function runPostgresChecks() {
         if (oldSeason) await prisma.season.delete({ where: { id: oldSeason.id } })
         await prisma.team.deleteMany({ where: { id: { in: [home, away, dashboardOtherTeam] } } })
       } finally {
+        await runtime.$disconnect()
+        await importer.$disconnect()
+        await prisma.$executeRaw`ALTER ROLE football_web NOLOGIN PASSWORD NULL`
+        await prisma.$executeRaw`ALTER ROLE football_ingest NOLOGIN PASSWORD NULL`
         await prisma.$disconnect()
       }
+    })
+
+    test('browser grants and restricted backend database roles enforce their boundaries', async () => {
+      const [role] = await runtime.$queryRaw`SELECT current_user AS name,
+        rolbypassrls AS bypass, rolcreaterole AS admin, rolsuper AS superuser
+        FROM pg_roles WHERE rolname = current_user`
+      expect(role).toEqual({ name: 'football_web', bypass: false, admin: false, superuser: false })
+      expect(await runtime.user.findUnique({ where: { id: legacyId } })).not.toBeNull()
+      expect(await importer.match.findUnique({ where: { id: fixtureId } })).not.toBeNull()
+      await expect(runtime.match.updateMany({ where: { id: fixtureId }, data: { winProbKey: null } })).resolves.toEqual({ count: 1 })
+      await expect(runtime.$executeRaw`UPDATE matches SET "rawData" = NULL WHERE false`).rejects.toThrow(/denied/)
+      await expect(importer.user.count()).rejects.toThrow(/denied/)
+      await expect(importer.$executeRaw`DELETE FROM matches WHERE id = ${fixtureId}`).rejects.toThrow(/denied/)
+      await expect(runtime.$executeRaw`UPDATE star_transactions SET amount = 0 WHERE false`).rejects.toThrow(/denied/)
+      await expect(runtime.$queryRaw`SELECT * FROM _prisma_migrations`).rejects.toThrow(/denied/)
+      await expect(runtime.$executeRaw`CREATE TABLE public.runtime_forbidden (id integer)`).rejects.toThrow(/denied/)
+      const [browser] = await prisma.$queryRaw`SELECT count(*)::integer AS exposed FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        CROSS JOIN pg_roles r
+        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> 'live_match_updates'
+          AND r.rolname IN ('anon', 'authenticated')
+          AND (NOT c.relrowsecurity OR has_table_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))`
+      expect(browser.exposed).toBe(0)
+      const [live] = await prisma.$queryRaw`SELECT has_table_privilege('anon', 'public.live_match_updates', 'SELECT') AS read,
+        has_table_privilege('authenticated', 'public.live_match_updates', 'INSERT,UPDATE,DELETE') AS write`
+      expect(live).toEqual({ read: true, write: false })
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`CREATE TABLE public.default_acl_probe (id integer)`
+        await tx.$executeRaw`CREATE SEQUENCE public.default_acl_probe_seq`
+        await tx.$executeRaw`CREATE FUNCTION public.default_acl_probe_fn() RETURNS integer LANGUAGE sql AS 'SELECT 1'`
+        const [grants] = await tx.$queryRaw`SELECT count(*)::integer AS exposed FROM pg_roles
+          WHERE rolname IN ('anon', 'authenticated') AND (
+            has_table_privilege(oid, 'public.default_acl_probe', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+            OR has_sequence_privilege(oid, 'public.default_acl_probe_seq', 'USAGE,SELECT,UPDATE')
+            OR has_function_privilege(oid, 'public.default_acl_probe_fn()', 'EXECUTE'))`
+        expect(grants.exposed).toBe(0)
+        await tx.$executeRaw`DROP FUNCTION public.default_acl_probe_fn()`
+        await tx.$executeRaw`DROP SEQUENCE public.default_acl_probe_seq`
+        await tx.$executeRaw`DROP TABLE public.default_acl_probe`
+      })
     })
 
     test('one-time registration, ownership, Push and two-device recovery', async () => {
@@ -703,7 +760,7 @@ function runPostgresChecks() {
         fetched_at: new Date().toISOString(), provider_updated_at: date, score_id: randomUUID(),
         home_goals: score, away_goals: 0, winner: 'HOME',
       })
-      const apply = (data) => prisma.$queryRaw`SELECT public.apply_live_match_updates(${JSON.stringify([data])}::jsonb,
+      const apply = (data) => importer.$queryRaw`SELECT public.apply_live_match_updates(${JSON.stringify([data])}::jsonb,
         clock_timestamp()) AS result`
       const live = update('IN_PLAY', '2026-11-29T23:50:00Z', 1)
       const final = update('FINISHED', '2026-11-30T00:30:00Z', 2)
@@ -749,7 +806,7 @@ function runPostgresChecks() {
       try {
         const runImport = () => promisify(execFile)('./node_modules/.bin/tsx',
           ['scripts/sync-current.ts', '--competition=PL', '--season=2026', '--require-standings'], {
-            cwd, timeout: 15_000, env: { ...process.env, FOOTBALL_DATA_API_KEY: 'smoke-only',
+            cwd, timeout: 15_000, env: { ...process.env, DATABASE_URL: roleUrl('football_ingest'), FOOTBALL_DATA_API_KEY: 'smoke-only',
               FOOTBALL_DATA_API_URL: `http://127.0.0.1:${provider.address().port}` },
           })
         expect(await prisma.match.findUnique({ where: { id: newFixtureId } })).toBeNull()
