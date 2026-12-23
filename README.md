@@ -943,7 +943,9 @@ comments. Administrators can also remove comments. Use **Copy prediction link**
 on the match page or dashboard to share a pick without including your account
 details.
 
-For optional AI previews and reviews, set `MATCH_INSIGHTS_HF_TOKEN` to a token
+Match previews and reviews display a summary of verified fixtures, form and
+statistics when no inference provider is configured. For optional AI previews and reviews,
+set `MATCH_INSIGHTS_HF_TOKEN` to a token
 with Inference Providers access and set `MATCH_INSIGHTS_MODEL` to a chat model
 available to that account. Opening an eligible match page while signed in
 automatically requests a missing insight in the selected language. Existing

@@ -92,3 +92,15 @@ test('insights preserve stored statistics when the verified snapshot has no valu
   })
   await expect(getInsightSnapshot(match.id)).resolves.toMatchObject({ kind: 'review', facts: { statistics } })
 })
+
+test('a disabled inference provider still returns a correctly labelled verified match summary', async () => {
+  const env = jest.replaceProperty(process, 'env', { ...process.env, MATCH_INSIGHTS_MODEL: '', MATCH_INSIGHTS_HF_TOKEN: '' })
+  prisma.match.findUnique.mockResolvedValueOnce({ ...match, rawData: { [MATCH_COVERAGE_KEY]: {
+    statistics: { source: 'highlightly', values: { shots: { home: 12, away: 5 }, shotsOnTarget: { home: 3, away: 0 } } },
+  } } })
+  prisma.matchInsight.findUnique.mockResolvedValueOnce(null)
+  try {
+    const response = await insight.GET(new NextRequest('https://example.test/api/matches/42/insights?locale=en'), { params: Promise.resolve({ id: '42' }) })
+    expect(await response.json()).toMatchObject({ state: 'ready', kind: 'review', source: 'verified-statistics', model: null, text: expect.stringContaining('Shots on target: 3–0') })
+  } finally { env.restore() }
+})

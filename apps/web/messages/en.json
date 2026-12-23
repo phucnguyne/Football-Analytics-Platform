@@ -795,6 +795,9 @@
   "Insights": {
     "preview": "AI match preview",
     "review": "AI match review",
+    "verifiedPreview": "Match preview",
+    "verifiedReview": "Match review",
+    "verifiedSummary": "Verified match data",
     "pending": "Generating the match analysis…",
     "missing": "Sign in to generate the match analysis.",
     "unavailable": "Match analysis is currently unavailable."

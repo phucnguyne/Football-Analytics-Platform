@@ -795,6 +795,9 @@
   "Insights": {
     "preview": "AI nhận định trước trận",
     "review": "AI tổng kết trận đấu",
+    "verifiedPreview": "Nhận định trước trận",
+    "verifiedReview": "Tổng kết trận đấu",
+    "verifiedSummary": "Dữ liệu trận đã xác minh",
     "pending": "Đang tạo phân tích trận đấu…",
     "missing": "Đăng nhập để tạo phân tích trận đấu.",
     "unavailable": "Phân tích trận đấu hiện chưa có."
