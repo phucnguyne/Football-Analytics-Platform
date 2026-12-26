@@ -8,16 +8,17 @@ type DisplayTeam = { name: string; shortName?: string }
 const providers: Record<string, string> = {
   'api-football': 'API-Football', highlightly: 'Highlightly',
   'statsbomb-open-data': 'StatsBomb Open Data', 'football-data.co.uk': 'Football-Data.co.uk', 'pitch-api': 'PitchAPI',
+  'stats-perform-report': 'Stats Perform · SoccerNews', statsbench: 'StatsBench',
 }
 
-export function LiveStatsBars({ stats, source, cardSource, shotSource, homeTeam, awayTeam }: {
-  stats: MatchStatistics; source?: string; cardSource?: string; shotSource?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam
+export function LiveStatsBars({ stats, source, cardSource, shotSource, shotSourceUrl, homeTeam, awayTeam }: {
+  stats: MatchStatistics; source?: string; cardSource?: string; shotSource?: string; shotSourceUrl?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam
 }) {
   const t = useTranslations('Match')
 
   const statRows = [
     { label: t('possession'), home: stats.possession?.home, away: stats.possession?.away },
-    { label: t('shots'), home: stats.shots?.home, away: stats.shots?.away, source: shotSource },
+    { label: t('shots'), home: stats.shots?.home, away: stats.shots?.away, source: shotSource, url: shotSourceUrl },
     { label: t('onTarget'), home: stats.shotsOnTarget?.home, away: stats.shotsOnTarget?.away },
     { label: t('corners'), home: stats.corners?.home, away: stats.corners?.away },
     { label: t('fouls'), home: stats.fouls?.home, away: stats.fouls?.away },
@@ -52,7 +53,9 @@ export function LiveStatsBars({ stats, source, cardSource, shotSource, homeTeam,
                 <span>{row.home ?? '—'}</span>
                 <span className="text-center text-muted-foreground">
                   <span className="uppercase">{row.label}</span>
-                  {row.source && providers[row.source] && <span className="block font-normal">{providers[row.source]}</span>}
+                  {row.source && providers[row.source] && <span className="block font-normal">{row.url
+                    ? <a href={row.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{providers[row.source]}</a>
+                    : providers[row.source]}</span>}
                 </span>
                 <span>{row.away ?? '—'}</span>
               </div>

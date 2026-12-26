@@ -1,7 +1,8 @@
+import { logServerError } from '@/lib/server-logger'
 import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import { fixtureFingerprint, hasMatchStats, isHistoricalEventMatch, readMatchCoverage, readVerifiedMatchCards, readVerifiedMatchStatistics, selectVerifiedShots, type CoverageEvent } from '@app/database/src/match-coverage'
+import { fixtureFingerprint, hasMatchStats, isHistoricalEventMatch, readCorroboratedShotTotals, readMatchCoverage, readVerifiedMatchCards, readVerifiedMatchStatistics, selectVerifiedShots, type CoverageEvent } from '@app/database/src/match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { getVerifiedArchiveStatistics } from '@/lib/football-data-uk'
 import type { MatchStatistics } from '@/types/football-data'
@@ -134,9 +135,13 @@ export async function GET(
     const missingTotal = baseStats.shots?.home == null || baseStats.shots.away == null
     const different = baseStats.shots?.home !== pitchTotals?.home || baseStats.shots?.away !== pitchTotals?.away
     const usePitchTotals = !!pitchTotals && (missingTotal || (matchesShotMap && different))
+    const report = match.status === 'FINISHED' ? readCorroboratedShotTotals(match) : undefined
+    const reconciledTotal = report?.values ?? (usePitchTotals ? pitchTotals : undefined)
+    const reconciledSource = report?.source ?? (usePitchTotals ? 'pitch-api' : undefined)
+    const changedTotal = reconciledTotal && (baseStats.shots?.home !== reconciledTotal.home || baseStats.shots?.away !== reconciledTotal.away)
     const stats = {
       ...baseStats,
-      ...(usePitchTotals && { shots: pitchTotals }),
+      ...(reconciledTotal && { shots: reconciledTotal }),
       yellowCards: cards?.values.yellowCards ?? baseStats.yellowCards ?? storedStats.yellowCards,
       redCards: cards?.values.redCards ?? baseStats.redCards ?? storedStats.redCards,
     }
@@ -167,13 +172,14 @@ export async function GET(
       available: hasMatchStats(stats),
       source: hasMatchStats(stats) ? source : 'unavailable',
       ...(cards && cards.source !== source && { cardSource: cards.source }),
-      ...(usePitchTotals && { shotSource: 'pitch-api' }),
-      ...(usePitchTotals && !missingTotal && different && { alternativeShotTotals: { source, ...baseStats.shots } }),
+      ...(reconciledSource && { shotSource: reconciledSource }),
+      ...(report && { shotSourceUrl: report.url }),
+      ...(changedTotal && !missingTotal && { alternativeShotTotals: { source, ...baseStats.shots } }),
       momentum,
       momentumProvenance: momentumEvents.length ? 'real' : 'unavailable',
     })
-  } catch (error) {
-    console.error('Error fetching match statistics:', error)
+  } catch {
+    logServerError('match_statistics_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

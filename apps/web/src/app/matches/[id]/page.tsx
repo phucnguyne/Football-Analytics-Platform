@@ -37,6 +37,7 @@ type MatchStats = MatchStatistics & {
   source?: string;
   cardSource?: string;
   shotSource?: string;
+  shotSourceUrl?: string;
   alternativeShotTotals?: { source: string; home: number; away: number };
   momentum?: { minute: number; value: number }[];
 };
@@ -262,7 +263,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
         <div className="min-w-0 space-y-5">
           {matchStatistics && (
-            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} cardSource={stats?.cardSource} shotSource={stats?.shotSource} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} cardSource={stats?.cardSource} shotSource={stats?.shotSource} shotSourceUrl={stats?.shotSourceUrl} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
           {hasStarted && !hasStatistics && !loadingStats && (
             <p role="status" className="text-sm text-muted-foreground">{t(statsFailed ? "statisticsLoadFailed" : "statisticsUnavailable")}</p>

@@ -128,6 +128,25 @@ test('match stats use independently verified shot totals only when they agree wi
   expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 2, away: 0 }, source: 'highlightly' })
 })
 
+test('a fixture-specific published shot total retains the differing original provider total', async () => {
+  const fixture = { ...match, id: 560562, status: 'FINISHED', utcDate: new Date('2026-09-05T14:00:00Z'),
+    homeTeam: { id: 351, name: 'Nottingham Forest FC' }, awayTeam: { id: 73, name: 'Tottenham Hotspur FC' },
+    score: { homeTeamGoals: 0, awayTeamGoals: 0 }, statistics: [] }
+  const fingerprint = fixtureFingerprint(fixture)
+  const shots = [351, 73].flatMap(teamId => Array.from({ length: 12 }, (_, index) => ({ id: `${teamId}-${index}`, teamId, playerId: 1, xG: 0.1 })))
+  const coverage = { statistics: { source: 'football-data.co.uk', values: { shots: { home: 12, away: 11 } } },
+    pitchApiShots: { source: 'pitch-api-shots', fingerprint, values: shots },
+    pitchApiShotTotals: { fingerprint, values: { home: 12, away: 11 } } }
+  const rawData = { id: fixture.id, [MATCH_COVERAGE_KEY]: coverage }
+  const request = new Request('http://localhost')
+  const context = { params: Promise.resolve({ id: String(fixture.id) }) }
+  prisma.match.findUnique.mockResolvedValueOnce({ ...fixture, rawData })
+    .mockResolvedValueOnce({ ...fixture, rawData, score: { homeTeamGoals: 1, awayTeamGoals: 0 } })
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 12, away: 12 }, shotSource: 'stats-perform-report',
+    shotSourceUrl: expect.stringContaining('soccernews.com'), alternativeShotTotals: { source: 'football-data.co.uk', home: 12, away: 11 } })
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 12, away: 11 } })
+})
+
 test('verified shot coordinates keep provider xG separate and are skipped after a score correction', async () => {
   const fixture = { ...match, status: 'FINISHED', score: { homeTeamGoals: 2, awayTeamGoals: 1 } }
   const shot = { id: '18', teamId: homeTeam.id, player: 'Attacker', playerId: 4, minute: 18,

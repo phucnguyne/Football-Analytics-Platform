@@ -218,6 +218,24 @@ export function selectVerifiedShots(fixture: CoverageFixture & { rawData: unknow
   return missing(pitch) < missing(original) ? pitch : original
 }
 
+// Published match reports corroborate the recorded shot maps for these two
+// fixtures. The provider aggregate totals stay available as alternative data.
+const reportedShotTotals = [
+  { matchId: 560562, fingerprint: '2026-09-05T14:00:00.000Z:351:73:0:0', values: { home: 12, away: 12 },
+    source: 'stats-perform-report', url: 'https://www.soccernews.com/de-zerbi-confident-goals-will-come-at-spurs-despite-city-ground-blank/404398/' },
+  { matchId: 560686, fingerprint: '2026-12-12T15:00:00.000Z:349:67:0:3', values: { home: 14, away: 12 },
+    source: 'statsbench', url: 'https://blog.statsbench.com/ipswich-town-vs-newcastle-united-prediction-props-2026-12-12/' },
+]
+
+export function readCorroboratedShotTotals(fixture: CoverageFixture & { rawData: unknown }) {
+  const report = reportedShotTotals.find(row => row.matchId === fixture.id && row.fingerprint === fixtureFingerprint(fixture))
+  if (!report) return undefined
+  const shots = selectVerifiedShots(fixture)?.values
+  if (!shots || shots.filter(shot => shot.teamId === fixture.homeTeam.id).length !== report.values.home ||
+      shots.filter(shot => shot.teamId === fixture.awayTeam.id).length !== report.values.away) return undefined
+  return report
+}
+
 export function isHistoricalEventMatch(raw: unknown): boolean {
   if (raw == null) return true
   return typeof raw === 'object' && !Array.isArray(raw) && !('id' in raw)

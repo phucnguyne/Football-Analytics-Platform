@@ -781,6 +781,12 @@ Two fixture-specific confirmations from public match timelines are documented
 in the importer with their source URLs; these require an exact fixture and
 provider identity match.
 
+For two fixtures with differing provider shot totals, published match reports
+corroborate the selected shot maps: [Stats Perform via SoccerNews, Forest–Spurs](https://www.soccernews.com/de-zerbi-confident-goals-will-come-at-spurs-despite-city-ground-blank/404398/)
+and [StatsBench, Ipswich–Newcastle](https://blog.statsbench.com/ipswich-town-vs-newcastle-united-prediction-props-2026-12-12/).
+The match statistics select these totals only when the fixture fingerprint and
+shot-map counts agree, and display the original provider total separately.
+
 ```bash
 pnpm db:import-soccer-data development --season=2026 --match=560677 --touches --requests=12
 ```
