@@ -1,3 +1,4 @@
+jest.mock('@/lib/request-budget', () => ({ reserveProviderRequest: async () => true }))
 const { NextRequest } = require('next/server')
 
 jest.mock('server-only', () => ({}), { virtual: true })

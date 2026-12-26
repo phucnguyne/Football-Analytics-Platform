@@ -62,6 +62,8 @@ function runPostgresChecks() {
     const stats = require('@/app/api/platform-stats/route')
     const administration = require('@/app/api/admin/route')
     const accountAction = require('@/app/api/admin/users/[userId]/route')
+    const { reserveRequestBudget } = require('@/lib/request-budget')
+    const { reserveAccountAttempt, recordRegistrationVolume } = require('@/lib/login-rate-limit')
     const push = require('@/app/api/push/subscription/route')
     const transportPath = require.resolve('web-push', { paths: [resolve(__dirname, '../../../packages/database')] })
     jest.doMock(transportPath, () => ({ sendNotification: jest.fn() }))
@@ -556,6 +558,33 @@ function runPostgresChecks() {
       const outcomes = await Promise.all([change(account.id, demote), change(admin.id, demote)])
       expect(outcomes.map((item) => item.status).sort()).toEqual([204, 404])
       expect(await prisma.user.count({ where: { id: { in: [admin.id, account.id] }, role: 'ADMIN' } })).toBe(1)
+    })
+
+    test('the shared request budget accepts only the allotted requests during concurrent reservations', async () => {
+      const key = `smoke:${randomUUID()}`
+      const results = await Promise.all(Array.from({ length: 10 }, () => reserveRequestBudget(key, 4, 60)))
+      expect(results.filter(Boolean)).toHaveLength(4)
+      expect(await reserveRequestBudget(`${key}:other`, 4, 60)).toBe(true)
+    })
+
+    test('security alerts report login and registration spikes without identity or request data', async () => {
+      const spy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      const trusted = jest.replaceProperty(process, 'env', { ...process.env, VERCEL: '0', AUTH_TRUST_PROXY_IP: 'true' })
+      const source = '192.0.2.123'
+      try {
+        const attempts = await Promise.all(Array.from({ length: 35 }, () =>
+          reserveAccountAttempt('login', null, { 'x-real-ip': source })))
+        expect(attempts.filter(Boolean)).toHaveLength(30)
+        await Promise.all(Array.from({ length: 40 }, () => recordRegistrationVolume()))
+        const events = spy.mock.calls.map(([record]) => JSON.parse(record))
+        expect(events.map(({ event }) => event)).toEqual(['login_source_rate_threshold', 'registration_volume_threshold'])
+        expect(events[0]).toMatchObject({ status: 429, scope: 'ip', requestId: expect.any(String) })
+        expect(events[1]).toMatchObject({ count: 30, windowSeconds: 900, requestId: expect.any(String) })
+        expect(JSON.stringify(events)).not.toContain(source)
+      } finally {
+        trusted.restore()
+        spy.mockRestore()
+      }
     })
 
     const dispatchSecret = 'test-only-push-dispatch-key-for-postgres-smoke'

@@ -3,6 +3,7 @@ const { proxy } = require('@/proxy')
 const { isSupabasePublicKey } = require('@/lib/supabase-public-key')
 
 jest.mock('@/lib/auth', () => ({ getCurrentUser: jest.fn(), getUserId: jest.fn() }))
+jest.mock('@/lib/request-budget', () => ({ reservePublicRead: jest.fn(), reserveProviderRequest: jest.fn() }))
 jest.mock('@/lib/auth-session', () => ({ canOpenAdmin: jest.fn() }))
 
 jest.mock('@/services/season-prediction.service', () => ({
@@ -15,6 +16,8 @@ jest.mock('@app/database/src/client', () => ({
 }))
 
 const { getCurrentUser, getUserId } = require('@/lib/auth')
+const { reservePublicRead, reserveProviderRequest } = require('@/lib/request-budget')
+const { fetchProvider } = require('@/lib/provider-timing')
 const { canOpenAdmin } = require('@/lib/auth-session')
 const { getSeasonPrediction } = require('@/services/season-prediction.service')
 const prisma = require('@app/database/src/client').default
@@ -121,4 +124,28 @@ test('Supabase public key validation rejects secret and service role keys', () =
   expect(isSupabasePublicKey('sb_publishable_example')).toBe(true)
   expect(isSupabasePublicKey(legacy('service_role'))).toBe(false)
   expect(isSupabasePublicKey('sb_secret_example')).toBe(false)
+})
+
+
+test('public quota rejects expensive reads without limiting the live feed', async () => {
+  reservePublicRead.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  const blocked = await proxy(request('/api/search?query=Arsenal'))
+  expect(blocked.status).toBe(429)
+  expect(blocked.headers.get('retry-after')).toBe('60')
+  expect(blocked.headers.get('cache-control')).toBe('no-store')
+  expect((await proxy(request('/api/teams/57'))).status).toBe(200)
+  expect((await proxy(request('/api/matches?status=IN_PLAY'))).status).toBe(200)
+  expect(reservePublicRead).toHaveBeenCalledTimes(2)
+})
+
+test('an exhausted provider budget blocks network calls and allowed calls have a timeout and reject redirects', async () => {
+  reserveProviderRequest.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  const url = 'https://provider.example/teams/57'
+  const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(new Response('{}'))
+  try {
+    expect((await fetchProvider(url, { headers: { 'X-Auth-Token': 'test' } })).status).toBe(429)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect((await fetchProvider(url, { headers: { 'X-Auth-Token': 'test' } })).status).toBe(200)
+    expect(fetchSpy).toHaveBeenCalledWith(url, expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) }))
+  } finally { fetchSpy.mockRestore() }
 })

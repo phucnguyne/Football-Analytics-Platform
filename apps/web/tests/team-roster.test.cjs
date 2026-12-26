@@ -1,3 +1,4 @@
+jest.mock('@/lib/request-budget', () => ({ reserveProviderRequest: async () => true }))
 const { NextRequest } = require('next/server')
 const { resolveRosterPlayer, verifiedProviderLinks, resolvePremierLeagueSeason } = require('../../../packages/database/scripts/player-import-identity')
 const { verifiedPitchProfile } = require('../../../packages/database/scripts/pitch-api-player-identity')

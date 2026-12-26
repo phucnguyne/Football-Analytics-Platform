@@ -2,7 +2,9 @@ import 'server-only'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { env } from '@/lib/env'
-import { reserveAccountAttempt } from '@/lib/login-rate-limit'
+import { recordRegistrationVolume, reserveAccountAttempt } from '@/lib/login-rate-limit'
+import { logServerError } from '@/lib/server-logger'
+import { readSmallJson, RequestBodyTooLarge } from '@/lib/read-small-json'
 import { accountEmail } from './identity'
 import { accountLinksEnabled } from './config'
 import { findAccountCode, findAccountToken, redeemAccountVerification, requestAccountVerification } from './lifecycle'
@@ -34,7 +36,11 @@ export function accountPost(action: 'register' | 'forgot-password' | 'verify-ema
     }
 
     try {
-      const body = await request.json().catch(() => null)
+      const rawBody = await readSmallJson(request, 4096).catch(error => {
+        if (error instanceof SyntaxError) return null
+        throw error
+      })
+      const body = rawBody && typeof rawBody === 'object' ? rawBody : null
       const headers = Object.fromEntries(request.headers)
       if (action === 'register' || action === 'forgot-password') {
         const parsed = requestSchema.safeParse(body)
@@ -49,7 +55,7 @@ export function accountPost(action: 'register' | 'forgot-password' | 'verify-ema
       }
 
       const parsed = redeemSchema.safeParse(body)
-      if (!parsed.success) return json({ error: body?.token ? 'invalidLink' : 'invalidCode' }, 400)
+      if (!parsed.success) return json({ error: body && 'token' in body && body.token ? 'invalidLink' : 'invalidCode' }, 400)
       const data = parsed.data
       const isLink = 'token' in data
       const purpose = action === 'reset-password' ? 'RESET' : isLink && data.legacy ? 'LEGACY_VERIFY' : 'REGISTER'
@@ -63,9 +69,13 @@ export function accountPost(action: 'register' | 'forgot-password' | 'verify-ema
       if (!entry) return json({ error: isLink ? 'invalidLink' : 'invalidCode' }, 400)
       const result = await redeemAccountVerification(entry, data.password)
       if ('error' in result) return json({ error: result.error }, 400)
+      if (purpose === 'REGISTER') {
+        await recordRegistrationVolume().catch(() => logServerError('registration_metrics_failed', { status: 503 }))
+      }
       return json(action === 'reset-password' ? { success: true } : result, 200)
     } catch (error) {
-      console.error('Account request failed', { action, type: error instanceof Error ? error.name : 'Error' })
+      if (error instanceof RequestBodyTooLarge) return json({ error: 'requestTooLarge' }, 413)
+      logServerError('account_request_failed', { action, status: 503 })
       return json({ error: 'unavailable' }, 503)
     }
   }

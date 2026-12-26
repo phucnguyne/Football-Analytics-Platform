@@ -7,6 +7,7 @@ const privatePage = /^\/(?:admin|dashboard|login|register|forgot-password|verify
 const tokenPage = /^\/(?:verify-email|reset-password)(?:\/|$)/
 const privateMatchApi = /^\/api\/matches\/[^/]+\/(?:comments|insights)(?:\/|$)/
 const privateApi = /^\/api\/(?:admin|auth|dashboard|favorites|push|internal|platform-stats|predictions)(?:\/|$)/
+const costlyPublicRead = /^\/api\/(?:search|teams|persons|competitions)(?:\/|$)/
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname
@@ -20,6 +21,14 @@ export async function proxy(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden origin' }, {
         status: 403,
         headers: { 'Cache-Control': 'no-store', Vary: 'Origin' },
+      })
+    }
+
+    if (safeMethods.has(request.method) && costlyPublicRead.test(path)) {
+      const allowed = await import('@/lib/request-budget').then(({ reservePublicRead }) => reservePublicRead(request.headers)).catch(() => null)
+      if (!allowed) return NextResponse.json({ error: allowed === null ? 'Service unavailable' : 'Too many requests' }, {
+        status: allowed === null ? 503 : 429,
+        headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
       })
     }
 
