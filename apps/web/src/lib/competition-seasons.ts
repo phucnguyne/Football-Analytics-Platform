@@ -36,7 +36,7 @@ export const premierLeaguePlayerWhere = {
   ],
 } satisfies Prisma.PlayerWhereInput
 
-export function isPremierLeagueClub(team?: { runningCompetitions?: { code?: string | null }[] } | null) {
+export function isPremierLeagueClub(team?: { runningCompetitions?: { code?: string | null }[] | null } | null) {
   return team?.runningCompetitions?.some(({ code }) => code === defaultCompetition.code) === true
 }
 

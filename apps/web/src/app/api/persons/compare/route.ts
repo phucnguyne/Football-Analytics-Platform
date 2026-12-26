@@ -1,3 +1,5 @@
+import { logServerError } from '@/lib/server-logger'
+import { footballDataPerson, footballDataTeam } from '@app/database/src/football-data-payload'
 import { premierLeagueTeamWhere, isPremierLeagueClub } from '@/lib/competition-seasons'
 import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
 import { premierLeaguePlayerWhere } from '@/lib/competition-seasons'
@@ -15,23 +17,6 @@ import { playerPositionGroup } from '@/lib/player-position'
 import { LOCAL_PLAYER_ID_START } from '@app/database/src/player-identities'
 import type { Prisma } from '@app/database'
 
-interface ProviderPerson {
-  id: number
-  name: string
-  position?: string | null
-  section?: string | null
-  dateOfBirth?: string | null
-  nationality?: string | null
-  shirtNumber?: number | null
-  photo?: string | null
-  currentTeam?: {
-    id: number
-    name: string
-    shortName?: string | null
-    crest?: string | null
-  } | null
-}
-
 async function getPlayer(id: number) {
   const include = {
     stats: true,
@@ -44,7 +29,8 @@ async function getPlayer(id: number) {
   if (id >= LOCAL_PLAYER_ID_START) return null
 
   const response = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
-    redirect: "error",    headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+    redirect: 'error',
+    headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
     next: { revalidate: 3600 },
   })
   if (!response.ok) {
@@ -52,8 +38,9 @@ async function getPlayer(id: number) {
     throw new Error(`Player provider request failed (${response.status})`)
   }
 
-  const person = (await response.json()) as ProviderPerson
-  if (!await isPremierLeaguePerson(person)) return null
+  const parsed = footballDataPerson.safeParse(await response.json())
+  if (!parsed.success || parsed.data.id !== id || !await isPremierLeaguePerson(parsed.data)) return null
+  const person = parsed.data
   return {
     id: person.id,
     name: person.name,
@@ -63,7 +50,7 @@ async function getPlayer(id: number) {
     shirtNumber: person.shirtNumber,
     photo: person.photo,
     stats: null,
-    teams: person.currentTeam
+    teams: person.currentTeam?.name
       ? [{
           team: {
             id: person.currentTeam.id,
@@ -97,14 +84,16 @@ async function getTeamForComparison(
   if (team) return team
 
   const response = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/teams/${teamId}`, {
-    redirect: "error",    headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+    redirect: 'error',
+    headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
     next: { revalidate: 3600 },
   })
   if (!response.ok) return undefined
 
-  const data = await response.json() as ComparisonTeam & { runningCompetitions?: { code?: string }[] }
-  if (!isPremierLeagueClub(data)) return undefined
-  return data.id === teamId && data.name ? data : undefined
+  const parsed = footballDataTeam.safeParse(await response.json())
+  if (!parsed.success || parsed.data.id !== teamId || !isPremierLeagueClub(parsed.data)) return undefined
+  const { id, name, shortName, crest } = parsed.data
+  return { id, name, shortName, crest }
 }
 
 export function GET(req: NextRequest) {
@@ -286,8 +275,8 @@ async function load(req: NextRequest) {
     }, {
       headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
     })
-  } catch (error) {
-    console.error('Error comparing players:', error)
+  } catch {
+    logServerError('player_compare_failed', { status: 502 })
     return NextResponse.json({ error: 'Unable to compare players' }, { status: 502 })
   }
 }

@@ -1,11 +1,12 @@
+import { logServerError } from '@/lib/server-logger'
+import { fetchProvider } from '@/lib/provider-timing'
 import { currentPremierLeagueTeamWhere, premierLeagueTeamWhere, premierLeagueWhere, isPremierLeagueClub } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
-import type { Position } from '@app/database'
 import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
-import { nameKey, resolveOfficialRosterIds } from '@app/database/src/player-identities'
+import { nameKey } from '@app/database/src/player-identities'
 import { sameTeam } from '@app/database/src/match-coverage'
 import { appointmentStart, completeCoachProfile, readCoachProfile } from '@/lib/coach-profile'
 import {
@@ -13,7 +14,7 @@ import {
   getApiFootballLeagueId,
   getApiFootballTeamAndSquad,
 } from '@/lib/api-football'
-import type { FootballDataPerson, FootballDataTeamDetail } from '@/types/TypesBarrel'
+import { footballDataTeam, publicWebsiteUrl } from '@app/database/src/football-data-payload'
 import type { FootballDataCoach } from '@/types/football-data'
 
 async function premierLeagueCoach(coach: FootballDataCoach | null, club: { id: number; name: string; shortName?: string | null }) {
@@ -53,20 +54,28 @@ export async function GET(
 
     if (!team) {
       // Team not in DB, fallback to external API
-      const res = await fetch(
+      const res = await fetchProvider(
         `${env.FOOTBALL_DATA_API_URL}/teams/${teamId}`,
         {
-          redirect: "error",          headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+          redirect: 'error',
+          headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
           next: { revalidate: 3600 },
         }
       )
       if (!res.ok) return NextResponse.json({ error: 'upstream error' }, { status: res.status })
-      const data: FootballDataTeamDetail = await res.json()
-      if (data.id !== id || !isPremierLeagueClub(data)) return NextResponse.json({ error: 'team not found' }, { status: 404 })
-      const coach = completeCoachProfile(id, data.coach)
+      const parsed = footballDataTeam.safeParse(await res.json())
+      if (!parsed.success) return NextResponse.json({ error: 'invalid provider team' }, { status: 502 })
+      const data = parsed.data
+      if (data.id !== id || !isPremierLeagueClub({ runningCompetitions: data.runningCompetitions ?? undefined })) return NextResponse.json({ error: 'team not found' }, { status: 404 })
+      const primaryCoach = readCoachProfile(data.coach)
+      const coach = completeCoachProfile(id, primaryCoach)
       const apiTeam = await getApiFootballTeamAndSquad(data.name, undefined, getApiFootballLeagueId('PL'), coach).catch(() => null)
-      return NextResponse.json({ ...data, runningCompetitions: data.runningCompetitions?.filter(({ code }) => code === 'PL'),
-        coach: await premierLeagueCoach(completeCoachProfile(id, data.coach, apiTeam?.coach), data) })
+      return NextResponse.json({
+        ...toTeamResponse({ ...data, shortName: data.shortName ?? data.tla ?? data.name, founded: data.founded ?? null, venue: data.venue ?? null }),
+        address: data.address, website: data.website, clubColors: data.clubColors,
+        squad: data.squad ?? data.players ?? [], homeStadium: apiTeam?.stadium,
+        coach: await premierLeagueCoach(completeCoachProfile(id, primaryCoach, apiTeam?.coach), { ...data, shortName: data.shortName ?? undefined }),
+      })
     }
 
     // Retain historical EPL club profiles without exposing their current non-EPL squads.
@@ -78,21 +87,24 @@ export async function GET(
     const needsLiveSquad = !knownPlayers.length || knownPlayers.length !== team.players.length
 
     // Read the primary coach and squad, then reconcile dated appointments.
-    let externalData: FootballDataTeamDetail | null = null
-    try {
-      const res = await fetch(
+    let externalData: ReturnType<typeof footballDataTeam.parse> | null = null
+    if (!team.profileFetchedAt || needsLiveSquad) try {
+      const res = await fetchProvider(
         `${env.FOOTBALL_DATA_API_URL}/teams/${teamId}`,
         {
-          redirect: "error",          headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+          redirect: 'error',
+          headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
           next: { revalidate: 3600 },
         }
       )
       if (res.ok) {
-        const data: FootballDataTeamDetail = await res.json()
-        if (data.id === id && (isPremierLeagueClub(data) || !data.runningCompetitions?.length)) externalData = data
+        const parsed = footballDataTeam.safeParse(await res.json())
+        if (parsed.success && parsed.data.id === id && (
+          isPremierLeagueClub({ runningCompetitions: parsed.data.runningCompetitions ?? undefined }) || !parsed.data.runningCompetitions?.length
+        )) externalData = parsed.data
       }
     } catch {
-      console.warn(`[TeamRoute] Could not reach football-data for team ${teamId}`)
+      logServerError('team_provider_unavailable', { status: 503 })
     }
 
     const stored = team.profileSnapshot && typeof team.profileSnapshot === 'object' && !Array.isArray(team.profileSnapshot)
@@ -100,23 +112,13 @@ export async function GET(
     const savedCoach = readCoachProfile(team.coachProfile)
     const syncedCoach = readCoachProfile(stored.coach)
     const previousCoach = !savedCoach || appointmentStart(syncedCoach) > appointmentStart(savedCoach) ? syncedCoach : savedCoach
-    const primaryCoach = externalData?.coach ?? syncedCoach
-    const externalSquad: FootballDataPerson[] = externalData?.squad ?? externalData?.players ?? []
+    const primaryCoach = readCoachProfile(externalData?.coach) ?? syncedCoach
+    const externalSquad = externalData?.squad ?? externalData?.players ?? []
     const playerPhotos = new Map(dbPlayers.map((player) => [player.id, player.photo]))
     const apiTeam = await getApiFootballTeamAndSquad(
       team.name, undefined, getApiFootballLeagueId('PL'), completeCoachProfile(id, primaryCoach, undefined, previousCoach),
     ).catch(() => null)
     const coach = await premierLeagueCoach(completeCoachProfile(id, primaryCoach, apiTeam?.coach, previousCoach), team)
-    if (coach) {
-      // Preserve the latest dated appointment when either provider is temporarily unavailable.
-      const previous = team.coachProfile == null ? null : JSON.stringify(team.coachProfile)
-      const updated = JSON.stringify(coach)
-      await prisma.$executeRaw`
-        UPDATE teams SET "coachProfile" = ${updated}::jsonb
-        WHERE id = ${id} AND "coachProfile" IS NOT DISTINCT FROM ${previous}::jsonb
-          AND "coachProfile" IS DISTINCT FROM ${updated}::jsonb
-      `.catch(() => undefined)
-    }
     const apiSquad = apiTeam?.players
     const externalSquadWithPhotos = externalSquad.map((player) => {
       const apiPlayer = apiSquad?.find((candidate) =>
@@ -127,14 +129,6 @@ export async function GET(
         photo: apiPlayer?.photo ?? player.photo ?? playerPhotos.get(localByOfficialId.get(player.id) ?? player.id) ?? null,
       }
     })
-
-    // If DB has placeholder names, upsert real names from external API in background
-    if (!team.profileFetchedAt && needsLiveSquad && externalSquadWithPhotos.length > 0) {
-      // Fire-and-forget upsert so future requests use real names
-      upsertSquadInBackground(id, externalSquadWithPhotos).catch(err =>
-        console.warn('[TeamRoute] Background squad upsert failed:', err)
-      )
-    }
 
     const dbSquad = knownPlayers.map(pt => ({
       id: pt.player.id,
@@ -161,72 +155,14 @@ export async function GET(
       founded: externalData?.founded ?? team.founded,
       venue: externalData?.venue ?? team.venue,
       address: externalData?.address ?? (typeof stored.address === 'string' ? stored.address : null),
-      website: externalData?.website ?? (typeof stored.website === 'string' ? stored.website : null),
+      website: externalData?.website ?? publicWebsiteUrl(typeof stored.website === 'string' ? stored.website : null),
       coach,
       clubColors: externalData?.clubColors ?? (typeof stored.clubColors === 'string' ? stored.clubColors : null),
       homeStadium: apiTeam?.stadium,
       squad: officialSquad.length > 0 ? [...officialSquad, ...supplementalSquad] : dbSquad,
-    })
-  } catch (error) {
-    console.error('Error fetching team:', error)
+    }, { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=1800' } })
+  } catch {
+    logServerError('team_request_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
-  }
-}
-
-/** Upsert real player names from football-data.org squad into the DB */
-async function upsertSquadInBackground(teamId: number, squad: FootballDataPerson[]) {
-  for (const p of squad) {
-    if (!p.id || !p.name) continue
-    const positionMap: Record<string, Position> = {
-      Goalkeeper: 'GOALKEEPER', Defender: 'DEFENDER', Defence: 'DEFENDER',
-      Midfielder: 'MIDFIELDER', Midfield: 'MIDFIELDER', Forward: 'FORWARD',
-      Offence: 'FORWARD',
-    }
-    const position = positionMap[p.position ?? ''] ?? 'MIDFIELDER'
-
-    try {
-      await prisma.$transaction(async tx => {
-        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1725304)`
-        const ids = await resolveOfficialRosterIds(tx, [{ teamId, player: { id: p.id, name: p.name, position,
-          dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null } }])
-        const localId = ids.get(p.id) ?? p.id
-        await tx.player.upsert({
-          where: { id: localId },
-          update: {
-            name: p.name,
-            nationality: p.nationality ?? null,
-            dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null,
-            photo: p.photo ?? undefined,
-            shirtNumber: p.shirtNumber ?? null,
-          },
-          create: {
-            id: localId,
-            name: p.name,
-            position,
-            nationality: p.nationality ?? null,
-            dateOfBirth: p.dateOfBirth ? new Date(p.dateOfBirth) : null,
-            photo: p.photo ?? null,
-            shirtNumber: p.shirtNumber ?? null,
-          },
-        })
-        const existing = await tx.playerTeam.findFirst({
-          where: { playerId: localId, teamId, to: null },
-          select: { id: true },
-        })
-        if (existing) {
-          await tx.playerTeam.update({
-            where: { id: existing.id },
-            data: { shirtNumber: p.shirtNumber ?? null, rosterCurrent: true },
-          })
-        } else {
-          await tx.playerTeam.create({
-            data: { playerId: localId, teamId, shirtNumber: p.shirtNumber ?? null },
-          })
-        }
-      })
-    } catch (e) {
-      // Non-fatal: log and continue to next player
-      console.warn(`[TeamRoute] Could not upsert player ${p.id} (${p.name}):`, e)
-    }
   }
 }

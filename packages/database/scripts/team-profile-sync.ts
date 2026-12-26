@@ -2,31 +2,11 @@ import { Prisma, type PrismaClient, type Position } from '@prisma/client'
 import { nameKey, rosterNameMatches } from './player-import-identity'
 import { resolveOfficialRosterIds } from '../src/player-identities'
 
-interface ProviderPlayer {
-  id: number
-  name: string
-  position?: string
-  dateOfBirth?: string
-  nationality?: string
-  shirtNumber?: number
-}
+import { footballDataTeam } from '../src/football-data-payload'
 
-export interface ProviderTeam {
-  id: number
-  name: string
-  shortName?: string | null
-  tla?: string | null
-  crest?: string | null
-  founded?: number | null
-  venue?: string | null
-  address?: string | null
-  website?: string | null
-  clubColors?: string | null
-  coach?: Prisma.InputJsonObject | null
-  squad?: ProviderPlayer[]
-}
+export type ProviderTeam = ReturnType<typeof footballDataTeam.parse>
 
-function playerPosition(value: string | undefined): Position | undefined {
+function playerPosition(value: string | null | undefined): Position | undefined {
   const position = value?.toLowerCase()
   if (position?.includes('keeper')) return 'GOALKEEPER'
   if (position?.includes('midfield')) return 'MIDFIELDER'

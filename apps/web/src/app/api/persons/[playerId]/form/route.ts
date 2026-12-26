@@ -1,3 +1,6 @@
+import { logServerError } from '@/lib/server-logger'
+import { footballDataPerson } from '@app/database/src/football-data-payload'
+import { fetchProvider } from '@/lib/provider-timing'
 import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
 import { currentPremierLeagueTeamWhere, premierLeagueMatchWhere, premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
@@ -51,14 +54,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
     let playerName = player?.name
     const teamIds = player?.teams.map(({ teamId }) => teamId) ?? []
     if (!playerName) {
-      const upstream = await fetch(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
+      const upstream = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
         headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY }, redirect: 'error',
         next: { revalidate: 3600 }, signal: AbortSignal.timeout(5000),
       })
       if (upstream.status === 404) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       if (!upstream.ok) return NextResponse.json({ error: 'player provider unavailable' }, { status: 502 })
-      const person: { name?: string; currentTeam?: { id?: number } } = await upstream.json()
-      if (!await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'player not found' }, { status: 404 })
+      const parsed = footballDataPerson.safeParse(await upstream.json())
+      if (!parsed.success || parsed.data.id !== id || !await isPremierLeaguePerson(parsed.data)) return NextResponse.json({ error: 'player not found' }, { status: 404 })
+      const person = parsed.data
       playerName = person.name
       if (person.currentTeam?.id) teamIds.push(person.currentTeam.id)
     }
@@ -166,8 +170,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
     }))
     const eventMatches = form.flat().reverse()
     return formResponse(eventMatches, eventMatches.length ? 'statsbomb-open-data' : 'unavailable')
-  } catch (error) {
-    console.error('Error fetching player form:', error)
+  } catch {
+    logServerError('player_form_failed', { status: 500 })
     return NextResponse.json({ error: 'form data unavailable' }, { status: 503 })
   }
 }

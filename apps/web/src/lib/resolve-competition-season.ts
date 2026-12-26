@@ -1,7 +1,7 @@
 import prisma from '@app/database/src/client'
 import { currentPremierLeagueTeamWhere, getCompetition, isPremierLeagueClub, parseSeasonIdentifier } from '@/lib/competition-seasons'
 
-export async function isPremierLeaguePerson(person: { currentTeam?: { id?: number; runningCompetitions?: { code?: string | null }[] } | null }) {
+export async function isPremierLeaguePerson(person: { currentTeam?: { id?: number; runningCompetitions?: { code?: string | null }[] | null } | null }) {
   const team = person.currentTeam
   if (!team?.id) return false
   if (isPremierLeagueClub(team)) return true

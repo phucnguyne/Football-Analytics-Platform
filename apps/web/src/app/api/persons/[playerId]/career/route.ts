@@ -1,3 +1,6 @@
+import { logServerError } from '@/lib/server-logger'
+import { footballDataPerson } from '@app/database/src/football-data-payload'
+import { fetchProvider } from '@/lib/provider-timing'
 import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
 import { premierLeagueMatchWhere, premierLeaguePlayerWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
@@ -54,7 +57,7 @@ export async function GET(
     })
     let name = player?.name
     if (!name) {
-      const response = await fetch(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
+      const response = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
         headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
         redirect: 'error',
         next: { revalidate: 3600 },
@@ -62,9 +65,9 @@ export async function GET(
       })
       if (response.status === 404) return NextResponse.json({ error: 'player not found' }, { status: 404 })
       if (!response.ok) return NextResponse.json({ error: 'player provider unavailable' }, { status: 502 })
-      const person: { name?: string; currentTeam?: { id?: number } } = await response.json()
-      if (!await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'player not found' }, { status: 404 })
-      name = person.name
+      const parsed = footballDataPerson.safeParse(await response.json())
+      if (!parsed.success || parsed.data.id !== id || !await isPremierLeaguePerson(parsed.data)) return NextResponse.json({ error: 'player not found' }, { status: 404 })
+      name = parsed.data.name
     }
     if (!name || isPlaceholderPlayerName(name)) {
       return NextResponse.json({ error: 'player not found' }, { status: 404 })
@@ -141,8 +144,8 @@ export async function GET(
     return NextResponse.json(history, {
       headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
     })
-  } catch (error) {
-    console.error('Career API error:', error)
+  } catch {
+    logServerError('player_career_failed', { status: 500 })
     return NextResponse.json({ error: 'career data unavailable' }, { status: 503 })
   }
 }

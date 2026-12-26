@@ -11,7 +11,6 @@ import { getHistoricalPremierLeagueMatchById } from "@/lib/football-data-uk";
 import { MATCH_COVERAGE_KEY, matchFixture, readVerifiedMatchCards } from "@app/database/src/match-coverage";
 import type { MatchFormResult, MatchPredictionInputs } from "@/types/football-data";
 
-const DETAILS_FETCHED_AT = "__matchDetailsFetchedAt";
 const LEAGUE_PREDICTION_REFRESH_SECONDS = 300;
 const RECENT_FORM_REFRESH_SECONDS = 30;
 
@@ -235,9 +234,6 @@ async function getStoredMatchDetail(matchId: number) {
 
   if (!match || match.league.name !== "Premier League") return { data: { error: "match not found" }, status: 404 };
 
-  const rawData = match.rawData && typeof match.rawData === "object" && !Array.isArray(match.rawData)
-    ? match.rawData : null;
-  const detailsAlreadyFetched = Boolean(rawData?.[DETAILS_FETCHED_AT]);
   const now = Date.now();
   const { status } = match;
   const upcoming = (status === "SCHEDULED" || status === "TIMED") && match.utcDate.getTime() > now;
@@ -251,14 +247,9 @@ async function getStoredMatchDetail(matchId: number) {
     recent(match.awayTeamId).catch(() => []),
   ]);
 
-  const cachedDetail = detailsAlreadyFetched ? { ...rawData } : {};
-  delete cachedDetail[DETAILS_FETCHED_AT];
-  delete cachedDetail[MATCH_COVERAGE_KEY];
   const detail = toMatchDetailResponse(match);
   const result = {
-    ...cachedDetail, ...detail,
-    score: match.score ? detail.score : cachedDetail.score ?? detail.score,
-    competition: cachedDetail.competition ?? detail.competition,
+    ...detail,
     recentForm: { home, away },
   };
 

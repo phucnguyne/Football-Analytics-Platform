@@ -1,10 +1,12 @@
+import { logServerError } from '@/lib/server-logger'
+import { fetchProvider } from '@/lib/provider-timing'
+import { footballDataClubList, isPremierLeaguePayload } from '@app/database/src/football-data-payload'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { toTeamResponse } from '@/lib/db-helpers'
 import { env } from '@/lib/env'
 import { getExternalSeasonQuery } from '@/lib/competition-seasons'
 import { resolveCompetitionSeason } from '@/lib/resolve-competition-season'
-import type { FootballDataTeam } from '@/types/football-data'
 
 export async function GET(
   _req: NextRequest,
@@ -36,10 +38,11 @@ export async function GET(
     }
 
     try {
-      const res = await fetch(
+      const res = await fetchProvider(
         `${env.FOOTBALL_DATA_API_URL}/competitions/${selection.competition.code}/teams${getExternalSeasonQuery(year)}`,
         {
-          redirect: "error",          headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+          redirect: 'error',
+          headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
           next: { revalidate: 300 },
         },
       )
@@ -49,12 +52,12 @@ export async function GET(
           { status: res.status },
         )
       }
-      const data = await res.json() as { teams?: FootballDataTeam[]; competition?: { code?: string } }
-      if (data.competition?.code && data.competition.code !== selection.competition.code) {
+      const parsed = footballDataClubList.safeParse(await res.json())
+      if (!parsed.success || !isPremierLeaguePayload(parsed.data.competition) ||
+        (year && parsed.data.season && Number(parsed.data.season.startDate.slice(0, 4)) !== year)) {
         return NextResponse.json({ error: 'Unexpected competition from football data provider' }, { status: 502 })
       }
-      if (!Array.isArray(data.teams)) return NextResponse.json({ error: 'Invalid team list' }, { status: 502 })
-      return NextResponse.json({ teams: data.teams.map(team => toTeamResponse({
+      return NextResponse.json({ teams: parsed.data.teams.map(team => toTeamResponse({
         id: team.id, name: team.name, shortName: team.shortName ?? team.tla ?? team.name,
         crest: team.crest ?? null, founded: team.founded ?? null, venue: team.venue ?? null,
       })) }, {
@@ -62,12 +65,12 @@ export async function GET(
           'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         },
       })
-    } catch (error) {
-      console.error(`Error fetching teams for competition ${competition}:`, error)
+    } catch {
+      logServerError('competition_teams_provider_failed', { status: 500 })
       return NextResponse.json({ error: 'internal error' }, { status: 500 })
     }
-  } catch (error) {
-    console.error('Error fetching teams:', error)
+  } catch {
+    logServerError('competition_teams_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

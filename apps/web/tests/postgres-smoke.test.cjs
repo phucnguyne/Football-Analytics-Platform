@@ -839,23 +839,25 @@ function runPostgresChecks() {
     test('the scheduled fixture importer inserts matches and replaces standings idempotently', async () => {
       const startDate = '2026-07-01'
       const endDate = '2027-06-01'
-      const laterKickoff = new Date(Date.now() + 24 * 3600_000).toISOString()
+      const laterKickoff = '2026-12-28T12:00:00.000Z'
+      const providerSeason = { startDate, endDate }
+      const competition = { id: leagueId, code: 'PL' }
+      const homeTeam = { id: home, name: 'Smoke Home', shortName: 'H', coach: { id: null, name: null } }
+      const awayTeam = { id: away, name: 'Smoke Away', shortName: 'A' }
       const fixture = {
         id: newFixtureId, status: 'TIMED', lastUpdated: '2026-12-01T12:00:00Z',
-        utcDate: laterKickoff, homeTeam: { id: home }, awayTeam: { id: away },
+        utcDate: laterKickoff, homeTeam, awayTeam, season: providerSeason,
       }
       const standingsRow = {
-        team: { id: home }, position: 1, playedGames: 2, won: 2, draw: 0, lost: 0,
+        team: homeTeam, position: 1, playedGames: 2, won: 2, draw: 0, lost: 0,
         points: 6, goalsFor: 5, goalsAgainst: 0, goalDifference: 5,
       }
       const fixtures = [fixture, { ...fixture, id: fixtureId }]
       const paths = new Map([
-        ['/competitions/PL', { id: leagueId, name: 'Premier League', currentSeason: { startDate, endDate } }],
-        ['/competitions/PL/teams?season=2026', { teams: [
-          { id: home, name: 'Smoke Home', shortName: 'H' }, { id: away, name: 'Smoke Away', shortName: 'A' },
-        ] }],
-        ['/competitions/PL/matches?season=2026', { matches: fixtures }],
-        ['/competitions/PL/standings?season=2026', { standings: [{ type: 'TOTAL', table: [standingsRow] }] }],
+        ['/competitions/PL', { ...competition, name: 'Premier League', currentSeason: providerSeason }],
+        ['/competitions/PL/teams?season=2026', { competition, season: providerSeason, teams: [homeTeam, awayTeam] }],
+        ['/competitions/PL/matches?season=2026', { competition, matches: fixtures }],
+        ['/competitions/PL/standings?season=2026', { competition, season: providerSeason, standings: [{ type: 'TOTAL', table: [standingsRow] }] }],
       ])
       const provider = createServer((request, response) => {
         const body = paths.get(request.url)
@@ -882,10 +884,11 @@ function runPostgresChecks() {
           expect.objectContaining({ id: fixtureId, utcDate: laterKickoff }),
         ]))
 
+        fixtures[1] = { ...fixtures[1], homeTeam: awayTeam, awayTeam: homeTeam, lastUpdated: '2026-12-02T12:00:00Z' }
         await runImport()
         expect(await prisma.match.count({ where: { id: newFixtureId, leagueId, seasonId: season.id } })).toBe(1)
         expect(await prisma.match.findUnique({ where: { id: fixtureId } })).toMatchObject({
-          status: 'TIMED', utcDate: new Date(laterKickoff),
+          status: 'TIMED', utcDate: new Date(laterKickoff), homeTeamId: home, awayTeamId: away,
         })
         expect(await prisma.standing.count({ where: { seasonId: season.id, teamId: home, points: 6 } })).toBe(1)
       } finally {

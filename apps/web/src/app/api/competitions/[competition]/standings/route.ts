@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { NextRequest, NextResponse } from 'next/server'
 import { getCompetitionStandings } from '@/services/standings.service'
 
@@ -14,11 +15,11 @@ export async function GET(
   try {
     const result = await getCompetitionStandings(competition, req.nextUrl.searchParams)
     return NextResponse.json(result.data, {
-      status: result.status,
+      status: 'status' in result ? result.status : undefined,
       headers: result.cache ? { 'Cache-Control': cacheControl[result.cache] } : undefined,
     })
-  } catch (error) {
-    console.error('Error fetching standings:', error)
+  } catch {
+    logServerError('standings_request_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

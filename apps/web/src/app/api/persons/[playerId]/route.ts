@@ -1,3 +1,6 @@
+import { logServerError } from '@/lib/server-logger'
+import { footballDataPerson } from '@app/database/src/football-data-payload'
+import { fetchProvider } from '@/lib/provider-timing'
 import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
 import { premierLeaguePlayerWhere, premierLeagueTeamWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
@@ -60,13 +63,14 @@ export async function GET(
         return NextResponse.json({ error: 'not found' }, { status: 404 })
       }
       // Proxy to upstream if not found in our DB
-      const res = await fetch(
+      const res = await fetchProvider(
         `${env.FOOTBALL_DATA_API_URL}/persons/${playerId}`,
         { headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY }, redirect: 'error' }
       )
       if (!res.ok) return NextResponse.json({ error: 'not found' }, { status: res.status })
-      const person = await res.json()
-      if (person.id !== id || !await isPremierLeaguePerson(person)) return NextResponse.json({ error: 'not found' }, { status: 404 })
+      const parsed = footballDataPerson.safeParse(await res.json())
+      if (!parsed.success || parsed.data.id !== id || !await isPremierLeaguePerson(parsed.data)) return NextResponse.json({ error: 'not found' }, { status: 404 })
+      const person = parsed.data
       const team = person.currentTeam
       return NextResponse.json({
         id: person.id, name: person.name, position: person.position, dateOfBirth: person.dateOfBirth,
@@ -160,8 +164,8 @@ export async function GET(
     return NextResponse.json(response, {
       headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
     })
-  } catch (error) {
-    console.error('Error fetching player:', error)
+  } catch {
+    logServerError('player_request_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

@@ -1,44 +1,9 @@
 import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 import { env, getFootballDataEnv } from '@app/config'
-import { refreshCurrentTeamProfiles, type ProviderTeam } from './team-profile-sync'
-import { Prisma, PrismaClient, type MatchStatus, type Winner, type Duration } from '@prisma/client'
-
-interface ProviderScore {
-  home?: number | null
-  away?: number | null
-}
-
-type ProviderMatch = Prisma.InputJsonObject & {
-  id: number
-  utcDate: string
-  status: string
-  matchday?: number
-  stage?: string
-  minute?: number | null
-  lastUpdated?: string
-  homeTeam: { id: number }
-  awayTeam: { id: number }
-  score?: {
-    winner?: string | null
-    duration?: string | null
-    fullTime?: ProviderScore
-    halfTime?: ProviderScore
-  }
-}
-
-interface ProviderStanding {
-  team: { id: number }
-  position: number
-  playedGames: number
-  won: number
-  draw: number
-  lost: number
-  points: number
-  goalsFor: number
-  goalsAgainst: number
-  goalDifference: number
-}
+import { refreshCurrentTeamProfiles } from './team-profile-sync'
+import { footballDataCompetition, footballDataMatches, footballDataStandings, footballDataTeamList, isPremierLeaguePayload } from '../src/football-data-payload'
+import { PrismaClient, type MatchStatus, type Winner, type Duration } from '@prisma/client'
 
 const prisma = new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } })
 const { FOOTBALL_DATA_API_KEY, FOOTBALL_DATA_API_URL } = getFootballDataEnv()
@@ -71,16 +36,10 @@ function duration(value: string | null | undefined): Duration | null {
 async function syncCurrentSeason() {
   if (competitionCode !== 'PL') throw new Error('Only Premier League (PL) is supported')
   const path = `/competitions/${competitionCode}`
-  const competition = await fetchApi<{
-    id: number
-    name: string
-    type?: string | null
-    emblem?: string | null
-    area?: { name?: string }
-    currentSeason?: { startDate: string; endDate: string }
-    seasons?: { startDate: string; endDate: string }[]
-  }>(path)
-  if (competition.id !== 2021 || competition.name !== 'Premier League') throw new Error('Provider returned a different competition')
+  const competition = footballDataCompetition.parse(await fetchApi<unknown>(path))
+  if (!isPremierLeaguePayload(competition) || competition.id !== 2021 || competition.name !== 'Premier League') {
+    throw new Error('Provider returned a different competition')
+  }
   const currentYear = competition.currentSeason?.startDate.slice(0, 4)
   if (requestedYear !== undefined && (!Number.isInteger(requestedYear) || requestedYear < 1992)) {
     throw new Error('Use a four-digit season start year')
@@ -96,18 +55,26 @@ async function syncCurrentSeason() {
 
   const standingsFetchStartedAt = new Date()
   const teamFetchStartedAt = new Date()
-  const [teams, matches, standings] = await Promise.all([
-    fetchApi<{ teams: ProviderTeam[] }>(`${path}/teams?season=${year}`),
-    fetchApi<{ matches: ProviderMatch[] }>(`${path}/matches?season=${year}`)
-      .then((result) => ({ ...result, fetchedAt: new Date() })),
-    fetchApi<{ standings: { type: string; group?: string | null; table: ProviderStanding[] }[] }>(`${path}/standings?season=${year}`)
+  const [teams, matches, upstreamStandings] = await Promise.all([
+    fetchApi<unknown>(`${path}/teams?season=${year}`).then(data => footballDataTeamList.parse(data)),
+    fetchApi<unknown>(`${path}/matches?season=${year}`)
+      .then(result => ({ ...footballDataMatches.parse(result), fetchedAt: new Date() })),
+    fetchApi<unknown>(`${path}/standings?season=${year}`).then(data => footballDataStandings.parse(data))
       .catch((error: Error) => {
         console.warn(`Standings import skipped (${error.message})`)
         return null
       }),
   ])
   if (!teams.teams?.length || !matches.matches?.length) throw new Error('Provider returned no teams or fixtures')
-  const leagueData = { name: competition.name, country: competition.area?.name ?? 'Unknown', emblem: competition.emblem }
+  const validSeason = (season?: { startDate: string; endDate: string }) =>
+    season?.startDate === sourceSeason.startDate && season.endDate === sourceSeason.endDate
+  if (!isPremierLeaguePayload(teams.competition) || !validSeason(teams.season) || !isPremierLeaguePayload(matches.competition) ||
+    matches.matches.some(match => !validSeason(match.season)) || new Set(teams.teams.map(team => team.id)).size !== teams.teams.length ||
+    new Set(matches.matches.map(match => match.id)).size !== matches.matches.length) {
+    throw new Error('Provider returned an unexpected league, season or duplicate entity')
+  }
+  const standings = upstreamStandings && isPremierLeaguePayload(upstreamStandings.competition) && validSeason(upstreamStandings.season) ? upstreamStandings : null
+  const leagueData = { name: competition.name, country: 'England', emblem: competition.emblem }
   const existingLeague = await prisma.league.findUnique({ where: { id: competition.id } })
     ?? await prisma.league.findUnique({ where: { name: competition.name } })
   const league = existingLeague
@@ -133,13 +100,14 @@ async function syncCurrentSeason() {
   })
   const importingCurrentSeason = String(year) === currentYear
   const squadLinks = importingCurrentSeason ? await refreshCurrentTeamProfiles(prisma, teams.teams, teamFetchStartedAt, true) : 0
+  const seasonEndGrace = +endDate + 30 * 86_400_000
   const fixtures = matches.matches.flatMap((item) => {
     const home = item.homeTeam?.id
     const away = item.awayTeam?.id
     const kickoff = new Date(item.utcDate)
     const status = statusMap[item.status]
     if (!Number.isSafeInteger(item.id) || item.id <= 0 || !teamIds.has(home) || !teamIds.has(away) ||
-        !Number.isFinite(kickoff.getTime()) || !status) return []
+        !Number.isFinite(+kickoff) || kickoff < startDate || +kickoff >= seasonEndGrace || !status) return []
     const dateUpdated = item.lastUpdated ? new Date(item.lastUpdated) : null
     if (!dateUpdated || !Number.isFinite(dateUpdated.getTime())) return []
     if (status === 'FINISHED' && (item.score?.fullTime?.home == null || item.score?.fullTime?.away == null)) return []
@@ -179,7 +147,9 @@ async function syncCurrentSeason() {
           "homeTeamId" = EXCLUDED."homeTeamId", "awayTeamId" = EXCLUDED."awayTeamId",
           "leagueId" = EXCLUDED."leagueId", "seasonId" = EXCLUDED."seasonId", "updatedAt" = EXCLUDED."updatedAt",
           "rawData" = (CASE WHEN jsonb_typeof("matches"."rawData") = 'object' THEN "matches"."rawData" ELSE '{}'::jsonb END) || EXCLUDED."rawData"
-        WHERE ("matches"."providerUpdatedAt" IS NULL OR EXCLUDED."providerUpdatedAt" > "matches"."providerUpdatedAt")
+        WHERE ROW("matches"."homeTeamId", "matches"."awayTeamId", "matches"."leagueId", "matches"."seasonId")
+          IS NOT DISTINCT FROM ROW(EXCLUDED."homeTeamId", EXCLUDED."awayTeamId", EXCLUDED."leagueId", EXCLUDED."seasonId")
+          AND ("matches"."providerUpdatedAt" IS NULL OR EXCLUDED."providerUpdatedAt" > "matches"."providerUpdatedAt")
           AND ("matches".status <> 'FINISHED' OR EXCLUDED.status NOT IN ('SCHEDULED', 'TIMED', 'IN_PLAY', 'PAUSED')
             OR EXCLUDED."utcDate" > "matches"."utcDate")
         RETURNING id
@@ -188,12 +158,13 @@ async function syncCurrentSeason() {
       const scoreless = batch.filter((item) => updatedIds.has(item.id) &&
         ['SCHEDULED', 'TIMED', 'POSTPONED'].includes(item.status) && item.home_goals === null && item.away_goals === null)
       if (scoreless.length) await tx.matchScore.deleteMany({ where: { matchId: { in: scoreless.map(({ id }) => id) } } })
-      await tx.match.updateMany({
-        where: { id: { in: batch.map(({ id }) => id) }, OR: [
-          { providerFetchedAt: null }, { providerFetchedAt: { lt: matches.fetchedAt } },
-        ] },
-        data: { providerFetchedAt: matches.fetchedAt },
-      })
+      await tx.$executeRaw`
+        UPDATE matches AS saved SET "providerFetchedAt" = ${matches.fetchedAt}, "updatedAt" = CURRENT_TIMESTAMP
+        FROM jsonb_to_recordset(${JSON.stringify(batch.map(({ id, home, away }) => ({ id, home, away })))}::jsonb) AS entry(id int, home int, away int)
+        WHERE saved.id = entry.id AND saved."homeTeamId" = entry.home AND saved."awayTeamId" = entry.away
+          AND saved."leagueId" = ${league.id} AND saved."seasonId" = ${season.id}
+          AND (saved."providerFetchedAt" IS NULL OR saved."providerFetchedAt" < ${matches.fetchedAt})
+      `
       const scores = batch.filter((fixture) => updatedIds.has(fixture.id) && fixture.home_goals !== null && fixture.away_goals !== null)
       if (scores.length) await tx.$executeRaw`
         INSERT INTO "match_scores" (id, "matchId", "homeTeamGoals", "awayTeamGoals", "homeTeamGoalsHT", "awayTeamGoalsHT", winner, duration)
