@@ -19,7 +19,7 @@ export function createSocketServer(
     },
     allowRequest: (request, done) => {
       const origin = request.headers.origin;
-      done(null, origin === undefined || origin === env.webUrl);
+      done(null, (origin === undefined || origin === env.webUrl) && io.engine.clientsCount < env.maxConnections);
     },
     maxHttpBufferSize: 16_384,
     // Cho phép cả polling lẫn websocket để hỗ trợ mọi client

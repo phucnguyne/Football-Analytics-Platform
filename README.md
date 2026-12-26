@@ -428,10 +428,11 @@ Server broadcasts:
 Redis backs shared live-score state and rate limits, and the Socket.io Redis
 adapter distributes room broadcasts across realtime instances. Redis is
 optional in development (without `REDIS_URL`, realtime uses in-memory state),
-but required in production. Set `REDIS_URL` to a private Redis endpoint; use
-`rediss://` when the provider requires TLS. Deploy the realtime service
-separately from the web container and point every realtime instance at the same
-Redis deployment.
+but required in production. Use a private Redis endpoint with authentication
+and `rediss://` when connecting over an untrusted network. Deploy the realtime
+service separately from the web container behind your HTTPS ingress and point
+all instances at the same Redis deployment. `REALTIME_MAX_CONNECTIONS` limits
+concurrent Socket.IO connections per instance and defaults to 1,000.
 
 ---
 
