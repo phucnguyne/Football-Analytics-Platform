@@ -1,6 +1,6 @@
 import { PrismaClient, type Prisma } from '@prisma/client'
 import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
-import { MATCH_COVERAGE_KEY, fixtureFingerprint, readMatchCoverage, selectVerifiedShots, type CoverageFixture, type MatchCoverage, type RecordedShots } from '../src/match-coverage'
+import { MATCH_COVERAGE_KEY, fixtureFingerprint, hasBookingRecipient, readMatchCoverage, selectVerifiedShots, type CoverageFixture, type MatchCoverage, type RecordedShots } from '../src/match-coverage'
 import { matchesPitchFixture, pitchApiClient, pitchApiEvents, type PitchEvents } from '../src/pitch-api-match-details'
 import { enrichBookingPlayers, normalizePitchMetrics, normalizePitchNetworks, normalizePitchShots, normalizePitchShotTotals, type PitchAdvanced, type PitchNetworks, type PitchShots, type PitchTeamStats } from '../src/pitch-api-analytics'
 import { saveMatchCoverage } from '../src/save-match-coverage'
@@ -56,7 +56,7 @@ async function run() {
     const complete = tactics?.fingerprint === fingerprint && tactics.teams.length === 2 && tactics.teams.every(team => team.metrics && team.passingNetwork) &&
       coverage.pitchApiShots?.fingerprint === fingerprint && shots?.values.every(shot => shot.playerId !== null && shot.xG !== null) &&
       (!needsShotTotals(match, coverage, shots) || coverage.pitchApiShotTotals?.fingerprint === fingerprint) &&
-      !coverage.events?.values.some(event => event.eventType === 'booking' && !event.player?.name)
+      !coverage.events?.values.some(event => event.eventType === 'booking' && !hasBookingRecipient(event))
     if (refresh || matchIds.length) return true
     return !complete && (check?.fingerprint !== fingerprint || Date.now() - Date.parse(check.checkedAt) >= 86_400_000)
   })
@@ -99,7 +99,7 @@ async function run() {
       const needsTotals = needsShotTotals(fixture, previous, selected)
       const pitchTotals = needsTotals && (refresh || previous.pitchApiShotTotals?.fingerprint !== fingerprint)
         ? normalizePitchShotTotals(fixture, provider, await pitchApi.get<PitchTeamStats>(`${path}/stats`)) : undefined
-      const incoming = previous.events?.values.some(event => event.eventType === 'booking' && !event.player?.name)
+      const incoming = previous.events?.values.some(event => event.eventType === 'booking' && !hasBookingRecipient(event))
         ? pitchApiEvents(fixture, provider, await pitchApi.get<PitchEvents>(`${path}/events`)).events?.values ?? [] : []
       const patch: MatchCoverage = { pitchApiTactics: { fingerprint, matchId: provider.id, teams },
         pitchApiAnalyticsCheck: { fingerprint, checkedAt: new Date().toISOString() }, ...(pitchShots && { pitchApiShots: pitchShots }),

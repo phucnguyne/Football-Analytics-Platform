@@ -765,6 +765,22 @@ checks competition, season, teams, kickoff and final score before it imports.
 Player points are attached only to a unique roster identity at the time of the
 fixture. Heatmap match counts come from fixtures with stored touch points.
 
+To cross-check unnamed card recipients from the saved timeline, configure
+`SOCCER_DATA_API_KEY` in the selected database environment and run:
+
+```bash
+pnpm db:sync-match-details development --source=soccerdataapi-bookings --season=2026 --requests=1 --write
+```
+
+The importer reads the [SoccerDataAPI](https://www.soccerdataapi.com/docs/) EPL
+season catalogue and verifies the fixture, score, club, card type and compatible
+minute. It reconciles already named bookings first and adds only an unambiguous
+recipient, retaining the reported source minute. Recipients may be coaching
+staff; the timeline labels the source without assigning a player profile.
+Two fixture-specific confirmations from public match timelines are documented
+in the importer with their source URLs; these require an exact fixture and
+provider identity match.
+
 ```bash
 pnpm db:import-soccer-data development --season=2026 --match=560677 --touches --requests=12
 ```

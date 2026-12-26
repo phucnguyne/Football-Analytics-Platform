@@ -10,6 +10,14 @@ export type MatchCards = Pick<MatchStatValues, 'yellowCards' | 'redCards'>
 export type CoverageTeam = { id: number; name: string; shortName?: string }
 export type CoveragePlayerId = number | string
 export type CoveragePlayer = { id: CoveragePlayerId; name: string; shirtNumber?: number | null; position?: string | null }
+export type CoverageBookingRecipient = {
+  source: 'soccerdataapi'
+  sourceId: number
+  name: string
+  minute: number
+  injuryTime: number | null
+  evidenceUrl?: string
+}
 export type CoverageEvent = {
   eventType: 'goal' | 'booking' | 'sub'
   minute: number
@@ -23,6 +31,11 @@ export type CoverageEvent = {
   playerIn?: CoveragePlayer | null
   playerOut?: CoveragePlayer | null
   playerSource?: 'pitch-api'
+  bookingRecipient?: CoverageBookingRecipient
+}
+
+export function hasBookingRecipient(event: CoverageEvent) {
+  return !!(event.player?.name || event.bookingRecipient?.name)
 }
 export type CoverageBenchPlayer = Omit<CoveragePlayer, 'id'> & { id?: CoveragePlayerId }
 export type CoverageLineup = { teamId: number; formation?: string; players: CoveragePlayer[]; bench?: CoverageBenchPlayer[] }

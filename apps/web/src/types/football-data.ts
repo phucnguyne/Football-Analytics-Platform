@@ -1,5 +1,5 @@
 /** Typed subset of football-data.org responses used by the web application. */
-import type { CoveragePlayerId, MatchDetailSource } from '@app/database/src/match-coverage'
+import type { CoverageBookingRecipient, CoveragePlayerId, MatchDetailSource } from '@app/database/src/match-coverage'
 import type { CoachCareerEntry } from '@app/types'
 
 export interface FootballDataTeam {
@@ -100,6 +100,7 @@ export interface FootballDataMatchEvent {
   assist?: FootballDataLineupPlayer | null
   playerOut?: FootballDataLineupPlayer | null
   playerSource?: 'pitch-api'
+  bookingRecipient?: CoverageBookingRecipient
   playerIn?: FootballDataLineupPlayer | null
   card?: string | null
   x?: number | null

@@ -82,8 +82,9 @@ export function MatchEvents({ events, source }: { events: FootballDataMatchEvent
               {event.eventType === 'booking' && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span aria-hidden="true">{['YELLOW_CARD', 'YELLOW'].includes(event.card ?? '') ? '🟨' : '🟥'}</span>
-                  {event.player?.name && <span className="font-medium">{event.player.name}</span>}
-                  {!event.player?.name && <span className="text-xs text-muted-foreground">{t('bookingRecipientUnavailable')}</span>}
+                  {(event.player?.name || event.bookingRecipient?.name) && <span className="font-medium">{event.player?.name || event.bookingRecipient?.name}</span>}
+                  {!event.player?.name && !event.bookingRecipient?.name && <span className="text-xs text-muted-foreground">{t('bookingRecipientUnavailable')}</span>}
+                  {!event.player?.name && event.bookingRecipient && <DataSourceLabel kind="real" detail={event.bookingRecipient.minute !== event.minute ? `SoccerDataAPI · ${event.bookingRecipient.minute}′` : 'SoccerDataAPI'} />}
                   {event.playerSource === 'pitch-api' && source !== 'pitch-api' && <DataSourceLabel kind="real" detail="PitchAPI" />}
                   <span className="text-muted-foreground">
                     {t(['YELLOW_CARD', 'YELLOW'].includes(event.card ?? '') ? 'yellowCard' : 'redCard')}
