@@ -1,13 +1,20 @@
-export function playerPhotoSource(photo?: string | null): string | undefined {
-  const source = photo?.trim()
-  if (!source) return undefined
-  if (source.startsWith('/') && !source.startsWith('//') && !/[\s\\]/.test(source)) return source
+export const playerPhotoHosts = ['media.api-sports.io', 'upload.wikimedia.org', 'thumb.wikimedia.org',
+  'images.football-data.org', 'cdn.pitchapi.dev'] as const
+
+export function sportsImageSource(source: string | null | undefined, hosts: readonly string[]) {
+  if (!source || source.length > 2048 || /[\s\\]/.test(source)) return undefined
+  if (source.startsWith('/') && !source.startsWith('//')) return source
   try {
     const url = new URL(source)
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined
+    if (url.protocol === 'https:' && !url.port && !url.username && !url.password && !url.hash &&
+      hosts.includes(url.hostname)) return url.href
   } catch {
     return undefined
   }
+}
+
+export function playerPhotoSource(photo?: string | null): string | undefined {
+  return sportsImageSource(photo?.trim(), playerPhotoHosts)
 }
 
 export function apiFootballPlayerPhoto(id?: number | null): string | undefined {

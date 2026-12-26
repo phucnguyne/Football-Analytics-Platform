@@ -1,3 +1,5 @@
+import { footballDataPerson } from '@app/database/src/football-data-payload'
+import { fetchProvider } from '@/lib/provider-timing'
 import { isPremierLeaguePerson } from '@/lib/resolve-competition-season'
 import { currentPremierLeagueTeamWhere, premierLeaguePlayerWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
@@ -7,7 +9,6 @@ import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { env } from '@/lib/env'
 import { apiFootballPlayerPhoto, playerPhotoSource } from '@/lib/player-photo'
 import { searchPlayers } from '@/services/player.service'
-import type { FootballDataPerson } from '@/types/football-data'
 
 type PhotoPlayer = {
   name: string
@@ -17,8 +18,6 @@ type PhotoPlayer = {
   teamId?: number
 }
 
-const photoHosts = new Set(['media.api-sports.io', 'upload.wikimedia.org', 'thumb.wikimedia.org', 'images.football-data.org', 'cdn.pitchapi.dev'])
-
 // Cross-checked with API-Football profiles by name and date of birth.
 const verifiedPortraits = new Map([
   [1731, { dateOfBirth: '1999-02-25', apiFootballId: 1622 }], // Gianluigi Donnarumma
@@ -27,8 +26,7 @@ const verifiedPortraits = new Map([
 
 function storedPhoto(value?: string | null) {
   const source = playerPhotoSource(value)
-  if (!source?.startsWith('https://')) return undefined
-  return photoHosts.has(new URL(source).hostname) ? source : undefined
+  return source?.startsWith('https://') ? source : undefined
 }
 
 function unavailablePhoto(): NextResponse {
@@ -61,13 +59,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       apiFootballId: local.apiFootballId, teamId: local.teams[0]?.teamId,
     }
     if (!person) {
-      const response = await fetch(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
+      const response = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/persons/${id}`, {
         redirect: 'error', headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
         next: { revalidate: 3600 }, signal: AbortSignal.timeout(4000),
       })
       if (!response.ok) return unavailablePhoto()
-      const official = await response.json() as FootballDataPerson & { currentTeam?: { id: number } }
-      if (official.id !== id || !official.name?.trim() || !await isPremierLeaguePerson(official)) return unavailablePhoto()
+      const parsed = footballDataPerson.safeParse(await response.json())
+      if (!parsed.success || parsed.data.id !== id || !await isPremierLeaguePerson(parsed.data)) return unavailablePhoto()
+      const official = parsed.data
       person = { name: official.name, photo: official.photo ?? null, dateOfBirth: official.dateOfBirth ?? undefined,
         apiFootballId: null, teamId: official.currentTeam?.id }
     }
@@ -79,8 +78,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       ? apiFootballPlayerPhoto(portrait.apiFootballId) : undefined
     let photo = mapped ?? storedPhoto(person.photo) ?? verifiedPhoto
     const requestedTeam = Number(request.nextUrl.searchParams.get('teamId'))
-    const teamId = Number.isSafeInteger(requestedTeam) && requestedTeam > 0 && requestedTeam <= 2_147_483_647
-      ? requestedTeam : person.teamId
+    const teamId = person.teamId ?? (Number.isInteger(requestedTeam) && requestedTeam > 0 && requestedTeam <= 2_147_483_647 ? requestedTeam : undefined)
     if (!photo && teamId) {
       const roster = await searchPlayers({ teamId, query: person.name, limit: 100 }).catch(() => null)
       photo = storedPhoto(roster?.data.players?.find((player) => player.id === id)?.photo)

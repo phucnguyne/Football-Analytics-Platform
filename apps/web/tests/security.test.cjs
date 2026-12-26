@@ -66,6 +66,21 @@ test('HTML navigation gets a fresh CSP nonce for every request', async () => {
   expect(await csp()).not.toBe(first)
 })
 
+test('player photos and public website links reject unsafe origins and retain supported sources', () => {
+  const { playerPhotoSource } = require('@/lib/player-photo')
+  const { publicWebsiteUrl } = require('@app/database/src/football-data-payload')
+  for (const url of ['javascript:alert(1)', '//media.api-sports.io/a.png', 'https://media.api-sports.io.evil.example/a.png',
+    'https://user@media.api-sports.io/a.png', 'https://media.api-sports.io:8443/a.png', 'https://127.0.0.1/a.png']) {
+    expect(playerPhotoSource(url)).toBeUndefined()
+  }
+  expect(playerPhotoSource('https://cdn.pitchapi.dev/images/players/10.png')).toBe('https://cdn.pitchapi.dev/images/players/10.png')
+  expect(playerPhotoSource('/images/local.png')).toBe('/images/local.png')
+  for (const url of ['javascript:alert(1)', 'https://127.0.0.1/', 'http://host.internal/', 'https://user@club.example/']) {
+    expect(publicWebsiteUrl(url)).toBeNull()
+  }
+  expect(publicWebsiteUrl('https://club.example')).toBe('https://club.example')
+})
+
 test('admin navigations conceal the page before rendering, and admin writes require the same origin', async () => {
   canOpenAdmin.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   const path = '/admin?view=users'
