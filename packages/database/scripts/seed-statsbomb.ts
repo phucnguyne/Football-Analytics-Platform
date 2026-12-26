@@ -15,6 +15,7 @@
 
 import 'dotenv/config'
 import { env } from '@app/config'
+import { fetchHuggingFaceDataset } from '../src/hugging-face-download'
 import { PrismaClient, MatchStatus, Winner, type EventType } from '@prisma/client'
 
 const prisma = new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } })
@@ -38,29 +39,23 @@ const HF_DATASET_URL =
 const HF_API_URL =
   'https://huggingface.co/api/datasets/phucnguyne/statsbomb-open-data/tree/main/data'
 
-function hfHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {}
-  if (HF_TOKEN) headers.Authorization = `Bearer ${HF_TOKEN}`
-  return headers
-}
-
 async function hfJson<T>(path: string): Promise<T | null> {
   try {
-    const res = await fetch(`${HF_DATASET_URL}/${path}`, { headers: hfHeaders() })
+    const res = await fetchHuggingFaceDataset(`${HF_DATASET_URL}/${path}`, HF_TOKEN)
     if (!res.ok) {
       if (res.status !== 404) console.warn(`[HF] ${path}: ${res.status}`)
       return null
     }
     return (await res.json()) as T
-  } catch (err) {
-    console.warn(`[HF] fetch error ${path}:`, err)
+  } catch {
+    console.warn("[HF] Dataset request failed")
     return null
   }
 }
 
 async function hfList(subpath: string): Promise<{ path: string; type: string }[]> {
   try {
-    const res = await fetch(`${HF_API_URL}/${subpath}`, { headers: hfHeaders() })
+    const res = await fetchHuggingFaceDataset(`${HF_API_URL}/${subpath}`, HF_TOKEN)
     if (!res.ok) return []
     return (await res.json()) as { path: string; type: string }[]
   } catch {

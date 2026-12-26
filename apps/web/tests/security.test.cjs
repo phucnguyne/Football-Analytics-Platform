@@ -66,6 +66,28 @@ test('HTML navigation gets a fresh CSP nonce for every request', async () => {
   expect(await csp()).not.toBe(first)
 })
 
+test('Hugging Face sends the token only to the Hub even through multiple storage redirects', async () => {
+  const { fetchHuggingFaceDataset } = require('@app/database/src/hugging-face-download')
+  const original = global.fetch
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://cas-bridge.xethub.hf.co/object' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://huggingface.co/api/resolve-cache/datasets/object' } }))
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: 'https://huggingface.co.bad.example/file' } }))
+  try {
+    const url = 'https://huggingface.co/datasets/club/archive/resolve/main/data.json'
+    expect((await fetchHuggingFaceDataset(url, 'test-token')).status).toBe(200)
+    expect(global.fetch.mock.calls.map(([, options]) => [options.redirect, options.headers.get('Authorization')]))
+      .toEqual([['manual', 'Bearer test-token'], ['manual', null], ['manual', null]])
+    await expect(fetchHuggingFaceDataset(url, 'test-token')).rejects.toThrow('Unexpected Hugging Face download origin')
+    await expect(fetchHuggingFaceDataset('https://huggingface.co@elsewhere.example/datasets/data', 'test-token'))
+      .rejects.toThrow('Invalid Hugging Face dataset URL')
+    expect(global.fetch).toHaveBeenCalledTimes(4)
+  } finally {
+    global.fetch = original
+  }
+})
+
 test('player photos and public website links reject unsafe origins and retain supported sources', () => {
   const { playerPhotoSource } = require('@/lib/player-photo')
   const { publicWebsiteUrl } = require('@app/database/src/football-data-payload')
