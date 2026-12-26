@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -60,8 +61,8 @@ export async function GET(
       matches: matches.slice(0, limit).map((match) => ({ ...toMatchResponse(match), season: match.season })),
       nextOffset: matches.length > limit ? offset + limit : null,
     })
-  } catch (error) {
-    console.error('Error fetching team matches:', error)
+  } catch {
+    logServerError('team_matches_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

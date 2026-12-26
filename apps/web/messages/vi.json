@@ -27,6 +27,13 @@
     "support": "Liên hệ hỗ trợ"
   },
   "Admin": {
+    "mfaTitle": "Xác minh quyền quản trị",
+    "mfaDescription": "Nhập mã sáu chữ số hiện tại từ ứng dụng xác thực. Quyền truy cập có hiệu lực tối đa năm phút.",
+    "mfaSetupRequired": "Người vận hành cần thiết lập ứng dụng xác thực cho tài khoản này trước khi dùng trang quản trị.",
+    "mfaCode": "Mã xác thực",
+    "mfaVerify": "Xác minh",
+    "mfaLimit": "Đã thử quá nhiều lần. Vui lòng thử lại sau.",
+    "mfaFailed": "Xác minh thất bại. Hãy thử với mã mới.",
     "title": "Quản trị",
     "description": "Theo dõi hoạt động nền tảng, quản lý tài khoản và kiểm duyệt thảo luận trận đấu.",
     "overview": "Tổng quan",

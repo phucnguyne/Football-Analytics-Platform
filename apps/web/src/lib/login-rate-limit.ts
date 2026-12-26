@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import prisma from "@app/database/src/client";
 import { env } from "@/lib/env"
 import { normalizeEmail } from '@/lib/account/identity';
+import { logSecurityWarning } from '@/lib/server-logger';
 
 const MAX_ATTEMPTS_PER_EMAIL = 5;
 const MAX_ATTEMPTS_PER_IP = 30;
@@ -17,7 +18,7 @@ function bucketKey(purpose: string, scope: "email" | "ip" | "fallback", value: s
 
 async function reserveAttempt(key: string, limit: number) {
   // The UPSERT checks and consumes a slot atomically across app instances.
-  const [attempt] = await prisma.$queryRaw<{ expiresAt: Date }[]>`
+  const [attempt] = await prisma.$queryRaw<{ expiresAt: Date; attempts: number }[]>`
     INSERT INTO "login_attempts" AS bucket ("key", "attempts", "expiresAt")
     VALUES (${key}, 1, CURRENT_TIMESTAMP + INTERVAL '15 minutes')
     ON CONFLICT ("key") DO UPDATE SET
@@ -26,7 +27,7 @@ async function reserveAttempt(key: string, limit: number) {
       "expiresAt" = CASE WHEN bucket."expiresAt" <= CURRENT_TIMESTAMP
                          THEN EXCLUDED."expiresAt" ELSE bucket."expiresAt" END
     WHERE bucket."expiresAt" <= CURRENT_TIMESTAMP OR bucket."attempts" < ${limit}
-    RETURNING "expiresAt"
+    RETURNING "expiresAt", "attempts"
   `;
   return attempt;
 }
@@ -46,6 +47,9 @@ export async function reserveAccountAttempt(
   const sourceLimit = trustedIp ? (isLogin ? MAX_ATTEMPTS_PER_IP : 20) : MAX_UNATTRIBUTED_ATTEMPTS;
   const sourceAttempt = await reserveAttempt(sourceKey, sourceLimit);
   if (!sourceAttempt) return null;
+  if (isLogin && sourceAttempt.attempts === sourceLimit) {
+    logSecurityWarning('login_source_rate_threshold', { status: 429, scope: trustedIp ? 'ip' : 'unattributed', limit: sourceLimit });
+  }
 
   if (Math.random() < 0.01) {
     await prisma.$executeRaw`
@@ -64,6 +68,12 @@ export async function reserveAccountAttempt(
   const key = bucketKey(purpose, "email", normalizeEmail(email));
   const attempt = await reserveAttempt(key, isLogin ? MAX_ATTEMPTS_PER_EMAIL : 5);
   return attempt ? { key, expiresAt: attempt.expiresAt } : null;
+}
+
+export async function recordRegistrationVolume() {
+  const limit = 30;
+  const batch = await reserveAttempt(bucketKey('signup-volume', 'fallback', 'all'), limit);
+  if (batch?.attempts === limit) logSecurityWarning('registration_volume_threshold', { count: limit, windowSeconds: 900 });
 }
 
 export function reserveLoginAttempt(email: string, headers: Record<string, unknown> | undefined) {

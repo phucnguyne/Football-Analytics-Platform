@@ -1,3 +1,6 @@
+import { logServerError } from '@/lib/server-logger'
+import { fetchProvider } from '@/lib/provider-timing'
+import { footballDataMatches, footballDataStandings, isPremierLeaguePayload } from '@app/database/src/football-data-payload'
 import { resolveCompetitionSeason } from '@/lib/resolve-competition-season'
 import 'server-only'
 import prisma from '@app/database/src/client'
@@ -13,13 +16,13 @@ interface ProviderMatch {
   homeTeam: {
     id: number
     name: string
-    shortName?: string
+    shortName?: string | null
     crest?: string | null
   }
   awayTeam: {
     id: number
     name: string
-    shortName?: string
+    shortName?: string | null
     crest?: string | null
   }
   score?: { fullTime?: { home?: number | null; away?: number | null } }
@@ -135,11 +138,8 @@ export async function getCompetitionStandings(
       knownTeams = await prisma.team.findMany({
         select: { id: true, name: true, shortName: true, crest: true },
       })
-    } catch (error) {
-      console.warn(
-        'Could not load team details for historical standings:',
-        error,
-      )
+    } catch {
+      logServerError('historical_standings_team_lookup_failed', { status: 500 })
     }
 
     const historicalMatches = await getHistoricalPremierLeagueMatches(
@@ -195,10 +195,11 @@ export async function getCompetitionStandings(
     return stored
   }
 
-  const res = await fetch(
+  const res = await fetchProvider(
     `${env.FOOTBALL_DATA_API_URL}/competitions/${competition}/standings${getExternalSeasonQuery(seasonYear)}`,
     {
-      redirect: "error",      headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+      redirect: 'error',
+      headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
       next: { revalidate: 300 },
       signal: AbortSignal.timeout(5000),
     },
@@ -230,25 +231,25 @@ export async function getCompetitionStandings(
             cache: 'historical' as const,
           }
         }
-      } catch (fallbackError) {
-        console.warn(
-          'Historical Premier League standings fallback failed:',
-          fallbackError,
-        )
+      } catch {
+        logServerError('historical_standings_fallback_failed', { status: 500 })
       }
     }
 
-    const matchesResponse = await fetch(
+    const matchesResponse = await fetchProvider(
       `${env.FOOTBALL_DATA_API_URL}/competitions/${competition}/matches${getExternalSeasonQuery(seasonYear)}`,
       {
-        redirect: "error",        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+        redirect: 'error',
+        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
         next: { revalidate: 300 },
       },
     )
 
     if (matchesResponse.ok) {
-      const matchData = await matchesResponse.json()
-      const table = standingsFromMatches(matchData.matches ?? [])
+      const matchData = footballDataMatches.safeParse(await matchesResponse.json())
+      const table = matchData.success && isPremierLeaguePayload(matchData.data.competition) &&
+        matchData.data.matches.every(match => !seasonYear || !match.season || Number(match.season.startDate.slice(0, 4)) === seasonYear)
+        ? standingsFromMatches(matchData.data.matches) : []
       if (table.length > 0) {
         return {
           data: { standings: [{ type: 'TOTAL', table }] },
@@ -267,5 +268,10 @@ export async function getCompetitionStandings(
       status: matchesResponse.ok ? 404 : matchesResponse.status,
     }
   }
-  return { data: await res.json(), cache: 'standard' as const }
+  const result = footballDataStandings.safeParse(await res.json().catch(() => null))
+  if (!result.success || !isPremierLeaguePayload(result.data.competition) ||
+    (seasonYear && result.data.season && Number(result.data.season.startDate.slice(0, 4)) !== seasonYear)) {
+    return stored ?? { data: { error: 'Unexpected standings from provider' }, status: 502 }
+  }
+  return { data: { standings: result.data.standings }, cache: 'standard' as const }
 }

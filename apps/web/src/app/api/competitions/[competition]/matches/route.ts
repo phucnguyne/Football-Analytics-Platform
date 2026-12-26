@@ -1,3 +1,6 @@
+import { logServerError } from '@/lib/server-logger'
+import { fetchProvider } from '@/lib/provider-timing'
+import { footballDataMatches, isPremierLeaguePayload } from '@app/database/src/football-data-payload'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { toMatchResponse } from '@/lib/db-helpers'
@@ -27,8 +30,8 @@ export async function GET(
         knownTeams = await prisma.team.findMany({
           select: { id: true, name: true, shortName: true, crest: true },
         })
-      } catch (error) {
-        console.warn('Could not load team details for historical matches:', error)
+      } catch {
+        logServerError('historical_matches_team_lookup_failed', { status: 500 })
       }
 
       const historicalMatches = await getHistoricalPremierLeagueMatches(
@@ -71,10 +74,11 @@ export async function GET(
       }
     }
 
-    const res = await fetch(
+    const res = await fetchProvider(
       `${env.FOOTBALL_DATA_API_URL}/competitions/${code}/matches${getExternalSeasonQuery(seasonYear)}`,
       {
-        redirect: "error",        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+        redirect: 'error',
+        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
         next: { revalidate: 60 },
       },
     )
@@ -95,8 +99,8 @@ export async function GET(
               },
             )
           }
-        } catch (fallbackError) {
-          console.warn('Historical Premier League matches fallback failed:', fallbackError)
+        } catch {
+          logServerError('historical_matches_fallback_failed', { status: 500 })
         }
       }
 
@@ -105,13 +109,18 @@ export async function GET(
         { status: res.status },
       )
     }
-    return NextResponse.json(await res.json(), {
+    const data = footballDataMatches.safeParse(await res.json())
+    if (!data.success || !isPremierLeaguePayload(data.data.competition) ||
+      (seasonYear && data.data.matches.some(match => match.season && Number(match.season.startDate.slice(0, 4)) !== seasonYear))) {
+      return NextResponse.json({ error: 'Unexpected match list from provider' }, { status: 502 })
+    }
+    return NextResponse.json({ matches: data.data.matches, source: 'football-data.org' }, {
       headers: {
         'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
       },
     })
-  } catch (error) {
-    console.error('Error fetching competition matches:', error)
+  } catch {
+    logServerError('competition_matches_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

@@ -27,6 +27,13 @@
     "support": "Contact support"
   },
   "Admin": {
+    "mfaTitle": "Verify administrator access",
+    "mfaDescription": "Enter the current six-digit code from your authenticator app. Access lasts up to five minutes.",
+    "mfaSetupRequired": "An authenticator must be provisioned by the project operator before this account can use administration.",
+    "mfaCode": "Authenticator code",
+    "mfaVerify": "Verify",
+    "mfaLimit": "Too many attempts. Try again later.",
+    "mfaFailed": "Verification failed. Try a fresh code.",
     "title": "Administration",
     "description": "Review platform activity, manage accounts and moderate match discussions.",
     "overview": "Overview",

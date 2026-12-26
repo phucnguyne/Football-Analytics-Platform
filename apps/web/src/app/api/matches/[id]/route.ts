@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { measureProviderCalls } from '@/lib/provider-timing'
 import { NextRequest, NextResponse } from "next/server";
 import { getMatchDetail } from "@/services/match.service";
@@ -27,8 +28,8 @@ async function loadDetail(params: Promise<{ id: string }>) {
       status: result.status,
       headers: result.cache ? { "Cache-Control": cacheControl[result.cache] } : undefined,
     });
-  } catch (error) {
-    console.error("Error fetching match detail:", error);
+  } catch {
+    logServerError('match_detail_failed', { status: 500 });
     return NextResponse.json({ error: "internal error" }, { status: 500 });
   }
 }

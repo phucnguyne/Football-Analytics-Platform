@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { currentPremierLeagueTeamWhere, premierLeaguePlayerWhere, premierLeagueTeamWhere, premierLeagueWhere } from '@/lib/competition-seasons'
 import { isPlaceholderPlayerName } from '@/lib/data-source'
 import { NextResponse } from 'next/server'
@@ -63,8 +64,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pla
       statsSource: recorded?.source ?? 'database',
       statsProvenance: similarPlayers.length ? 'real' : 'unavailable',
     }, { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } })
-  } catch (error) {
-    console.error('Error fetching similar players:', error)
+  } catch {
+    logServerError('similar_players_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

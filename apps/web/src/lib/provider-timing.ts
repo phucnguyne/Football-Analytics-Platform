@@ -3,10 +3,17 @@ import { collectQueryTiming, queryTimingEnabled } from '@app/database/src/query-
 
 const calls = new AsyncLocalStorage<{ attempts: number; predictionFits: number; predictionFitMs: number }>()
 
-export function fetchProvider(url: string | URL, options?: RequestInit): Promise<Response> {
+export async function fetchProvider(url: string | URL, options?: RequestInit): Promise<Response> {
+  const headers = new Headers(options?.headers)
+  const provider = headers.has('x-auth-token') ? 'football-data' : headers.has('x-apisports-key') ? 'api-football' : null
+  if (provider) {
+    const allowed = await import('@/lib/request-budget').then(({ reserveProviderRequest }) => reserveProviderRequest(provider)).catch(() => null)
+    if (!allowed) return new Response(null, { status: allowed === null ? 503 : 429, headers: { 'Retry-After': '60' } })
+  }
   const measurement = calls.getStore()
   if (measurement) measurement.attempts++
-  return fetch(url, options)
+  const timeout = AbortSignal.timeout(5000)
+  return fetch(url, { ...options, redirect: 'error', signal: options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout })
 }
 
 export function timePredictionFit<T>(run: () => T): T {

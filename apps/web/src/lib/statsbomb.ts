@@ -1,5 +1,7 @@
 import { estimateShotXg, publicStatsBombMatches, xgModelInfo } from '@/lib/xg-model'
 import "server-only";
+import { fetchHuggingFaceDataset } from "@app/database/src/hugging-face-download";
+import { logServerError } from "@/lib/server-logger";
 
 // ---------------------------------------------------------------------------
 // HuggingFace StatsBomb Open Data client
@@ -209,36 +211,22 @@ const matchCache = new LRUCache<StatsBombMatch[]>(30);
 // Core fetch helper
 // ---------------------------------------------------------------------------
 
-function hfHeaders(): HeadersInit {
-  const headers: Record<string, string> = {
-    "User-Agent": "football-analytics-platform/1.0",
-  };
-  if (HF_TOKEN) {
-    headers["Authorization"] = `Bearer ${HF_TOKEN}`;
-  }
-  return headers;
-}
-
 async function hfFetchJson<T>(path: string): Promise<T | null> {
   if (!HF_TOKEN) return null;
   try {
     const url = `${HF_DATASET_URL}/${path}`;
-    const res = await fetch(url, {
-      headers: hfHeaders(),
-      signal: AbortSignal.timeout(5000),
+    const res = await fetchHuggingFaceDataset(url, HF_TOKEN, {
       // Next.js: cache for 1 hour, revalidate in background
       next: { revalidate: 3600 },
     });
     if (!res.ok) {
       if (res.status === 404) return null;
-      console.warn(
-        `[StatsBomb] fetch ${path}: ${res.status} ${res.statusText}`,
-      );
+      logServerError("statsbomb_dataset_response", { status: res.status });
       return null;
     }
     return (await res.json()) as T;
-  } catch (err) {
-    console.warn(`[StatsBomb] fetch error ${path}:`, err);
+  } catch {
+    logServerError("statsbomb_dataset_failed", { status: 503 });
     return null;
   }
 }
@@ -249,9 +237,7 @@ async function hfListDir(
   if (!HF_TOKEN) return [];
   try {
     const url = `${HF_API_URL}/${subpath}`;
-    const res = await fetch(url, {
-      headers: hfHeaders(),
-      signal: AbortSignal.timeout(5000),
+    const res = await fetchHuggingFaceDataset(url, HF_TOKEN, {
       next: { revalidate: 3600 },
     });
     if (!res.ok) return [];
@@ -278,7 +264,7 @@ export async function readStatsBombEvents(
     try {
       const response = await fetch(
         `https://raw.githubusercontent.com/hudl/open-data/${xgModelInfo.revision}/data/events/${matchId}.json`,
-        { cache: "no-store", signal: AbortSignal.timeout(5000) },
+        { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000) },
       );
       if (response.ok) data = await response.json() as StatsBombEvent[];
     } catch {

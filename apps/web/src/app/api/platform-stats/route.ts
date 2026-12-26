@@ -1,17 +1,22 @@
 import { NextResponse } from 'next/server'
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentSession } from '@/lib/auth'
+import { hasAdminMfa } from '@/lib/admin-mfa'
 import prisma from '@app/database/src/client'
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' }
 
 export async function GET() {
   try {
-    const user = await getCurrentUser()
+    const session = await getCurrentSession()
+    const user = session?.user
     if (!user || user.role !== 'ADMIN') {
       return NextResponse.json({ error: user ? 'Forbidden' : 'Unauthorized' }, {
         status: user ? 403 : 401,
         headers: privateHeaders,
       })
+    }
+    if (!await hasAdminMfa(session.sessionId, user.id)) {
+      return NextResponse.json({ error: 'Authenticator verification required' }, { status: 403, headers: privateHeaders })
     }
 
     const [matchCount, playerCount, finishedCount, leagueCount] = await Promise.all([

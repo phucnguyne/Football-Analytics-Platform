@@ -64,7 +64,7 @@ async function request<T>(
     })
     if (!response.ok) return []
     const body = await response.json() as ApiFootballResponse<unknown>
-    return body.response ?? []
+    return Array.isArray(body?.response) && body.response.length <= 500 ? body.response : []
   }
   // Callers with their own abort signal retain independent cancellation.
   const rows = signal ? await load() : await shareInFlight(pendingProviderRequests, `${revalidate}:${url.href}`, load)

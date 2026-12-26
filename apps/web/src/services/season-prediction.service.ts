@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchProvider as fetchBudgetedProvider } from '@/lib/provider-timing'
 import { env } from "@/lib/env";
 import { fitPremierLeaguePoisson, FORM_HALF_LIFE_DAYS, PRIOR_MATCHES, type ScoredLeagueFixture } from "@/lib/epl-poisson";
 
@@ -35,8 +36,9 @@ interface TeamStats {
 }
 
 async function fetchProvider<T>(endpoint: string): Promise<T> {
-  const response = await fetch(`${env.FOOTBALL_DATA_API_URL}${endpoint}`, {
-    redirect: "error",    headers: { "X-Auth-Token": env.FOOTBALL_DATA_API_KEY },
+  const response = await fetchBudgetedProvider(`${env.FOOTBALL_DATA_API_URL}${endpoint}`, {
+    redirect: 'error',
+    headers: { "X-Auth-Token": env.FOOTBALL_DATA_API_KEY },
     next: { revalidate: 300 },
   });
 

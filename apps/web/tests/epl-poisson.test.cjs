@@ -1,3 +1,4 @@
+jest.mock('@/lib/request-budget', () => ({ reserveProviderRequest: async () => true }))
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/env', () => ({ env: { FOOTBALL_DATA_API_URL: 'https://example.test' } }))
 

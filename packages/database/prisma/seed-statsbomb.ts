@@ -22,6 +22,8 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env.local') })
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
+import { fetchHuggingFaceDataset } from '../src/hugging-face-download'
+
 const HF_BASE = 'https://huggingface.co/datasets/phucnguyne/statsbomb-open-data/resolve/main/data'
 
 /** Premier League (StatsBomb competition ID) */
@@ -36,13 +38,8 @@ const HF_TOKEN = process.env.HF_TOKEN
 
 async function hfFetch<T>(urlPath: string): Promise<T | null> {
   const url = `${HF_BASE}/${urlPath}`
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  }
-  if (HF_TOKEN) headers['Authorization'] = `Bearer ${HF_TOKEN}`
-
   try {
-    const res = await fetch(url, { headers })
+    const res = await fetchHuggingFaceDataset(url, HF_TOKEN)
     if (!res.ok) {
       if (res.status === 404) {
         console.warn(`  [404] Not found: ${url}`)
@@ -52,8 +49,8 @@ async function hfFetch<T>(urlPath: string): Promise<T | null> {
       return null
     }
     return (await res.json()) as T
-  } catch (err) {
-    console.error(`  [ERR] Network error fetching ${url}:`, err)
+  } catch {
+    console.error("StatsBomb dataset request failed")
     return null
   }
 }

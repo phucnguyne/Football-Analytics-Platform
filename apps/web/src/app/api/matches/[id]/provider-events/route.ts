@@ -1,8 +1,8 @@
+import { logServerError } from '@/lib/server-logger'
 import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { isHistoricalEventMatch, matchCoverageCounts, readMatchCoverage } from '@app/database/src/match-coverage'
-import { saveMatchCoverage } from '@app/database/src/save-match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { linkSavedLineups } from '@/lib/lineup-profiles'
 
@@ -27,10 +27,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     // Keep the open-data archive usable for fixtures imported before coverage was stored.
     if (match.status === 'FINISHED' && isHistoricalEventMatch(match.rawData) && (!fields.events || !fields.lineups)) {
       const historical = await loadStatsBombCoverage(match)
-      if (Object.keys(historical).length) {
-        await saveMatchCoverage(prisma, match, historical, true).catch(() => 0)
-        saved = { ...historical, ...saved }
-      }
+      saved = { ...historical, ...saved }
     }
 
     const events = saved.events?.values ?? []
@@ -44,8 +41,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       headers: { 'Cache-Control': available && match.status === 'FINISHED'
         ? 'public, s-maxage=60, stale-while-revalidate=300' : 'no-store' },
     })
-  } catch (error) {
-    console.error('Error loading supplemental match details:', error)
+  } catch {
+    logServerError('match_provider_events_failed', { status: 500 })
     return NextResponse.json({ error: 'supplemental details could not be loaded' }, { status: 503 })
   }
 }

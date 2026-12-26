@@ -34,6 +34,7 @@ const { highlightlyCoverage } = require('@app/database/src/highlightly-match-det
 const { apiFootballCoverage } = require('@app/database/src/api-football-match-details')
 const { matchesPitchFixture, pitchApiEvents, pitchApiLineups } = require('@app/database/src/pitch-api-match-details')
 const { normalizePitchNetworks, normalizePitchShots, enrichBookingPlayers } = require('@app/database/src/pitch-api-analytics')
+const { enrichSoccerdataApiBookings } = require('@app/database/src/soccerdataapi-bookings')
 
 const homeTeam = { id: 1, name: 'Manchester United FC' }
 const awayTeam = { id: 2, name: 'Brentford FC' }
@@ -43,6 +44,41 @@ const match = {
   homeTeam, awayTeam, score: null, league: { id: 2021, name: 'Premier League' },
   winProbHome: null, events: [], lineups: [],
 }
+
+test('SoccerDataAPI distinguishes named player bookings from a separately reported card recipient', () => {
+  const fixture = { ...match, score: { homeTeamGoals: 1, awayTeamGoals: 0 } }
+  const booking = { eventType: 'booking', team: homeTeam, minute: 90, injuryTime: 3, card: 'YELLOW_CARD', player: null }
+  const named = { ...booking, injuryTime: 2, player: { id: 10, name: 'Alex Player' } }
+  const card = (id, name, minute = '90') => ({ event_type: 'yellow_card', team: 'home', event_minute: minute, player: { id, name } })
+  const provider = {
+    id: 31, date: '19/10/2024', time: '14:00', status: 'finished',
+    teams: { home: { name: 'Manchester United' }, away: { name: 'Brentford' } },
+    goals: { home_ft_goals: 1, away_ft_goals: 0 }, events: [card(10, 'A. Player'), card(11, 'C. Coach')],
+  }
+  const result = enrichSoccerdataApiBookings(fixture, provider, [named, booking])
+  expect(result[0]).toBe(named)
+  expect(result[1]).toMatchObject({ player: null, minute: 90, injuryTime: 3,
+    bookingRecipient: { source: 'soccerdataapi', sourceId: 11, name: 'C. Coach', minute: 90, injuryTime: null } })
+  expect(enrichSoccerdataApiBookings(fixture, provider, result)).toEqual(result)
+  expect(enrichSoccerdataApiBookings(fixture, { ...provider, events: [...provider.events, card(12, 'D. Other')] }, [named, booking])).toEqual([named, booking])
+  expect(enrichSoccerdataApiBookings(fixture, { ...provider, goals: { home_ft_goals: 0, away_ft_goals: 0 } }, [named, booking])).toEqual([named, booking])
+  expect(enrichSoccerdataApiBookings(fixture, { ...provider, events: [card(11, 'C. Coach', '87')] }, [booking])).toEqual([booking])
+})
+
+test('a separately verified coach booking resolves a provider minute discrepancy only for the matching fixture', () => {
+  const fixture = { id: 560659, utcDate: new Date('2026-11-29T14:05:00Z'),
+    homeTeam: { id: 397, name: 'Brighton & Hove Albion FC' }, awayTeam: { id: 67, name: 'Newcastle United FC' },
+    score: { homeTeamGoals: 0, awayTeamGoals: 1 } }
+  const event = { eventType: 'booking', team: fixture.homeTeam, minute: 61, injuryTime: null, card: 'YELLOW_CARD', player: null }
+  const provider = { id: 990111, date: '29/11/2026', time: '14:05', status: 'finished',
+    teams: { home: { name: 'Brighton & Hove Albion' }, away: { name: 'Newcastle United' } },
+    goals: { home_ft_goals: 0, away_ft_goals: 1 }, events: [
+      { event_type: 'yellow_card', team: 'home', event_minute: '58', player: { id: 203564, name: 'F. Hurzeler' } },
+    ] }
+  expect(enrichSoccerdataApiBookings(fixture, provider, [event])[0]).toMatchObject({ player: null, minute: 61,
+    bookingRecipient: { name: 'Fabian Hürzeler', minute: 58, evidenceUrl: expect.stringContaining('fotmob.com') } })
+  expect(enrichSoccerdataApiBookings({ ...fixture, id: 123 }, provider, [event])).toEqual([event])
+})
 
 test('PitchAPI networks retain inferred links when a receiving player has no recorded location', () => {
   const remote = { id: 'm_example', home_team: { id: 't_home', name: 'Manchester United' }, away_team: { id: 't_away', name: 'Brentford' } }
@@ -90,6 +126,25 @@ test('match stats use independently verified shot totals only when they agree wi
   const request = new Request('http://localhost')
   expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 1, away: 0 }, shotSource: 'pitch-api', alternativeShotTotals: { source: 'highlightly', home: 2, away: 0 } })
   expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 2, away: 0 }, source: 'highlightly' })
+})
+
+test('a fixture-specific published shot total retains the differing original provider total', async () => {
+  const fixture = { ...match, id: 560562, status: 'FINISHED', utcDate: new Date('2026-09-05T14:00:00Z'),
+    homeTeam: { id: 351, name: 'Nottingham Forest FC' }, awayTeam: { id: 73, name: 'Tottenham Hotspur FC' },
+    score: { homeTeamGoals: 0, awayTeamGoals: 0 }, statistics: [] }
+  const fingerprint = fixtureFingerprint(fixture)
+  const shots = [351, 73].flatMap(teamId => Array.from({ length: 12 }, (_, index) => ({ id: `${teamId}-${index}`, teamId, playerId: 1, xG: 0.1 })))
+  const coverage = { statistics: { source: 'football-data.co.uk', values: { shots: { home: 12, away: 11 } } },
+    pitchApiShots: { source: 'pitch-api-shots', fingerprint, values: shots },
+    pitchApiShotTotals: { fingerprint, values: { home: 12, away: 11 } } }
+  const rawData = { id: fixture.id, [MATCH_COVERAGE_KEY]: coverage }
+  const request = new Request('http://localhost')
+  const context = { params: Promise.resolve({ id: String(fixture.id) }) }
+  prisma.match.findUnique.mockResolvedValueOnce({ ...fixture, rawData })
+    .mockResolvedValueOnce({ ...fixture, rawData, score: { homeTeamGoals: 1, awayTeamGoals: 0 } })
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 12, away: 12 }, shotSource: 'stats-perform-report',
+    shotSourceUrl: expect.stringContaining('soccernews.com'), alternativeShotTotals: { source: 'football-data.co.uk', home: 12, away: 11 } })
+  expect(await (await statsRoute.GET(request, context)).json()).toMatchObject({ shots: { home: 12, away: 11 } })
 })
 
 test('verified shot coordinates keep provider xG separate and are skipped after a score correction', async () => {

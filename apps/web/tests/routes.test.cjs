@@ -1,3 +1,4 @@
+jest.mock('@/lib/request-budget', () => ({ reserveProviderRequest: async () => true }))
 const { NextRequest } = require('next/server')
 
 jest.mock('server-only', () => ({}), { virtual: true })
@@ -236,7 +237,7 @@ test('persons route trims input, limits result counts, and retains its cache pol
   expect(searchPlayers).toHaveBeenCalledWith({ query: 'Son', limit: 50, teamId: undefined })
 })
 
-test('player comparison keeps database errors in the server log', async () => {
+test('player comparison logs a correlation ID and omits raw database errors', async () => {
   const error = new Error('The column player_stats.dataSource does not exist')
   const log = jest.spyOn(console, 'error').mockImplementation(() => {})
   prisma.player.findUnique.mockRejectedValue(error)
@@ -244,7 +245,8 @@ test('player comparison keeps database errors in the server log', async () => {
     const response = await compare.GET(request('/api/persons/compare?p1=1&p2=2'))
     expect(response.status).toBe(502)
     expect(await response.json()).toEqual({ error: 'Unable to compare players' })
-    expect(log).toHaveBeenCalledWith('Error comparing players:', error)
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ event: 'player_compare_failed', status: 502, requestId: expect.any(String) })
+    expect(log.mock.calls[0][0]).not.toContain(error.message)
   } finally {
     log.mockRestore()
   }

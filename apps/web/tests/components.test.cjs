@@ -95,7 +95,7 @@ test('header search opens a named, focus-managed dialog and renders linked resul
 })
 
 test('player photos fall back to the API, then initials, and retry when the source changes', () => {
-  const player = { playerId: 42, name: 'Example Player', photo: 'https://media.example.test/player.jpg', className: 'h-8 w-8' }
+  const player = { playerId: 42, name: 'Example Player', photo: 'https://media.api-sports.io/football/players/42.png', className: 'h-8 w-8' }
   const fallbackUrl = new URL('/api/persons/42/photo', window.location.origin).href
   const view = render(React.createElement(PlayerPhoto, player))
   expect(screen.getByRole('img', { name: player.name })).toHaveAttribute('src', player.photo)

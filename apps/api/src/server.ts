@@ -8,7 +8,10 @@ import { env } from "./lib/env.js";
 
 async function buildServer() {
   const app = Fastify({
+    bodyLimit: 16_384,
+    requestTimeout: 15_000,
     logger: {
+      serializers: { req: (request) => ({ method: request.method, path: request.url?.split('?')[0] }) },
       transport:
         env.NODE_ENV === "development"
           ? { target: "pino-pretty", options: { colorize: true } }

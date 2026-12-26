@@ -9,6 +9,7 @@ import { emptyStringToUndefined, httpOrigin, env as sharedEnv } from "@app/confi
 const realtimeEnvSchema = z
   .object({
     REALTIME_PORT: z.coerce.number().int().positive().default(3001),
+    REALTIME_MAX_CONNECTIONS: z.coerce.number().int().min(1).max(10_000).default(1000),
 
     // URL of the Next.js app — used for CORS allow-list
     NEXT_PUBLIC_APP_URL: httpOrigin.default("http://localhost:3000"),
@@ -48,6 +49,7 @@ const realtimeEnvSchema = z
 function parseEnv() {
   const result = realtimeEnvSchema.safeParse({
     REALTIME_PORT: emptyStringToUndefined(process.env.REALTIME_PORT),
+    REALTIME_MAX_CONNECTIONS: emptyStringToUndefined(process.env.REALTIME_MAX_CONNECTIONS),
     NEXT_PUBLIC_APP_URL: emptyStringToUndefined(
       process.env.NEXT_PUBLIC_APP_URL,
     ),
@@ -71,6 +73,7 @@ function parseEnv() {
   return {
     DATABASE_URL: sharedEnv.DATABASE_URL,
     port: result.data.REALTIME_PORT,
+    maxConnections: result.data.REALTIME_MAX_CONNECTIONS,
     webUrl: result.data.NEXT_PUBLIC_APP_URL,
     redisUrl: result.data.REDIS_URL ?? "",
     internalServiceSecret: result.data.INTERNAL_SERVICE_SECRET,

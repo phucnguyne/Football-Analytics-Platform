@@ -1,3 +1,6 @@
+import { logServerError } from '@/lib/server-logger'
+import { fetchProvider } from '@/lib/provider-timing'
+import { footballDataCompetition, isPremierLeaguePayload } from '@app/database/src/football-data-payload'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { env } from '@/lib/env'
@@ -37,10 +40,11 @@ export async function GET(
   }
 
   try {
-    const response = await fetch(
+    const response = await fetchProvider(
       `${env.FOOTBALL_DATA_API_URL}/competitions/${competition.code}`,
       {
-        redirect: "error",        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
+        redirect: 'error',
+        headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
         next: { revalidate: 21600 },
       },
     )
@@ -51,13 +55,9 @@ export async function GET(
       )
     }
 
-    const data = await response.json()
-    const availableSeasons = (data.seasons ?? [])
-      .filter((season: { startDate?: string; endDate?: string }) => season.startDate && season.endDate)
-      .map((season: {
-        startDate: string
-        endDate: string
-      }) => {
+    const data = footballDataCompetition.safeParse(await response.json())
+    if (!data.success || !isPremierLeaguePayload(data.data)) return NextResponse.json({ error: 'Unexpected seasons from provider' }, { status: 502 })
+    const availableSeasons = data.data.seasons.map((season) => {
         const year = new Date(season.startDate).getUTCFullYear()
         const now = new Date()
         const isCurrent = new Date(season.startDate) <= now && now <= new Date(season.endDate)
@@ -83,8 +83,8 @@ export async function GET(
         },
       },
     )
-  } catch (error) {
-    console.error('Error fetching competition seasons:', error)
+  } catch {
+    logServerError('competition_seasons_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { NextRequest, NextResponse } from "next/server";
 import { searchPlayers } from "@/services/player.service";
 import { getCompetition } from "@/lib/competition-seasons";
@@ -41,8 +42,8 @@ export async function GET(req: NextRequest) {
       status: result.status,
       headers: result.cache ? { "Cache-Control": cacheControl[result.cache] } : undefined,
     });
-  } catch (error) {
-    console.error("Error querying players:", error);
+  } catch {
+    logServerError('player_list_failed', { status: 500 });
     return NextResponse.json({ error: "internal error" }, { status: 500 });
   }
 }

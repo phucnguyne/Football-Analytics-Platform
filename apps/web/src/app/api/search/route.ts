@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { premierLeagueMatchWhere, premierLeagueTeamWhere } from '@/lib/competition-seasons'
 import { measureProviderCalls } from '@/lib/provider-timing'
 import { NextRequest, NextResponse } from 'next/server'
@@ -81,8 +82,8 @@ async function load(request: NextRequest) {
     return NextResponse.json(results, {
       headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
     })
-  } catch (error) {
-    console.error('Search failed:', error)
+  } catch {
+    logServerError('search_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

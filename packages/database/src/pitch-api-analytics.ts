@@ -1,4 +1,4 @@
-import { fixtureFingerprint, sameTeam, type CoverageEvent, type CoverageFixture, type CoveragePassingNetwork, type CoverageShot, type CoverageTacticalMetrics, type RecordedShots } from './match-coverage'
+import { fixtureFingerprint, hasBookingRecipient, sameTeam, type CoverageEvent, type CoverageFixture, type CoveragePassingNetwork, type CoverageShot, type CoverageTacticalMetrics, type RecordedShots } from './match-coverage'
 import type { PitchFixture, PitchTeam } from './pitch-api-match-details'
 
 type PitchPlayer = { id: string; name: string; shirt_number?: number | null }
@@ -129,7 +129,7 @@ function bookingKey(event: CoverageEvent) {
 export function enrichBookingPlayers(events: CoverageEvent[], incoming: CoverageEvent[]) {
   return events.map(event => {
     const key = bookingKey(event)
-    if (!key || event.player?.name) return event
+    if (!key || hasBookingRecipient(event)) return event
     const matches = incoming.filter(row => bookingKey(row) === key)
     if (matches.length !== 1 || !matches[0].player?.name || events.filter(row => bookingKey(row) === key).length !== 1) return event
     return { ...event, player: matches[0].player, playerSource: 'pitch-api' as const }

@@ -5,10 +5,11 @@ import { parse } from 'dotenv'
 import { archiveDivision, archiveUrl, parseFootballResultsCsv, verifiedArchiveStatistics } from '../src/football-results-archive'
 import { ApiFootballPlanError, apiFootballCoverage, apiFootballMatchClient, matchesApiFootballFixture } from '../src/api-football-match-details'
 import { highlightlyClient, highlightlyCoverage, highlightlyLeagueName, matchesHighlightlyFixture, type HighlightlyMatch } from '../src/highlightly-match-details'
-import { fixtureFingerprint, matchCoverageCounts, readMatchCoverage, type MatchCoverage, type HighlightlyFixtureLink } from '../src/match-coverage'
+import { fixtureFingerprint, hasBookingRecipient, matchCoverageCounts, readMatchCoverage, type CoverageEvent, type MatchCoverage, type HighlightlyFixtureLink } from '../src/match-coverage'
 import { saveMatchCoverage } from '../src/save-match-coverage'
 import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
 import { matchesPitchFixture, pitchApiClient, pitchApiEvents, pitchApiLineups, type PitchEvents, type PitchLineups } from '../src/pitch-api-match-details'
+import { enrichSoccerdataApiBookings, matchesSoccerdataApiFixture, soccerdataApiFixtures } from '../src/soccerdataapi-bookings'
 
 const argument = (name: string) => process.argv.find((value) => value.startsWith(`--${name}=`))?.slice(name.length + 3)
 const source = argument('source') ?? 'archive'
@@ -47,7 +48,21 @@ function mergeCoverage(previous: MatchCoverage, incoming: MatchCoverage) {
       delete result.lineups
     }
   }
-  if (previous.events && incoming.events && previous.events.values.length > incoming.events.values.length) delete result.events
+  if (previous.events && incoming.events) {
+    if (previous.events.values.length > incoming.events.values.length) delete result.events
+    else {
+      const sameBooking = (a: CoverageEvent, b: CoverageEvent) =>
+        a.eventType === 'booking' && b.eventType === 'booking' && a.team.id === b.team.id &&
+        a.card === b.card && a.minute === b.minute && a.injuryTime === b.injuryTime
+      const values = incoming.events.values.map(event => {
+        if (event.eventType !== 'booking' || hasBookingRecipient(event)) return event
+        const matches = previous.events!.values.filter(row => row.bookingRecipient && sameBooking(row, event))
+        const pending = incoming.events!.values.filter(row => !hasBookingRecipient(row) && sameBooking(row, event))
+        return matches.length === 1 && pending.length === 1 ? { ...event, bookingRecipient: matches[0].bookingRecipient } : event
+      })
+      result.events = { ...incoming.events, values }
+    }
+  }
   if (previous.statistics && incoming.statistics &&
     Object.keys(previous.statistics.values).length > Object.keys(incoming.statistics.values).length) delete result.statistics
   if (previous.statistics && incoming.statistics && previous.statistics.source === incoming.statistics.source) {
@@ -77,6 +92,8 @@ async function runCycle() {
   if (source === 'highlightly' && !key) throw new Error('HIGHLIGHTLY_API_KEY is required for Highlightly')
   const pitchKey = process.env.PITCH_API_KEY?.trim()
   if (source === 'pitch-api' && !pitchKey) throw new Error('PITCH_API_KEY is required for PitchAPI')
+  const soccerdataKey = process.env.SOCCER_DATA_API_KEY?.trim()
+  if (source === 'soccerdataapi-bookings' && !soccerdataKey) throw new Error('SOCCER_DATA_API_KEY is required for SoccerDataAPI')
   const scheduledRunId = write && source === 'highlightly' && process.env.GITHUB_EVENT_NAME === 'schedule'
     ? process.env.GITHUB_RUN_ID : undefined
 
@@ -98,12 +115,14 @@ async function runCycle() {
     const age = now - +fixture.utcDate
     if (recentHours !== undefined && age > recentHours * HOUR) continue
     const saved = readMatchCoverage(fixture.rawData)
+    if (source === 'soccerdataapi-bookings' && !saved.events?.values.some(event => event.eventType === 'booking' && !hasBookingRecipient(event))) continue
     const fields = matchCoverageCounts(saved)
-    const covered = source === 'archive' ? fields.statistics && (!extended || hasCards(saved))
+    const covered = source === 'soccerdataapi-bookings' ? false
+      : source === 'archive' ? fields.statistics && (!extended || hasCards(saved))
       : source === 'pitch-api' ? fields.events && fields.lineups && (!extended || hasBench(saved))
       : fields.statistics && fields.events && fields.lineups && (!extended || (hasBench(saved) && hasCards(saved)))
     const retryInterval = age < 24 * HOUR ? 30 * 60_000 : 12 * HOUR
-    const checkedRecently = source !== 'archive' && now - Date.parse(saved[checkedKey] ?? '') < retryInterval
+    const checkedRecently = source !== 'archive' && source !== 'soccerdataapi-bookings' && now - Date.parse(saved[checkedKey] ?? '') < retryInterval
     if (!fixture.season || (!matchId && (covered || (checkedRecently && !retryIncomplete)))) continue
     const group = `${fixture.league.name}:${fixture.season.year}`
     const rows = groups.get(group) ?? []
@@ -149,7 +168,29 @@ async function runCycle() {
       const season = group.season!.year
       const division = archiveDivision(group.league.name)
       const before = enriched.size
-      if (source === 'archive') {
+      if (source === 'soccerdataapi-bookings' && soccerdataKey) {
+        const catalogue = await soccerdataApiFixtures(soccerdataKey, season, requests.request)
+        for (const fixture of rows) {
+          const candidates = catalogue.filter(row => matchesSoccerdataApiFixture(fixture, row))
+          if (candidates.length !== 1) continue
+          const reconcile = (previous: MatchCoverage) => {
+            if (!previous.events) return null
+            const values = enrichSoccerdataApiBookings(fixture, candidates[0], previous.events.values)
+            const named = values.filter((event, index) => event !== previous.events!.values[index]).length
+            return named ? { events: { ...previous.events, values }, named } : null
+          }
+          const result = write ? await db.$transaction(async tx => {
+            const [row] = await tx.$queryRaw<{ rawData: unknown }[]>`SELECT "rawData" FROM matches WHERE id = ${fixture.id} FOR UPDATE`
+            const change = reconcile(readMatchCoverage(row?.rawData))
+            if (!change || !await saveMatchCoverage(tx, fixture, { events: change.events })) return null
+            return change
+          }) : reconcile(savedById.get(fixture.id) ?? {})
+          if (!result) continue
+          savedById.set(fixture.id, { ...savedById.get(fixture.id), events: result.events })
+          enriched.add(fixture.id)
+          console.log(JSON.stringify({ matchId: fixture.id, namedBookings: result.named }))
+        }
+      } else if (source === 'archive') {
         if (!division) continue
         const response = await fetch(archiveUrl(season, division), { signal: AbortSignal.timeout(12_000), redirect: 'error' }).catch(() => null)
         if (!response?.ok) continue
@@ -374,14 +415,14 @@ async function runCycle() {
 }
 
 async function run() {
-  if (!['archive', 'highlightly', 'api-football', 'pitch-api'].includes(source) ||
+  if (!['archive', 'highlightly', 'api-football', 'pitch-api', 'soccerdataapi-bookings'].includes(source) ||
     (source === 'pitch-api' && league !== undefined && league.toLowerCase() !== 'premier league') ||
     (year !== undefined && (!Number.isInteger(year) || year < 1992)) ||
     (matchId !== undefined && (!Number.isSafeInteger(matchId) || matchId < 1)) ||
     (matchday !== undefined && (!Number.isSafeInteger(matchday) || matchday < 1)) ||
     (recentHours !== undefined && (!Number.isSafeInteger(recentHours) || recentHours < 1)) ||
     !Number.isInteger(budget) || budget < 1 || (watch && !write)) {
-    throw new Error('Use --source=archive|highlightly|api-football|pitch-api, optional --match, --matchday, --league, --season, --current-season, --latest-first, --recent-hours, --retry-incomplete, --requests, --write, --watch (with --write)')
+    throw new Error('Use --source=archive|highlightly|api-football|pitch-api|soccerdataapi-bookings, optional --match, --matchday, --league, --season, --current-season, --latest-first, --recent-hours, --retry-incomplete, --requests, --write, --watch (with --write)')
   }
   do {
     let delay = HOUR

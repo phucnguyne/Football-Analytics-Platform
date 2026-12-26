@@ -10,6 +10,14 @@ export type MatchCards = Pick<MatchStatValues, 'yellowCards' | 'redCards'>
 export type CoverageTeam = { id: number; name: string; shortName?: string }
 export type CoveragePlayerId = number | string
 export type CoveragePlayer = { id: CoveragePlayerId; name: string; shirtNumber?: number | null; position?: string | null }
+export type CoverageBookingRecipient = {
+  source: 'soccerdataapi'
+  sourceId: number
+  name: string
+  minute: number
+  injuryTime: number | null
+  evidenceUrl?: string
+}
 export type CoverageEvent = {
   eventType: 'goal' | 'booking' | 'sub'
   minute: number
@@ -23,6 +31,11 @@ export type CoverageEvent = {
   playerIn?: CoveragePlayer | null
   playerOut?: CoveragePlayer | null
   playerSource?: 'pitch-api'
+  bookingRecipient?: CoverageBookingRecipient
+}
+
+export function hasBookingRecipient(event: CoverageEvent) {
+  return !!(event.player?.name || event.bookingRecipient?.name)
 }
 export type CoverageBenchPlayer = Omit<CoveragePlayer, 'id'> & { id?: CoveragePlayerId }
 export type CoverageLineup = { teamId: number; formation?: string; players: CoveragePlayer[]; bench?: CoverageBenchPlayer[] }
@@ -203,6 +216,24 @@ export function selectVerifiedShots(fixture: CoverageFixture & { rawData: unknow
   } else if (pitch.values.length + (pitch.ownGoalsExcluded?.home ?? 0) + (pitch.ownGoalsExcluded?.away ?? 0) < original.values.length) return original
   const missing = (shots: RecordedShots) => shots.values.filter(shot => shot.playerId === null || shot.xG === null).length
   return missing(pitch) < missing(original) ? pitch : original
+}
+
+// Published match reports corroborate the recorded shot maps for these two
+// fixtures. The provider aggregate totals stay available as alternative data.
+const reportedShotTotals = [
+  { matchId: 560562, fingerprint: '2026-09-05T14:00:00.000Z:351:73:0:0', values: { home: 12, away: 12 },
+    source: 'stats-perform-report', url: 'https://www.soccernews.com/de-zerbi-confident-goals-will-come-at-spurs-despite-city-ground-blank/404398/' },
+  { matchId: 560686, fingerprint: '2026-12-12T15:00:00.000Z:349:67:0:3', values: { home: 14, away: 12 },
+    source: 'statsbench', url: 'https://blog.statsbench.com/ipswich-town-vs-newcastle-united-prediction-props-2026-12-12/' },
+]
+
+export function readCorroboratedShotTotals(fixture: CoverageFixture & { rawData: unknown }) {
+  const report = reportedShotTotals.find(row => row.matchId === fixture.id && row.fingerprint === fixtureFingerprint(fixture))
+  if (!report) return undefined
+  const shots = selectVerifiedShots(fixture)?.values
+  if (!shots || shots.filter(shot => shot.teamId === fixture.homeTeam.id).length !== report.values.home ||
+      shots.filter(shot => shot.teamId === fixture.awayTeam.id).length !== report.values.away) return undefined
+  return report
 }
 
 export function isHistoricalEventMatch(raw: unknown): boolean {

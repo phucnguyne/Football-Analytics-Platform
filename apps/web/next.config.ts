@@ -50,11 +50,12 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(process.cwd(), "../../"),
 
   images: {
+    maximumRedirects: 0,
+    maximumResponseBody: 5_000_000,
     remotePatterns: [
-      { protocol: "https", hostname: "**.thesportsdb.com" },
-      { protocol: "https", hostname: "**.football-data.org" },
-      { protocol: "https", hostname: "crests.football-data.org" },
-      { protocol: "https", hostname: "cdn.pitchapi.dev", pathname: "/images/players/**" },
+      { protocol: "https", hostname: "crests.football-data.org", port: "", search: "" },
+      { protocol: "https", hostname: "images.football-data.org", port: "", search: "" },
+      { protocol: "https", hostname: "cdn.pitchapi.dev", port: "", pathname: "/images/players/**", search: "" },
     ],
   },
 };

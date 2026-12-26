@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchProvider } from '@/lib/provider-timing'
 import prisma from "@app/database/src/client";
 import { Prisma } from "@app/database";
 import {
@@ -22,6 +23,7 @@ import {
 } from "@/lib/api-football";
 import type { FootballDataPerson, FootballDataTeam, FootballDataTeamDetail } from "@/types/TypesBarrel";
 import { MATCH_COVERAGE_KEY, readMatchCoverage } from "@app/database/src/match-coverage";
+import { footballDataTeam, footballDataTeamList, isPremierLeaguePayload } from '@app/database/src/football-data-payload';
 
 type PlayerSearchHit = {
   id: number;
@@ -40,22 +42,24 @@ type PlayerSearchResult =
 
 async function fetchOfficialTeam(teamId: number) {
   try {
-    const response = await fetch(`${env.FOOTBALL_DATA_API_URL}/teams/${teamId}`, {
+    const response = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/teams/${teamId}`, {
       redirect: "error",
       headers: { "X-Auth-Token": env.FOOTBALL_DATA_API_KEY },
       next: { revalidate: 3600 },
       signal: AbortSignal.timeout(5000),
     });
-    return {
-      team: response.ok ? (await response.json() as FootballDataTeamDetail) : null,
-      status: response.status,
-    };
+    if (!response.ok) return { team: null, status: response.status };
+    const result = footballDataTeam.safeParse(await response.json());
+    if (!result.success || result.data.id !== teamId) return { team: null, status: 502 };
+    const { id, name, shortName, crest, runningCompetitions, squad, players } = result.data;
+    return { team: { id, name, shortName: shortName ?? undefined, crest, runningCompetitions,
+      squad: squad ?? undefined, players: players ?? undefined }, status: response.status };
   } catch {
     return { team: null, status: 503 };
   }
 }
 
-function officialSquad(team: FootballDataTeamDetail | null) {
+function officialSquad(team: Pick<FootballDataTeamDetail, 'squad' | 'players'> | null) {
   const squad = team?.squad;
   const players = Array.isArray(squad) && squad.length ? squad : team?.players;
   return Array.isArray(players) ? players.filter((player) =>
@@ -102,13 +106,11 @@ async function recordedShirtNumbers(teamId: number, roster: ReadonlyArray<{ id: 
 }
 
 async function searchTeamPlayers(teamId: number, query: string, limit: number, position?: PlayerPositionFilter): Promise<PlayerSearchResult> {
-  const [localTeam, official] = await Promise.all([
-    prisma.team.findUnique({
-      where: { id: teamId, ...currentPremierLeagueTeamWhere },
-      select: { id: true, name: true, shortName: true, crest: true },
-    }),
-    fetchOfficialTeam(teamId),
-  ]);
+  const localTeam = await prisma.team.findUnique({
+    where: { id: teamId, ...currentPremierLeagueTeamWhere },
+    select: { id: true, name: true, shortName: true, crest: true, profileFetchedAt: true },
+  });
+  const official = localTeam?.profileFetchedAt ? { team: null, status: 200 } : await fetchOfficialTeam(teamId);
 
   const officialTeam = official.team && (isPremierLeagueClub(official.team) ||
     (localTeam && !official.team.runningCompetitions?.length)) ? official.team : null;
@@ -241,21 +243,23 @@ async function findPlayerIds(name: string, limit: number, competition?: Competit
 
 async function searchOfficialCompetition(competition: Competition, query: string, limit: number, position?: PlayerPositionFilter): Promise<PlayerSearchResult> {
   try {
-    const response = await fetch(`${env.FOOTBALL_DATA_API_URL}/competitions/${competition.code}/teams`, {
+    const response = await fetchProvider(`${env.FOOTBALL_DATA_API_URL}/competitions/${competition.code}/teams`, {
       redirect: 'error', headers: { 'X-Auth-Token': env.FOOTBALL_DATA_API_KEY },
       next: { revalidate: 3600 }, signal: AbortSignal.timeout(5000),
     });
     if (response.ok) {
-      const { teams } = await response.json() as { teams?: FootballDataTeamDetail[] };
+      const parsed = footballDataTeamList.safeParse(await response.json());
+      if (!parsed.success || (parsed.data.competition && !isPremierLeaguePayload(parsed.data.competition))) {
+        return { data: { error: 'Unexpected team list from provider' }, status: 502 };
+      }
       const hits = new Map<number, PlayerSearchHit>();
-      for (const { id, name, shortName, crest, ...club } of teams ?? []) {
-        if (!Number.isSafeInteger(id) || id <= 0 || !name) continue;
-        for (const player of officialSquad({ id, name, ...club })) {
+      for (const { id, name, shortName, crest, squad, players } of parsed.data.teams) {
+        for (const player of officialSquad({ squad: squad ?? undefined, players: players ?? undefined })) {
           hits.set(player.id, {
             id: player.id, name: player.name, position: player.position ?? '',
             positionGroup: playerPositionGroup(player.position, player.section),
             shirtNumber: player.shirtNumber ?? null, photo: player.photo ?? null, nationality: player.nationality,
-            team: { id, name, shortName, crest },
+            team: { id, name, shortName: shortName ?? undefined, crest },
           });
         }
       }

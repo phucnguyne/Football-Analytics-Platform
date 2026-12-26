@@ -1,4 +1,24 @@
 import type { Prisma } from "@app/database";
+import { z } from 'zod'
+import { footballDataReferee } from '@app/database/src/football-data-payload'
+
+const snapshotPlayer = z.object({ id: z.number().int().positive(), name: z.string().min(1).max(200),
+  position: z.string().max(40).nullish(), shirtNumber: z.number().int().min(0).max(999).nullish() })
+const snapshotEvent = z.object({ minute: z.number().int().min(0).max(150), injuryTime: z.number().int().min(0).max(60).nullish(),
+  team: z.object({ id: z.number().int().positive(), name: z.string().max(200).optional() }),
+  type: z.string().max(40).nullish(), card: z.string().max(40).nullish(),
+  player: snapshotPlayer.nullish(), playerIn: snapshotPlayer.nullish(), playerOut: snapshotPlayer.nullish(),
+  scorer: snapshotPlayer.nullish(), assist: snapshotPlayer.nullish(),
+  x: z.number().min(0).max(100).nullish(), y: z.number().min(0).max(100).nullish(), xG: z.number().min(0).max(1).nullish(),
+})
+
+function publicRows<T>(value: unknown, schema: z.ZodType<T>, limit: number): T[] {
+  if (!Array.isArray(value) || value.length > limit) return []
+  return value.flatMap(row => {
+    const result = schema.safeParse(row)
+    return result.success ? [result.data] : []
+  })
+}
 
 // Deliberately minimal response shape: API routes can use Prisma `select` rather
 // than materialising every database column solely to serialize a match response.
@@ -160,11 +180,14 @@ export function toMatchResponse(m: MatchWithIncludes) {
 /** Convert a Prisma Match with full details to the football-data.org single-match shape */
 export function toMatchDetailResponse(m: MatchWithDetails) {
   const base = toMatchResponse(m);
-  const rawData = isRecord(m.rawData) ? m.rawData : {};
-  const providerHomeTeam = isRecord(rawData.homeTeam) ? rawData.homeTeam : {};
-  const providerAwayTeam = isRecord(rawData.awayTeam) ? rawData.awayTeam : {};
-  const providerArray = (value: unknown) =>
-    Array.isArray(value) && value.length > 0 ? value : null;
+  const candidate = isRecord(m.rawData) ? m.rawData : {};
+  const rawData = (candidate.id == null || candidate.id === m.id) &&
+    (candidate.utcDate == null || (typeof candidate.utcDate === 'string' && Date.parse(candidate.utcDate) === +m.utcDate)) ? candidate : {};
+  const providerHomeTeam = isRecord(rawData.homeTeam) && rawData.homeTeam.id === m.homeTeamId ? rawData.homeTeam : {};
+  const providerAwayTeam = isRecord(rawData.awayTeam) && rawData.awayTeam.id === m.awayTeamId ? rawData.awayTeam : {};
+  const eventsFrom = (value: unknown) => publicRows(value, snapshotEvent, 300)
+    .filter(event => event.team.id === m.homeTeamId || event.team.id === m.awayTeamId);
+  const prefer = <T, U>(first: T[], fallback: U[]) => first.length ? first : fallback;
 
   // Build goals from MatchEvents of type GOAL/OWN_GOAL/PENALTY_GOAL
   const storedGoals = m.events
@@ -196,9 +219,9 @@ export function toMatchDetailResponse(m: MatchWithDetails) {
       };
     });
 
-  const goals = providerArray(rawData.goals) ?? storedGoals;
+  const goals = prefer(eventsFrom(rawData.goals), storedGoals);
   // Legacy SHOT rows have no verified provenance; only provider shot data is exposed.
-  const shots = providerArray(rawData.shots) ?? [];
+  const shots = eventsFrom(rawData.shots);
 
   // Build bookings from YELLOW_CARD/SECOND_YELLOW/RED_CARD events
   const storedBookings = m.events
@@ -237,9 +260,8 @@ export function toMatchDetailResponse(m: MatchWithDetails) {
         : null,
     }));
 
-  const bookings = providerArray(rawData.bookings) ?? storedBookings;
-  const substitutions =
-    providerArray(rawData.substitutions) ?? storedSubstitutions;
+  const bookings = prefer(eventsFrom(rawData.bookings), storedBookings);
+  const substitutions = prefer(eventsFrom(rawData.substitutions), storedSubstitutions);
 
   // Build lineups
   const homeLineup = m.lineups
@@ -266,35 +288,31 @@ export function toMatchDetailResponse(m: MatchWithDetails) {
     shots,
     bookings,
     substitutions,
-    venue: typeof rawData.venue === "string" ? rawData.venue : null,
+    venue: typeof rawData.venue === "string" && rawData.venue.length <= 250 ? rawData.venue : null,
     homeTeam: {
-      ...providerHomeTeam,
       ...base.homeTeam,
+      formation: typeof providerHomeTeam.formation === 'string' && /^\d(?:-\d){2,4}$/.test(providerHomeTeam.formation) ? providerHomeTeam.formation : null,
       lineup:
-        providerArray(providerHomeTeam.lineup) ??
-        homeLineup.filter(
+        prefer(publicRows(providerHomeTeam.lineup, snapshotPlayer, 30), homeLineup.filter(
           (l) => m.lineups.find((ml) => ml.playerId === l.id)?.isStarter,
-        ),
+        )),
       bench:
-        providerArray(providerHomeTeam.bench) ??
-        homeLineup.filter(
+        prefer(publicRows(providerHomeTeam.bench, snapshotPlayer, 30), homeLineup.filter(
           (l) => !m.lineups.find((ml) => ml.playerId === l.id)?.isStarter,
-        ),
+        )),
     },
     awayTeam: {
-      ...providerAwayTeam,
       ...base.awayTeam,
+      formation: typeof providerAwayTeam.formation === 'string' && /^\d(?:-\d){2,4}$/.test(providerAwayTeam.formation) ? providerAwayTeam.formation : null,
       lineup:
-        providerArray(providerAwayTeam.lineup) ??
-        awayLineup.filter(
+        prefer(publicRows(providerAwayTeam.lineup, snapshotPlayer, 30), awayLineup.filter(
           (l) => m.lineups.find((ml) => ml.playerId === l.id)?.isStarter,
-        ),
+        )),
       bench:
-        providerArray(providerAwayTeam.bench) ??
-        awayLineup.filter(
+        prefer(publicRows(providerAwayTeam.bench, snapshotPlayer, 30), awayLineup.filter(
           (l) => !m.lineups.find((ml) => ml.playerId === l.id)?.isStarter,
-        ),
+        )),
     },
-    referees: providerArray(rawData.referees) ?? [],
+    referees: publicRows(rawData.referees, footballDataReferee, 20),
   };
 }

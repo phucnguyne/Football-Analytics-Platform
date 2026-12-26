@@ -28,6 +28,7 @@ model User {
 
   accounts    Account[]
   sessions    Session[]
+  adminMfa    AdminMfa?
   favorites   Favorite[]
   predictions Prediction[]
   pushSubscriptions PushSubscription[]
@@ -66,11 +67,21 @@ model Session {
   sessionToken String   @unique
   userId       String
   expires      DateTime
+  adminVerifiedUntil DateTime? @db.Timestamptz(3)
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   pushSubscriptions PushSubscription[]
 
   @@index([userId])
   @@map("sessions")
+}
+
+model AdminMfa {
+  userId            String @id
+  user              User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  encryptedSecret   String
+  lastAcceptedStep  Int    @default(-1)
+
+  @@map("admin_mfa")
 }
 
 enum Role {

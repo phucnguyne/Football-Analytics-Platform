@@ -117,8 +117,12 @@ add('/api/platform-stats', 'get', 'Platform totals', {
   access: 'admin', failures: [503], schema: object({ matchCount: integer, playerCount: integer, finishedCount: integer, leagueCount: integer }),
 })
 const adminRole = { ...text, enum: ['USER', 'ADMIN'] }
+add('/api/admin/mfa', 'post', 'Verify the administrator authenticator for this session', {
+  tag: 'Administration', access: 'admin', concealAccess: true, failures: [400, 403, 413, 429, 503],
+  body: object({ code: { ...text, pattern: '^[0-9]{6}$' } }), schema: object({ expiresAt: dateTime }),
+})
 add('/api/admin', 'get', 'Administration overview and directories', {
-  tag: 'Administration', access: 'admin', concealAccess: true, failures: [400, 503],
+  tag: 'Administration', access: 'admin', concealAccess: true, failures: [400, 403, 503],
   params: [
     query('view', { ...text, enum: ['overview', 'users', 'comments'] }, 'Directory or operational overview'),
     query('page', { ...integer, minimum: 1, maximum: 10000 }, 'Directory page'),
@@ -127,7 +131,7 @@ add('/api/admin', 'get', 'Administration overview and directories', {
   ],
 })
 add('/api/admin/users/{userId}', 'patch', 'Change an account role, revoke its sessions, or grant Stars', {
-  tag: 'Administration', access: 'admin', concealAccess: true, success: 204, failures: [400, 503],
+  tag: 'Administration', access: 'admin', concealAccess: true, success: 204, failures: [400, 403, 413, 503],
   extraResponses: { 409: { description: 'Conflicting role or action targeting your own account', content: json(ref('Error')) } },
   body: { oneOf: [
     object({ action: { ...text, const: 'role' }, role: adminRole, expectedRole: adminRole }),

@@ -428,10 +428,11 @@ Server broadcasts:
 Redis backs shared live-score state and rate limits, and the Socket.io Redis
 adapter distributes room broadcasts across realtime instances. Redis is
 optional in development (without `REDIS_URL`, realtime uses in-memory state),
-but required in production. Set `REDIS_URL` to a private Redis endpoint; use
-`rediss://` when the provider requires TLS. Deploy the realtime service
-separately from the web container and point every realtime instance at the same
-Redis deployment.
+but required in production. Use a private Redis endpoint with authentication
+and `rediss://` when connecting over an untrusted network. Deploy the realtime
+service separately from the web container behind your HTTPS ingress and point
+all instances at the same Redis deployment. `REALTIME_MAX_CONNECTIONS` limits
+concurrent Socket.IO connections per instance and defaults to 1,000.
 
 ---
 
@@ -765,6 +766,28 @@ checks competition, season, teams, kickoff and final score before it imports.
 Player points are attached only to a unique roster identity at the time of the
 fixture. Heatmap match counts come from fixtures with stored touch points.
 
+To cross-check unnamed card recipients from the saved timeline, configure
+`SOCCER_DATA_API_KEY` in the selected database environment and run:
+
+```bash
+pnpm db:sync-match-details development --source=soccerdataapi-bookings --season=2026 --requests=1 --write
+```
+
+The importer reads the [SoccerDataAPI](https://www.soccerdataapi.com/docs/) EPL
+season catalogue and verifies the fixture, score, club, card type and compatible
+minute. It reconciles already named bookings first and adds only an unambiguous
+recipient, retaining the reported source minute. Recipients may be coaching
+staff; the timeline labels the source without assigning a player profile.
+Two fixture-specific confirmations from public match timelines are documented
+in the importer with their source URLs; these require an exact fixture and
+provider identity match.
+
+For two fixtures with differing provider shot totals, published match reports
+corroborate the selected shot maps: [Stats Perform via SoccerNews, Forest–Spurs](https://www.soccernews.com/de-zerbi-confident-goals-will-come-at-spurs-despite-city-ground-blank/404398/)
+and [StatsBench, Ipswich–Newcastle](https://blog.statsbench.com/ipswich-town-vs-newcastle-united-prediction-props-2026-12-12/).
+The match statistics select these totals only when the fixture fingerprint and
+shot-map counts agree, and display the original provider total separately.
+
 ```bash
 pnpm db:import-soccer-data development --season=2026 --match=560677 --touches --requests=12
 ```
@@ -870,6 +893,27 @@ header. Public match and player data remain available. The season forecast
 requires sign-in, and operational platform stats require the database `ADMIN`
 role. Personal dashboard, favorite, prediction and push records are scoped to the
 signed-in account.
+
+### Admin authenticator
+
+Apply the Admin MFA migration before deploying the web app. Configure a dedicated
+`ADMIN_MFA_KEY` for the web server and the operator terminal. `openssl rand -hex 32`
+generates a key. Store it as a server secret and keep the same value for both
+environments within that deployment.
+
+With `DATABASE_URL` set to the migration-owner connection, provision an
+email-verified `ADMIN` from a private terminal:
+
+```bash
+pnpm --filter @app/database exec tsx scripts/provision-admin-mfa.ts admin@example.com
+```
+
+Add the private setup key to an authenticator app. Open `/admin` after signing in
+and enter the current six-digit code. Admin access lasts five minutes per
+session. Use `--replace` to enroll a replacement device. Provisioning and
+replacement revoke existing sessions for that account.
+
+### Legacy self-hosted services
 
 For legacy self-hosted services, configure `WEB_APP_URL` in Fastify and
 `NEXT_PUBLIC_APP_URL` in realtime with the exact web origin. Socket.IO clients
