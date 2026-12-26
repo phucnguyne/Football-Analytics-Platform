@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { sendAccountEmails } from '@/lib/account/mail-worker'
+import { logServerError } from '@/lib/server-logger'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json(await sendAccountEmails(), { headers })
   } catch {
-    console.error('Auth email worker failed')
+    logServerError('auth_email_worker_failed', { status: 503 })
     return NextResponse.json({ error: 'unavailable' }, { status: 503, headers })
   }
 }

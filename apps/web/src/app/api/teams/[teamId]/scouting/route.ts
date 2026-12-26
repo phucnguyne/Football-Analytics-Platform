@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { premierLeagueTeamWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -181,8 +182,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tea
     return NextResponse.json(report, {
       headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
     })
-  } catch (error) {
-    console.error('Scouting API error:', error)
+  } catch {
+    logServerError('team_scouting_failed', { status: 500 })
     return NextResponse.json({ error: 'scouting data unavailable' }, { status: 503 })
   }
 }

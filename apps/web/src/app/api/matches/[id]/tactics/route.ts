@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -99,8 +100,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     }, {
       headers: { 'Cache-Control': available ? 'public, s-maxage=1800, stale-while-revalidate=3600' : 'public, s-maxage=60' },
     })
-  } catch (error) {
-    console.error('Error serving tactics data:', error)
+  } catch {
+    logServerError('match_tactics_failed', { status: 500 })
     return NextResponse.json({ error: 'tactical data unavailable' }, { status: 503 })
   }
 }

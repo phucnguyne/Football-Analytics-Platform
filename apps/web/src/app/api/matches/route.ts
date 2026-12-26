@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-logger'
 import { getCompetition, premierLeagueMatchWhere } from '@/lib/competition-seasons'
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
@@ -85,8 +86,8 @@ export async function GET(req: NextRequest) {
       statuses.includes('IN_PLAY') && statuses.includes('PAUSED')
     const data = await (isLiveFeed ? sharedLiveSnapshot() : loadMatches(statuses, includeRecentResults))
     return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } })
-  } catch (error) {
-    console.error('Error fetching matches:', error)
+  } catch {
+    logServerError('match_list_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })
   }
 }

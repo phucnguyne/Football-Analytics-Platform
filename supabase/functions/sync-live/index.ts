@@ -156,8 +156,10 @@ Deno.serve(async (request) => {
     if (result.error) throw result.error;
 
     return Response.json({ ok: true, ...result.data, date: today, providerRequests: Math.ceil(ids.length / batchSize) });
-  } catch (error) {
-    console.error("live sync failed", error);
+  } catch {
+    console.error(JSON.stringify({
+      event: "live_sync_failed", status: 500, requestId: crypto.randomUUID(), timestamp: new Date().toISOString(),
+    }));
     return Response.json(
       { error: "sync failed" },
       { status: 500 },
