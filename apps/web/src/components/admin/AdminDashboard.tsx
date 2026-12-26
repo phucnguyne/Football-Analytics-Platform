@@ -1,6 +1,8 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useFormatter, useTranslations } from 'next-intl'
 import { Activity, ArrowLeft, Bell, LayoutDashboard, MessageSquare, RefreshCw, Users } from 'lucide-react'
@@ -83,11 +85,16 @@ function AdminSummary({ operations }: { operations: boolean }) {
   )
 }
 
-export function AdminDashboard({ section }: { section: AdminSection }) {
+export function AdminDashboard({ section, verifiedUntil }: { section: AdminSection; verifiedUntil: number }) {
   const t = useTranslations('Admin')
   const nav = useTranslations('Navigation')
   const common = useTranslations('Common')
   const { data: session, status } = useSession()
+  const router = useRouter()
+  useEffect(() => {
+    const timer = setTimeout(() => router.refresh(), Math.max(0, verifiedUntil - Date.now()))
+    return () => clearTimeout(timer)
+  }, [router, verifiedUntil])
 
   if (status === 'loading') return <PageSkeleton />
   if (session?.user.role !== 'ADMIN') {

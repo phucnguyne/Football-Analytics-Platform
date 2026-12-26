@@ -97,6 +97,7 @@ packages/database/scripts/*
 !packages/database/scripts/apply-env.mjs
 !packages/database/scripts/migrate-vercel.mjs
 !packages/database/scripts/seed-statsbomb.ts
+!packages/database/scripts/provision-admin-mfa.ts
 
 .npmrc
 

@@ -871,6 +871,27 @@ requires sign-in, and operational platform stats require the database `ADMIN`
 role. Personal dashboard, favorite, prediction and push records are scoped to the
 signed-in account.
 
+### Admin authenticator
+
+Apply the Admin MFA migration before deploying the web app. Configure a dedicated
+`ADMIN_MFA_KEY` for the web server and the operator terminal. `openssl rand -hex 32`
+generates a key. Store it as a server secret and keep the same value for both
+environments within that deployment.
+
+With `DATABASE_URL` set to the migration-owner connection, provision an
+email-verified `ADMIN` from a private terminal:
+
+```bash
+pnpm --filter @app/database exec tsx scripts/provision-admin-mfa.ts admin@example.com
+```
+
+Add the private setup key to an authenticator app. Open `/admin` after signing in
+and enter the current six-digit code. Admin access lasts five minutes per
+session. Use `--replace` to enroll a replacement device. Provisioning and
+replacement revoke existing sessions for that account.
+
+### Legacy self-hosted services
+
 For legacy self-hosted services, configure `WEB_APP_URL` in Fastify and
 `NEXT_PUBLIC_APP_URL` in realtime with the exact web origin. Socket.IO clients
 can subscribe to updates, and score changes use the service endpoints.

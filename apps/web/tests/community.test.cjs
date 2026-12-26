@@ -1,6 +1,7 @@
 const { NextRequest } = require('next/server')
 
-jest.mock('@/lib/auth', () => ({ getCurrentUser: jest.fn(), getUserId: jest.fn() }))
+jest.mock('@/lib/auth', () => ({ getCurrentUser: jest.fn(), getCurrentSession: jest.fn(), getUserId: jest.fn() }))
+jest.mock('@/lib/admin-mfa', () => ({ hasAdminMfa: jest.fn() }))
 jest.mock('@app/database/src/client', () => ({
   __esModule: true,
   default: {
@@ -14,7 +15,7 @@ jest.mock('@/services/match-insight.service', () => ({
   loadMatchInsight: jest.fn(),
 }))
 
-const { getUserId, getCurrentUser } = require('@/lib/auth')
+const { getUserId, getCurrentUser, getCurrentSession } = require('@/lib/auth')
 const prisma = require('@app/database/src/client').default
 const { getInsightSnapshot, loadMatchInsight } = require('@/services/match-insight.service')
 const comments = require('@/app/api/matches/[id]/comments/route')
@@ -50,7 +51,7 @@ test('comment writes require authentication and reject blank text', async () => 
 })
 
 test('normal users can delete only their own comments in the specified match', async () => {
-  getCurrentUser.mockResolvedValue({ id: 'viewer', role: 'USER' })
+  getCurrentSession.mockResolvedValue({ sessionId: 's1', user: { id: 'viewer', role: 'USER' } })
   prisma.matchComment.deleteMany.mockResolvedValue({ count: 0 })
   expect((await comment.DELETE(request('/api/matches/42/comments/1', 'DELETE'), {
     params: Promise.resolve({ id: '42', commentId: '1' }),

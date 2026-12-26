@@ -2,7 +2,8 @@ const { NextRequest } = require('next/server')
 const { proxy } = require('@/proxy')
 const { isSupabasePublicKey } = require('@/lib/supabase-public-key')
 
-jest.mock('@/lib/auth', () => ({ getCurrentUser: jest.fn(), getUserId: jest.fn() }))
+jest.mock('@/lib/auth', () => ({ getCurrentSession: jest.fn(), getUserId: jest.fn() }))
+jest.mock('@/lib/admin-mfa', () => ({ hasAdminMfa: jest.fn() }))
 jest.mock('@/lib/request-budget', () => ({ reservePublicRead: jest.fn(), reserveProviderRequest: jest.fn() }))
 jest.mock('@/lib/auth-session', () => ({ canOpenAdmin: jest.fn() }))
 
@@ -15,7 +16,8 @@ jest.mock('@app/database/src/client', () => ({
   default: { match: { count: jest.fn() }, player: { count: jest.fn() }, league: { count: jest.fn() } },
 }))
 
-const { getCurrentUser, getUserId } = require('@/lib/auth')
+const { getCurrentSession, getUserId } = require('@/lib/auth')
+const { hasAdminMfa } = require('@/lib/admin-mfa')
 const { reservePublicRead, reserveProviderRequest } = require('@/lib/request-budget')
 const { fetchProvider } = require('@/lib/provider-timing')
 const { canOpenAdmin } = require('@/lib/auth-session')
@@ -93,8 +95,11 @@ test('forecast requires a session before provider calls and returns private resp
 })
 
 test('operational stats require the currently assigned ADMIN role', async () => {
-  getCurrentUser.mockResolvedValueOnce(null).mockResolvedValueOnce({ role: 'USER' }).mockResolvedValueOnce({ role: 'ADMIN' })
+  getCurrentSession.mockResolvedValueOnce(null).mockResolvedValueOnce({ user: { role: 'USER' } })
+    .mockResolvedValue({ sessionId: 's1', user: { id: 'admin', role: 'ADMIN' } })
+  hasAdminMfa.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
   expect((await stats.GET()).status).toBe(401)
+  expect((await stats.GET()).status).toBe(403)
   expect((await stats.GET()).status).toBe(403)
   expect(prisma.match.count).not.toHaveBeenCalled()
   prisma.match.count.mockResolvedValue(0)
@@ -108,7 +113,8 @@ test('operational stats require the currently assigned ADMIN role', async () => 
 })
 
 test('operational stats report service failure when the database cannot be read', async () => {
-  getCurrentUser.mockRejectedValueOnce(new Error('session lookup failed')).mockResolvedValueOnce({ role: 'ADMIN' })
+  getCurrentSession.mockRejectedValueOnce(new Error('session lookup failed')).mockResolvedValueOnce({ sessionId: 's1', user: { id: 'admin', role: 'ADMIN' } })
+  hasAdminMfa.mockResolvedValueOnce(true)
   prisma.match.count.mockRejectedValueOnce(new Error('query failed'))
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await stats.GET()

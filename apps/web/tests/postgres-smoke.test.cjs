@@ -62,6 +62,9 @@ function runPostgresChecks() {
     const stats = require('@/app/api/platform-stats/route')
     const administration = require('@/app/api/admin/route')
     const accountAction = require('@/app/api/admin/users/[userId]/route')
+    const adminMfa = require('@/app/api/admin/mfa/route').POST
+    const { encryptAdminSecret } = require('@app/database/src/admin-totp')
+    const { authenticator } = require(require.resolve('otplib', { paths: [resolve(__dirname, '../../../packages/database')] }))
     const { reserveRequestBudget } = require('@/lib/request-budget')
     const { reserveAccountAttempt, recordRegistrationVolume } = require('@/lib/login-rate-limit')
     const push = require('@/app/api/push/subscription/route')
@@ -105,6 +108,11 @@ function runPostgresChecks() {
     const credentials = (address, secret = password) =>
       authOptions.providers[0].options.authorize({ email: address, password: secret }, { headers: {} })
     const issue = async (user) => authOptions.callbacks.jwt({ token: {}, user })
+    async function provisionAdmin(user) {
+      const secret = authenticator.generateSecret(20)
+      await prisma.adminMfa.create({ data: { userId: user.id, encryptedSecret: encryptAdminSecret(user.id, secret) } })
+      return secret
+    }
     async function viewer(jwt) {
       if (!jwt) {
         nextAuth.getServerSession.mockResolvedValue(null)
@@ -142,6 +150,7 @@ function runPostgresChecks() {
         AUTH_MAIL_PUBLIC_KEY: keys.publicKey, AUTH_MAIL_PRIVATE_KEY: keys.privateKey,
         AUTH_MAIL_GMAIL_USER: '', AUTH_MAIL_GMAIL_APP_PASSWORD: '',
         AUTH_MAIL_FROM: 'test@example.com', RESEND_API_KEY: 'smoke-only',
+        ADMIN_MFA_KEY: randomBytes(32).toString('hex'),
       })
       global.fetch = jest.fn(async (url, options) => {
         if (String(url).startsWith('https://api.pwnedpasswords.com/range/')) {
@@ -451,6 +460,9 @@ function runPostgresChecks() {
       ]))
       expect(await (await history('stars')).json()).toMatchObject({ stars: 0, entries: [] })
       await viewer(adminToken)
+      expect((await grant()).status).toBe(403)
+      const adminSecret = await provisionAdmin(admin)
+      expect((await send(adminMfa, { code: authenticator.generate(adminSecret) })).status).toBe(200)
       expect((await Promise.all([grant(), grant()])).map((r) => r.status)).toEqual([204, 204])
       expect(await balance()).toBe(8)
       await viewer(userToken)
@@ -531,6 +543,24 @@ function runPostgresChecks() {
 
       const adminSession = await viewer(adminToken)
       expect(adminSession.adminPath).toBe('/admin')
+      expect((await list('view=users')).status).toBe(403)
+      expect((await change(account.id, promote)).status).toBe(403)
+      const secret = await provisionAdmin(admin)
+      const code = authenticator.generate(secret)
+      expect((await send(adminMfa, { code, extra: 'x'.repeat(160) })).status).toBe(413)
+      expect((await send(adminMfa, { code: code === '000000' ? '000001' : '000000' })).status).toBe(403)
+      const verified = await send(adminMfa, { code })
+      expect(verified.status).toBe(200)
+      expect(verified.headers.get('cache-control')).toBe('private, no-store')
+      const { expiresAt } = await verified.json()
+      const otherSession = await viewer(await issue(admin))
+      expect(otherSession.sessionId).not.toBe(adminSession.sessionId)
+      expect((await send(adminMfa, { code })).status).toBe(403)
+      expect((await change(account.id, promote)).status).toBe(403)
+      await viewer(adminToken)
+      await prisma.session.update({ where: { id: adminSession.sessionId }, data: { adminVerifiedUntil: new Date(0) } })
+      expect((await change(account.id, promote)).status).toBe(403)
+      await prisma.session.update({ where: { id: adminSession.sessionId }, data: { adminVerifiedUntil: new Date(expiresAt) } })
       const response = await list(`view=users&role=USER&q=${encodeURIComponent(account.email)}`)
       expect(response.headers.get('cache-control')).toBe('private, no-store')
       expect(await response.json()).toEqual({
@@ -546,6 +576,7 @@ function runPostgresChecks() {
 
       const promoted = await prisma.user.findUniqueOrThrow({ where: { id: account.id } })
       expect(promoted.role).toBe('ADMIN')
+      const promotedSecret = await provisionAdmin(promoted)
       const firstAdminToken = await issue(promoted)
       const firstSession = await viewer(firstAdminToken)
       await viewer(adminToken)
@@ -554,9 +585,10 @@ function runPostgresChecks() {
 
       const secondAdminToken = await issue(promoted)
       const secondSession = await viewer(secondAdminToken)
+      expect((await send(adminMfa, { code: authenticator.generate(promotedSecret) })).status).toBe(200)
       nextAuth.getServerSession.mockResolvedValueOnce(adminSession).mockResolvedValueOnce(secondSession)
       const outcomes = await Promise.all([change(account.id, demote), change(admin.id, demote)])
-      expect(outcomes.map((item) => item.status).sort()).toEqual([204, 404])
+      expect(outcomes.map((item) => item.status).sort()).toEqual([204, 403])
       expect(await prisma.user.count({ where: { id: { in: [admin.id, account.id] }, role: 'ADMIN' } })).toBe(1)
     })
 

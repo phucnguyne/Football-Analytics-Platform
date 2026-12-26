@@ -2,6 +2,8 @@ import { z } from 'zod'
 import prisma from '@app/database/src/client'
 import { adminRoles } from '@/lib/admin'
 import { adminHeaders, adminJson, adminResponse } from '@/lib/admin-response'
+import { adminSessionWhere } from '@/lib/admin-mfa'
+import { readSmallJson, RequestBodyTooLarge } from '@/lib/read-small-json'
 
 const userIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/)
 const actionSchema = z.discriminatedUnion('action', [
@@ -13,7 +15,11 @@ const actionSchema = z.discriminatedUnion('action', [
 export async function PATCH(request: Request, { params }: { params: Promise<{ userId: string }> }) {
   return adminResponse(async (session) => {
     const { userId } = await params
-    const parsed = actionSchema.safeParse(await request.json().catch(() => null))
+    let body: unknown
+    try { body = await readSmallJson(request, 1024) } catch (error) {
+      return adminJson({ error: 'Invalid action' }, error instanceof RequestBodyTooLarge ? 413 : 400)
+    }
+    const parsed = actionSchema.safeParse(body)
     if (!parsed.success || !userIdSchema.safeParse(userId).success) return adminJson({ error: 'Invalid action' }, 400)
     const change = parsed.data
     if (userId === session.user.id && change.action !== 'grant-stars') return adminJson({ error: 'Cannot manage your own account here' }, 409)
@@ -21,11 +27,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ us
     const result = await prisma.$transaction(async (tx) => {
       // Serialize account administration so two admins cannot revoke each other's authority.
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${'admin:accounts'}, 0))`
+      const now = new Date()
       const actor = await tx.session.findFirst({
-        where: { id: session.sessionId, userId: session.user.id, user: { role: 'ADMIN' }, expires: { gt: new Date() } },
+        where: { ...adminSessionWhere(session.sessionId, session.user.id, now), adminVerifiedUntil: { gt: now } },
         select: { id: true },
       })
-      if (!actor) return { status: 404, error: 'Not found' }
+      if (!actor) return { status: 403, error: 'Authenticator verification required' }
 
       const [target] = await tx.$queryRaw<{ role: 'USER' | 'ADMIN' }[]>`
         SELECT role FROM public.users WHERE id = ${userId} FOR UPDATE
