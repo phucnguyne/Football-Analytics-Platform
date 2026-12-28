@@ -37,6 +37,7 @@ type MatchStats = MatchStatistics & {
   source?: string;
   cardSource?: string;
   shotSource?: string;
+  shotsOnTargetSource?: string;
   shotSourceUrl?: string;
   alternativeShotTotals?: { source: string; home: number; away: number };
   momentum?: { minute: number; value: number }[];
@@ -45,6 +46,7 @@ type SupplementalDetails = {
   events: FootballDataMatchEvent[];
   lineups?: { teamId: number; formation?: string; players: FootballDataLineupPlayer[]; bench?: FootballDataBenchPlayer[] }[];
   eventSource?: string;
+  timelinePending?: boolean;
   lineupSource?: string;
 };
 
@@ -91,6 +93,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
   const status = liveStatus ?? match?.status;
   const playing = isLive(status);
   const finished = status === "FINISHED";
+  const recentlyFinished = finished && now < kickoff + 6 * 60 * 60_000;
   const hasStarted = playing || finished || status === "SUSPENDED" || status === "AWARDED";
   const beforeKickoff = isScheduled(status) && now < kickoff;
   const loadSupplements = positiveId && (hasStarted || (beforeKickoff && now >= kickoff - 45 * 60_000));
@@ -98,17 +101,18 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
     queryKey: ["provider-events", id],
     queryFn: ({ signal }) => matchSection<SupplementalDetails>(id, "provider-events", signal),
     enabled: loadSupplements,
-    staleTime: 60_000,
+    staleTime: 30_000,
     retry: false,
-    refetchInterval: playing ? 60_000 : loadSupplements && beforeKickoff ? 5 * 60_000 : false,
+    refetchInterval: ({ state }) => playing || (recentlyFinished && (state.data?.timelinePending || !state.data?.events?.length))
+      ? 30_000 : loadSupplements && beforeKickoff ? 5 * 60_000 : false,
   });
   const { data: stats, isFetching: loadingStats, isError: statsFailed } = useQuery({
     queryKey: ["match-stats", id],
     queryFn: ({ signal }) => matchSection<MatchStats>(id, "stats", signal),
     enabled: positiveId && hasStarted,
-    staleTime: 60_000,
+    staleTime: 30_000,
     retry: false,
-    refetchInterval: playing ? 60_000 : false,
+    refetchInterval: ({ state }) => playing || (recentlyFinished && !state.data?.available) ? 30_000 : false,
   });
   const { data: tactics, isFetching: loadingTactics } = useQuery({
     queryKey: ["tactics", id],
@@ -263,7 +267,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
         <div className="min-w-0 space-y-5">
           {matchStatistics && (
-            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} cardSource={stats?.cardSource} shotSource={stats?.shotSource} shotSourceUrl={stats?.shotSourceUrl} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
+            <LiveStatsBars stats={matchStatistics} source={stats?.available ? stats.source : match.source} cardSource={stats?.cardSource} shotSource={stats?.shotSource} shotsOnTargetSource={stats?.shotsOnTargetSource} shotSourceUrl={stats?.shotSourceUrl} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
           {hasStarted && !hasStatistics && !loadingStats && (
             <p role="status" className="text-sm text-muted-foreground">{t(statsFailed ? "statisticsLoadFailed" : "statisticsUnavailable")}</p>
@@ -273,7 +277,7 @@ export default function MatchDetailsPage({ params }: { params: Promise<{ id: str
           {stats?.momentum && stats.momentum.length > 0 && (
             <MomentumGraph momentum={stats.momentum} homeTeam={match.homeTeam} awayTeam={match.awayTeam} />
           )}
-          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} teamShots={matchStatistics?.shots} alternativeShotTotals={stats?.alternativeShotTotals} />}
+          {positiveId && hasStarted && <ShotMap matchId={id} homeTeam={match.homeTeam} awayTeam={match.awayTeam} events={events} teamShots={matchStatistics?.shots} alternativeShotTotals={stats?.alternativeShotTotals} playing={playing} recentlyFinished={recentlyFinished} />}
           {tactics?.available && <TacticalInsights data={tactics} />}
           {positiveId && status && <MatchInsight matchId={id} status={status} />}
           {isError && <p role="status" className="text-sm text-muted-foreground">{t("refreshDelayed")}</p>}

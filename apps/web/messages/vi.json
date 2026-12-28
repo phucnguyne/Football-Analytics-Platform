@@ -558,6 +558,7 @@
     "weighted": "Tính trọng số từ các sự kiện đã ghi nhận",
     "shotMap": "Bản đồ cú sút và xG",
     "unavailableShots": "Chưa có tọa độ cú sút cho trận này.",
+    "shotMapPending": "Bản đồ cú sút sẽ hiện khi có tọa độ sau khi trận kết thúc.",
     "shotMapLoadFailed": "Không tải được bản đồ cú sút.",
     "recordedShotCount": "{count, number} cú sút đã ghi nhận",
     "shotTotalsDiffer": "Tổng cú sút khác nhau giữa các nguồn hiển thị. Thống kê trận {statsHome}–{statsAway}, bản đồ sút {mapHome}–{mapAway} (chủ–khách).",

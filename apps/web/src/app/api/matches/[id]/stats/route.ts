@@ -5,6 +5,7 @@ import prisma from '@app/database/src/client'
 import { fixtureFingerprint, hasMatchStats, isHistoricalEventMatch, readCorroboratedShotTotals, readMatchCoverage, readVerifiedMatchCards, readVerifiedMatchStatistics, selectVerifiedShots, type CoverageEvent } from '@app/database/src/match-coverage'
 import { loadStatsBombCoverage } from '@/lib/statsbomb-match-coverage'
 import { getVerifiedArchiveStatistics } from '@/lib/football-data-uk'
+import { readPitchFinal, readPitchLive } from '@app/database/src/pitch-api-live'
 import type { MatchStatistics } from '@/types/football-data'
 
 /** Weight of each event type when building the momentum curve */
@@ -86,7 +87,7 @@ export async function GET(
       where: { id: matchId, ...premierLeagueMatchWhere },
       select: {
         status: true, utcDate: true, minute: true, rawData: true,
-        id: true,
+        id: true, pitchRefresh: { select: { fixtureKey: true, live: true, final: true } },
         league: { select: { name: true } },
         season: { select: { year: true, isCurrent: true } },
         homeTeam: { select: { id: true, name: true, shortName: true } },
@@ -123,13 +124,16 @@ export async function GET(
     const statsBomb = historicalCoverage?.statistics
     const archive = match.status === 'FINISHED' && match.season && !saved && !statsBomb && !hasMatchStats(storedStats)
       ? await getVerifiedArchiveStatistics(match, match.league, match.season).catch(() => undefined) : undefined
+    const live = match.status === 'IN_PLAY' || match.status === 'PAUSED' ? readPitchLive(match, match.pitchRefresh) : undefined
+    const liveStats = live?.statistics
     const baseStats = saved?.values ?? statsBomb?.values ?? archive ?? storedStats
     const cards = readVerifiedMatchCards(match.rawData)
     const source = saved?.source ?? statsBomb?.source ?? (archive ? 'football-data.co.uk' : 'database')
     const shotTotals = readMatchCoverage(match.rawData).pitchApiShotTotals
     const pitchTotals = match.status === 'FINISHED' && shotTotals && shotTotals.fingerprint === fixtureFingerprint(match) &&
       shotTotals.values.home != null && shotTotals.values.away != null ? shotTotals.values : undefined
-    const selectedShots = pitchTotals ? selectVerifiedShots(match)?.values : undefined
+    const final = readPitchFinal(match, match.pitchRefresh)
+    const selectedShots = pitchTotals ? (selectVerifiedShots(match) ?? final?.shots)?.values : undefined
     const matchesShotMap = !!selectedShots && selectedShots.filter(shot => shot.teamId === match.homeTeam.id).length === pitchTotals?.home &&
       selectedShots.filter(shot => shot.teamId === match.awayTeam.id).length === pitchTotals?.away
     const missingTotal = baseStats.shots?.home == null || baseStats.shots.away == null
@@ -141,6 +145,7 @@ export async function GET(
     const changedTotal = reconciledTotal && (baseStats.shots?.home !== reconciledTotal.home || baseStats.shots?.away !== reconciledTotal.away)
     const stats = {
       ...baseStats,
+      ...liveStats,
       ...(reconciledTotal && { shots: reconciledTotal }),
       yellowCards: cards?.values.yellowCards ?? baseStats.yellowCards ?? storedStats.yellowCards,
       redCards: cards?.values.redCards ?? baseStats.redCards ?? storedStats.redCards,
@@ -152,10 +157,9 @@ export async function GET(
       event.analyticsSource === null && event.type !== 'SHOT',
     )
     // Use one feed so an imported goal or card already in the event table is never counted twice.
-    const timeline = match.status === 'FINISHED' && !storedEvents.length
-      ? readMatchCoverage(match.rawData).events ?? historicalCoverage?.events : undefined
-    const momentumEvents = timeline
-      ? timelineMomentum(timeline.values, match.homeTeam.id, match.awayTeam.id) : storedEvents
+    const timeline = live?.events.length ? live.events : match.status === 'FINISHED' && !storedEvents.length
+      ? readMatchCoverage(match.rawData).events?.values ?? final?.events ?? historicalCoverage?.events?.values : undefined
+    const momentumEvents = timeline ? timelineMomentum(timeline, match.homeTeam.id, match.awayTeam.id) : storedEvents
     const lastEventMinute = Math.max(
       match.minute ?? 0,
       momentumEvents.reduce((latest, event) => Math.max(latest, event.minute), 0),
@@ -170,14 +174,15 @@ export async function GET(
     return NextResponse.json({
       ...stats,
       available: hasMatchStats(stats),
-      source: hasMatchStats(stats) ? source : 'unavailable',
+      source: hasMatchStats(stats) ? hasMatchStats(baseStats) ? source : 'pitch-api' : 'unavailable',
       ...(cards && cards.source !== source && { cardSource: cards.source }),
-      ...(reconciledSource && { shotSource: reconciledSource }),
+      ...((liveStats?.shots || reconciledSource) && { shotSource: liveStats?.shots ? 'pitch-api' : reconciledSource }),
+      ...(liveStats?.shotsOnTarget && { shotsOnTargetSource: 'pitch-api' }),
       ...(report && { shotSourceUrl: report.url }),
       ...(changedTotal && !missingTotal && { alternativeShotTotals: { source, ...baseStats.shots } }),
       momentum,
       momentumProvenance: momentumEvents.length ? 'real' : 'unavailable',
-    })
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
     logServerError('match_statistics_failed', { status: 500 })
     return NextResponse.json({ error: 'internal error' }, { status: 500 })

@@ -558,6 +558,7 @@
     "weighted": "Weighted from recorded match events",
     "shotMap": "Shot Map & xG",
     "unavailableShots": "Shot map unavailable — no shot coordinates for this match.",
+    "shotMapPending": "The shot map will appear when shot coordinates are available after full time.",
     "shotMapLoadFailed": "Could not load the shot map.",
     "recordedShotCount": "{count, plural, one {# recorded shot} other {# recorded shots}}",
     "shotTotalsDiffer": "Shot totals differ across the displayed sources. Match statistics {statsHome}–{statsAway}, shot map {mapHome}–{mapAway} (home–away).",

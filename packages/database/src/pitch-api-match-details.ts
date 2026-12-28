@@ -39,7 +39,7 @@ export function pitchApiClient(key: string, request: (url: URL, init: RequestIni
   }
   return {
     get,
-    async premierLeagueFixtures(year: number) {
+    async premierLeagueFixtures(year: number, status: 'played' | 'all' = 'played') {
       const season = `${year}/${year + 1}`
       const catalog = await get<{ leagues: PitchLeague[] }>('/leagues')
       if (!Array.isArray(catalog?.leagues)) throw new Error('PitchAPI returned an invalid league catalogue')
@@ -48,7 +48,7 @@ export function pitchApiClient(key: string, request: (url: URL, init: RequestIni
       if (leagues.length !== 1 || !leagues[0].id) throw new Error(`PitchAPI has no unique English Premier League for ${season}`)
       const league = leagues[0]
       const list = await get<{ league?: { id: string; season: string }; matches: PitchFixture[] }>(
-        `/leagues/${encodeURIComponent(league.id)}/matches`, { season, status: 'played' })
+        `/leagues/${encodeURIComponent(league.id)}/matches`, { season, status })
       if (list?.league?.id !== league.id || list.league.season !== season || !Array.isArray(list.matches)) {
         throw new Error('PitchAPI returned a different competition or season')
       }

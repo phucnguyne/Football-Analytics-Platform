@@ -853,6 +853,17 @@ in the timeline. The API also exposes the provider's independently reported
 team shot counts when they differ from the shot map. [PitchAPI advanced analytics](https://pitchapi.dev/docs/advanced) ·
 [PitchAPI shots](https://pitchapi.dev/docs/shots) · [PitchAPI terms](https://pitchapi.dev/terms)
 
+To enable live timelines and quicker post-match shot maps, set the server-only
+`PITCH_API_KEY` and a dedicated `PITCH_MATCH_SYNC_SECRET` of at least 32
+characters on the web deployment. In Supabase Vault, set
+`pitch_match_worker_url` to the HTTPS `/api/internal/pitch-match-refresh`
+endpoint and `pitch_match_worker_secret` to the same secret. Apply the database
+migration before enabling the [30-second schedule](supabase/schedule-pitch-match-refresh.sql.example).
+One server refresh supplies the event timeline and shot counts for all viewers.
+After full time, the worker checks for missing verified events and coordinates
+every 90 seconds during the six-hour kickoff window. The regular imports still
+backfill older fixtures. [PitchAPI Live](https://pitchapi.dev/docs/live)
+
 The analytics workflow runs Soccer Data and PitchAPI at 01:07 and 13:07 UTC,
 using `--current-season --fill-gaps` with a budget of 22 Soccer Data and 200
 PitchAPI heatmap requests per run, followed by up to 300 PitchAPI tactical and

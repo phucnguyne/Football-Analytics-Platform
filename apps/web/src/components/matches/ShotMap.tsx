@@ -24,6 +24,7 @@ interface ShotPoint {
 
 interface ShotMapApiResponse {
   available: boolean;
+  pendingFinal?: boolean;
   shots: ShotPoint[];
   source: string;
   matchId: number;
@@ -42,6 +43,8 @@ interface ShotMapProps {
   events?: FootballDataMatchEvent[];
   teamShots?: MatchStatistics['shots'];
   alternativeShotTotals?: { source: string; home: number; away: number };
+  playing?: boolean;
+  recentlyFinished?: boolean;
 }
 
 export const ShotMap = memo(function ShotMap({
@@ -51,9 +54,10 @@ export const ShotMap = memo(function ShotMap({
   events = [],
   teamShots,
   alternativeShotTotals,
+  playing = false,
+  recentlyFinished = false,
 }: ShotMapProps) {
   const t = useTranslations('Match')
-  // Fetch StatsBomb shot data from the new /api/matches/[id]/shots route
   const { data: sbData, isPending, isError } = useQuery<ShotMapApiResponse>({
     queryKey: ["match-shots", matchId],
     queryFn: async ({ signal }) => {
@@ -61,7 +65,8 @@ export const ShotMap = memo(function ShotMap({
       if (!res.ok) throw new Error("Failed to fetch shot data");
       return res.json();
     },
-    staleTime: 30 * 60 * 1000, // 30 min
+    staleTime: recentlyFinished ? 30_000 : 30 * 60 * 1000,
+    refetchInterval: ({ state }) => recentlyFinished && (!state.data?.available || state.data.pendingFinal) ? 30_000 : false,
     retry: false,
   });
 
@@ -102,7 +107,7 @@ export const ShotMap = memo(function ShotMap({
     <section className="rounded-2xl border bg-card p-5">
       <h3 className="text-lg font-bold">{t('shotMap')}</h3>
       <p role={isError ? 'status' : undefined} className="mt-1 text-sm text-muted-foreground">
-        {t(isError ? 'shotMapLoadFailed' : 'unavailableShots')}
+        {t(isError ? 'shotMapLoadFailed' : playing || recentlyFinished ? 'shotMapPending' : 'unavailableShots')}
       </p>
     </section>
   );

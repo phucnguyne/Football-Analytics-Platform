@@ -1,4 +1,4 @@
-type Access = 'public' | 'session' | 'admin' | 'authMail' | 'push' | 'writer' | 'internal' | 'edgeSync'
+type Access = 'public' | 'session' | 'admin' | 'authMail' | 'push' | 'writer' | 'internal' | 'edgeSync' | 'pitchSync'
 type Schema = Record<string, unknown>
 type Parameter = { name: string; in: 'path' | 'query'; required?: boolean; description?: string; schema: Schema }
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
@@ -35,6 +35,7 @@ const origin = {
 const auth = {
   session: { sessionCookie: [] }, admin: { sessionCookie: [] }, push: { pushSecret: [] },
   authMail: { authMailSecret: [] }, writer: { scoreWriter: [] }, internal: { internalSecret: [] }, edgeSync: { syncSecret: [] },
+  pitchSync: { pitchSyncSecret: [] },
 }
 const errors: Record<number, string> = {
   400: 'Invalid request', 401: 'Authentication required', 403: 'Access denied',
@@ -90,7 +91,7 @@ function add(path: string, method: Method, summary: string, options: {
       ])),
     },
   }
-  if (access !== 'admin') {
+  if (access !== 'admin' && access !== 'pitchSync') {
     publicPaths[path] ??= {}
     publicPaths[path][method] = paths[path][method]
   }
@@ -175,12 +176,18 @@ add('/api/matches', 'get', 'Live matches and matches by status', {
 add('/api/matches/{id}', 'get', 'Match details', { tag: 'Matches', schema: ref('Match'), failures: [400, 404, 500] })
 add('/api/matches/{id}/stats', 'get', 'Match statistics and momentum', { tag: 'Matches', failures: [400, 404, 500] })
 add('/api/matches/{id}/tactics', 'get', 'Tactical metrics and confirmed lineups', { tag: 'Matches', failures: [400, 404, 503] })
-add('/api/matches/{id}/provider-events', 'get', 'Events from API-Football when available', {
-  tag: 'Matches', schema: object({ available: { type: 'boolean' }, events: list(generic) }, ['available', 'events']), failures: [400, 404],
+add('/api/matches/{id}/provider-events', 'get', 'Match timeline and confirmed lineups', {
+  tag: 'Matches',
+  schema: object({ available: { type: 'boolean' }, events: list(generic), eventSource: text, timelinePending: { type: 'boolean' } }, ['available', 'events']),
+  failures: [400, 404],
 })
-add('/api/matches/{id}/shots', 'get', 'StatsBomb shot map and trained xG', {
-  tag: 'Matches', schema: object({ available: { type: 'boolean' }, shots: list(ref('Shot')), source: text, matchId: id, xgModel: nullable(generic), form: nullable(object({ homeMatches: integer, awayMatches: integer })) }),
-  failures: [400],
+add('/api/matches/{id}/shots', 'get', 'Shot map with verified coordinates when available', {
+  tag: 'Matches',
+  schema: object({
+    available: { type: 'boolean' }, shots: list(ref('Shot')), source: text, matchId: id, xgModel: nullable(generic),
+    form: nullable(object({ homeMatches: integer, awayMatches: integer })), pendingFinal: { type: 'boolean' },
+  }, ['available', 'shots', 'source', 'matchId', 'xgModel', 'form']),
+  failures: [400, 404],
 })
 add('/api/matches/{id}/comments', 'get', 'Browse match comments', {
   tag: 'Social', params: [query('before', id, 'Pagination cursor from the preceding page')], failures: [400, 404],
@@ -295,6 +302,10 @@ add('/api/push/subscription', 'get', 'Check that a push delivery belongs to the 
 add('/api/internal/auth-email', 'post', 'Dispatch and retry queued account emails', {
   tag: 'Authentication', access: 'authMail', schema: object({ sent: integer, failed: integer }), failures: [503],
 })
+add('/api/internal/pitch-match-refresh', 'post', 'Refresh due PitchAPI live and post-match coverage', {
+  tag: 'Matches', access: 'pitchSync', failures: [503],
+  schema: object({ eligible: integer, stored: integer, failed: integer, requests: integer }),
+})
 
 const accountEmailBody = object({ email: { type: 'string', format: 'email' }, locale: text,
   callbackUrl: text, legacy: { type: 'boolean' } }, ['email'])
@@ -378,6 +389,7 @@ export const openapi = {
       scoreWriter: { type: 'http', scheme: 'bearer' },
       internalSecret: { type: 'apiKey', in: 'header', name: 'x-internal-secret' },
       syncSecret: { type: 'apiKey', in: 'header', name: 'x-sync-secret' },
+      pitchSyncSecret: { type: 'apiKey', in: 'header', name: 'x-pitch-sync-secret' },
     },
     schemas: {
       Error: object({ error: text }),
