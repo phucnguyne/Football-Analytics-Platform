@@ -7,7 +7,7 @@ import { Container } from '@/components/ui/grid'
 const categories = [
   { label: 'browse', links: [['matches', '/matches'], ['live', '/live'], ['standings', '/standings'], ['teams', '/teams']] },
   { label: 'analysis', links: [['players', '/players'], ['compare', '/players/compare'], ['predictions', '/predictions']] },
-  { label: 'personal', links: [['dashboard', '/dashboard'], ['apiDocs', '/api/docs']] },
+  { label: 'personal', links: [['dashboard', '/dashboard'], ['apiDocs', '/api/docs'], ['privacy', '/privacy']] },
 ] as const
 
 export function Footer() {

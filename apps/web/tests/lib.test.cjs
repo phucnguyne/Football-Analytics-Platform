@@ -95,6 +95,8 @@ test('orders the newest matchdays first and keeps future fixtures in kickoff ord
     { id: '15', status: 'TIMED', matchday: 15, utcDate: '2026-12-05T15:00:00Z' },
     { id: '13', status: 'FINISHED', matchday: 13, utcDate: '2026-11-21T15:00:00Z' },
     { id: '14-live', status: 'IN_PLAY', matchday: 14, utcDate: '2026-11-28T11:00:00Z' },
+    { id: '14-older', status: 'FINISHED', matchday: 14, utcDate: '2026-11-27T19:00:00Z' },
+    { id: '14-recent', status: 'FINISHED', matchday: 14, utcDate: '2026-11-28T10:00:00Z' },
     { id: '14-later', status: 'SCHEDULED', matchday: 14, utcDate: '2026-11-28T16:00:00Z' },
     { id: '12-delayed', status: 'TIMED', matchday: 12, utcDate: '2026-11-25T20:00:00Z' },
     { id: 'old-unassigned', status: 'FINISHED', utcDate: '2026-10-02T19:00:00Z' },
@@ -102,7 +104,7 @@ test('orders the newest matchdays first and keeps future fixtures in kickoff ord
   ]
 
   expect(getMatchdays(fixtures, now).map(({ day, matches }) => [day, matches.map(({ id }) => id)])).toEqual([
-    [14, ['14-live']], [13, ['13']], [12, ['12-delayed']], [1, ['1']], [0, ['new-unassigned', 'old-unassigned']],
+    [14, ['14-live', '14-recent', '14-older', '14-later']], [12, ['12-delayed']], [13, ['13']], [1, ['1']], [0, ['new-unassigned', 'old-unassigned']],
   ])
   expect(getUpcomingFixtures(fixtures, now).map(({ id }) => id)).toEqual(['14-later', '15'])
 })

@@ -11,15 +11,15 @@ const providers: Record<string, string> = {
   'stats-perform-report': 'Stats Perform · SoccerNews', statsbench: 'StatsBench',
 }
 
-export function LiveStatsBars({ stats, source, cardSource, shotSource, shotSourceUrl, homeTeam, awayTeam }: {
-  stats: MatchStatistics; source?: string; cardSource?: string; shotSource?: string; shotSourceUrl?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam
+export function LiveStatsBars({ stats, source, cardSource, shotSource, shotsOnTargetSource, shotSourceUrl, homeTeam, awayTeam }: {
+  stats: MatchStatistics; source?: string; cardSource?: string; shotSource?: string; shotsOnTargetSource?: string; shotSourceUrl?: string; homeTeam: DisplayTeam; awayTeam: DisplayTeam
 }) {
   const t = useTranslations('Match')
 
   const statRows = [
     { label: t('possession'), home: stats.possession?.home, away: stats.possession?.away },
     { label: t('shots'), home: stats.shots?.home, away: stats.shots?.away, source: shotSource, url: shotSourceUrl },
-    { label: t('onTarget'), home: stats.shotsOnTarget?.home, away: stats.shotsOnTarget?.away },
+    { label: t('onTarget'), home: stats.shotsOnTarget?.home, away: stats.shotsOnTarget?.away, source: shotsOnTargetSource },
     { label: t('corners'), home: stats.corners?.home, away: stats.corners?.away },
     { label: t('fouls'), home: stats.fouls?.home, away: stats.fouls?.away },
     { label: t('yellowCard'), home: stats.yellowCards?.home, away: stats.yellowCards?.away, source: cardSource },

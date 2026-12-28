@@ -87,14 +87,14 @@ function HistoryLists({ matches, teamId }: { matches: TeamHistoryMatch[]; teamId
   }
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
       <div role="group" aria-label={t('results')} className="grid grid-cols-2 gap-2 lg:hidden">
-        <Button type="button" variant={mobileView === 'results' ? 'default' : 'outline'} aria-controls="team-results"
+        <Button type="button" className="h-auto min-h-9 min-w-0 whitespace-normal" variant={mobileView === 'results' ? 'default' : 'outline'} aria-controls="team-results"
           aria-pressed={mobileView === 'results'} onClick={() => setMobileChoice('results')}>{t('historyResults')}</Button>
-        <Button type="button" variant={mobileView === 'upcoming' ? 'default' : 'outline'} aria-controls="team-fixtures"
+        <Button type="button" className="h-auto min-h-9 min-w-0 whitespace-normal" variant={mobileView === 'upcoming' ? 'default' : 'outline'} aria-controls="team-fixtures"
           aria-pressed={mobileView === 'upcoming'} onClick={() => setMobileChoice('upcoming')}>{t('historyUpcoming')}</Button>
       </div>
-      <div id="team-fixtures" className={cn('space-y-4', mobileView === 'results' && 'hidden lg:block')}>
+      <div id="team-fixtures" className={cn('min-w-0 space-y-4', mobileView === 'results' && 'hidden lg:block')}>
         <section aria-labelledby="team-upcoming-title" className="min-w-0 overflow-hidden rounded-xl border bg-card">
           <h3 id="team-upcoming-title" className="sr-only border-b bg-muted/40 px-4 py-3 text-base font-bold lg:not-sr-only">{t('historyUpcoming')}</h3>
           {live.length + fixtures.length > 0 ? <ul className="divide-y">
@@ -159,31 +159,31 @@ function HistoryRow({ match, teamId, timeZone }: { match: TeamHistoryMatch; team
 
   return (
     <li>
-      <Link href={`/matches/${match.id}`} className="grid grid-cols-[4.25rem_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4">
-        <time dateTime={match.utcDate} className="grid gap-0.5 text-xs text-muted-foreground">
-          <span className="font-medium">{format.dateTime(date, { day: 'numeric', month: 'short', timeZone })}</span>
-          {scheduled && <span className="font-mono tabular-nums">{format.dateTime(date, { hour: 'numeric', minute: '2-digit', timeZone })}</span>}
-        </time>
-        <div className="flex min-w-0 items-center gap-2.5">
+      <Link href={`/matches/${match.id}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4">
+        <div className="flex min-w-0 items-start gap-2.5">
           <TeamCrest team={opponent} size={28} />
           <div className="min-w-0">
-            <span className="block truncate text-sm font-bold" title={opponent.name}>{opponent.shortName || opponent.name}</span>
+            <span className="block wrap-break-word text-sm font-bold" title={opponent.name}>{opponent.shortName || opponent.name}</span>
+            <time dateTime={match.utcDate} className="flex flex-wrap gap-x-1.5 text-xs text-muted-foreground">
+              <span>{format.dateTime(date, { day: 'numeric', month: 'short', timeZone })}</span>
+              {scheduled && <span className="font-mono tabular-nums">{format.dateTime(date, { hour: 'numeric', minute: '2-digit', timeZone })}</span>}
+            </time>
             <span className="block wrap-break-word text-xs leading-snug text-muted-foreground">
               {[team(atHome ? 'historyHome' : 'historyAway'), match.competition?.name, match.matchday && t('matchday', { day: match.matchday })].filter(Boolean).join(' · ')}
             </span>
           </div>
         </div>
-        <div className="flex items-center justify-end gap-1.5">
-          <div className="grid justify-items-end gap-1">
+        <div className="flex max-w-28 items-center justify-end gap-1.5 text-right">
+          <div className="grid min-w-0 justify-items-end gap-1">
             {hasScore && <span className="whitespace-nowrap font-mono text-base font-bold tabular-nums"
               aria-label={`${club.name} ${scored}–${conceded} ${opponent.name}`} title={`${club.name} ${scored}–${conceded} ${opponent.name}`}>{scored}–{conceded}</span>}
             {shootout && <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{t('historyPenalties', { club: atHome ? homePen : awayPen, opponent: atHome ? awayPen : homePen })}</span>}
             {outcome ? <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold',
               outcome === 'win' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                 : outcome === 'loss' ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300' : 'bg-muted text-muted-foreground')}>{t(outcome)}</span>
-              : !scheduled && <StatusBadge status={match.status} />}
+              : !scheduled && <StatusBadge status={match.status} className="max-w-full wrap-break-word text-right" />}
           </div>
-          <ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground sm:size-4" />
+          <ChevronRight aria-hidden="true" className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
         </div>
       </Link>
     </li>

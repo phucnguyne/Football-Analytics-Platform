@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import prisma from '@app/database/src/client'
 import { buildStatsBombShotMap, readStatsBombEvents } from '@/lib/statsbomb'
 import { fixtureFingerprint, isHistoricalEventMatch, readMatchCoverage, selectVerifiedShots } from '@app/database/src/match-coverage'
+import { readPitchFinal } from '@app/database/src/pitch-api-live'
 
 export async function GET(
   _req: Request,
@@ -19,13 +20,14 @@ export async function GET(
   const match = await prisma.match.findUnique({
     where: { id: matchId, ...premierLeagueMatchWhere }, select: {
       id: true, status: true, rawData: true, utcDate: true, season: { select: { year: true } },
+      pitchRefresh: { select: { fixtureKey: true, live: true, final: true } },
       score: { select: { homeTeamGoals: true, awayTeamGoals: true } },
       homeTeam: { select: { id: true, name: true } }, awayTeam: { select: { id: true, name: true } },
     },
   })
   if (!match) return NextResponse.json({ error: 'match not found' }, { status: 404 })
   const season = match.season?.year ?? null
-  const saved = match.status === 'FINISHED' ? selectVerifiedShots(match) : undefined
+  const saved = match.status === 'FINISHED' ? selectVerifiedShots(match) ?? readPitchFinal(match, match.pitchRefresh)?.shots : undefined
   if (saved?.values.length) {
     const pitchTotals = readMatchCoverage(match.rawData).pitchApiShotTotals
     return NextResponse.json({
@@ -63,9 +65,10 @@ export async function GET(
     )
     return NextResponse.json({
       available: stored.length > 0, source: stored.length ? 'database' : 'unavailable',
+      pendingFinal: match.status === 'FINISHED',
       shots: stored, matchId, season, form: null, xgModel: null,
     }, {
-      headers: { 'Cache-Control': stored.length ? 'public, s-maxage=300' : 'public, s-maxage=60' },
+      headers: { 'Cache-Control': 'no-store' },
     })
   }
 

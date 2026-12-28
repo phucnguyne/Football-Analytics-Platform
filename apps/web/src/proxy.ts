@@ -8,6 +8,7 @@ const tokenPage = /^\/(?:verify-email|reset-password)(?:\/|$)/
 const privateMatchApi = /^\/api\/matches\/[^/]+\/(?:comments|insights)(?:\/|$)/
 const privateApi = /^\/api\/(?:admin|auth|dashboard|favorites|push|internal|platform-stats|predictions)(?:\/|$)/
 const costlyPublicRead = /^\/api\/(?:search|teams|persons|competitions)(?:\/|$)/
+const costlyMatchRead = /^\/api\/matches\/[^/]+(?:\/(?:shots|tactics))?\/?$/
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname
@@ -24,7 +25,7 @@ export async function proxy(request: NextRequest) {
       })
     }
 
-    if (safeMethods.has(request.method) && costlyPublicRead.test(path)) {
+    if (safeMethods.has(request.method) && (costlyPublicRead.test(path) || costlyMatchRead.test(path))) {
       const allowed = await import('@/lib/request-budget').then(({ reservePublicRead }) => reservePublicRead(request.headers)).catch(() => null)
       if (!allowed) return NextResponse.json({ error: allowed === null ? 'Service unavailable' : 'Too many requests' }, {
         status: allowed === null ? 503 : 429,

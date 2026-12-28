@@ -125,6 +125,7 @@ export async function getCompetitionStandings(
   const competition = selection.competition.code
   if (
     competition === 'PL' && selection.requested &&
+    !season?.isCurrent &&
     seasonYear !== undefined &&
     seasonYear < new Date().getUTCFullYear()
   ) {

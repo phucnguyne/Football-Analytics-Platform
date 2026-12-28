@@ -2,6 +2,7 @@ import "server-only";
 import { fetchProvider as fetchBudgetedProvider } from '@/lib/provider-timing'
 import { env } from "@/lib/env";
 import { fitPremierLeaguePoisson, FORM_HALF_LIFE_DAYS, PRIOR_MATCHES, type ScoredLeagueFixture } from "@/lib/epl-poisson";
+import { getCompetitionStandings } from "@/services/standings.service";
 
 const SIMULATIONS = 10_000;
 const TOP_FOUR_PLACES = 4;
@@ -82,9 +83,10 @@ export async function getSeasonPrediction() {
   }
 
   const season = new Date(currentSeason.startDate).getUTCFullYear();
-  const data = await fetchProvider<{ matches?: ProviderMatch[] }>(
-    `/competitions/${COMPETITION_CODE}/matches?season=${season}`,
-  );
+  const [data, standings] = await Promise.all([
+    fetchProvider<{ matches?: ProviderMatch[] }>(`/competitions/${COMPETITION_CODE}/matches?season=${season}`),
+    getCompetitionStandings(COMPETITION_CODE, new URLSearchParams({ seasonYear: String(season) })).catch(() => null),
+  ]);
   const matches = data.matches ?? [];
   const stats = new Map<number, TeamStats>();
 
@@ -158,6 +160,20 @@ export async function getSeasonPrediction() {
     .map((match) => ({ ...match, expected: model.expectedGoals(match.homeTeam.name, match.awayTeam.name) }));
   const { leagueAvgHome, leagueAvgAway } = model;
   const teamList = [...stats.values()];
+  const official = standings?.data && 'standings' in standings.data
+    ? standings.data.standings?.find((group) => group.type === 'TOTAL')?.table
+    : undefined;
+  const table = new Map(official?.map((row) => [row.team.id, row]));
+  const completeTable = table.size === stats.size && teamList.every(({ teamId }) => table.has(teamId));
+  // Only seed the simulations from a table that accounts for the same finished fixtures.
+  if (completeTable && teamList.every((team) => table.get(team.teamId)?.playedGames === team.currentPlayed)) {
+    for (const team of teamList) {
+      const row = table.get(team.teamId)!;
+      team.currentPoints = row.points;
+      team.currentGF = row.goalsFor;
+      team.currentGA = row.goalsAgainst;
+    }
+  }
   const currentRank = new Map(
     [...teamList]
       .sort(
@@ -240,34 +256,24 @@ export async function getSeasonPrediction() {
   }
 
   const teams = teamList
-    .map((team) => ({
-      teamId: team.teamId,
-      name: team.name,
-      shortName: team.shortName,
-      crest: team.crest,
-      currentPosition: currentRank.get(team.teamId) ?? teamList.length,
-      currentPoints: team.currentPoints,
-      currentPlayed: team.currentPlayed,
-      currentGD: team.currentGF - team.currentGA,
-      predictedPosition:
-        Math.round(
-          ((positionTotals.get(team.teamId) ?? 0) / SIMULATIONS) * 10,
-        ) / 10,
-      avgPoints:
-        Math.round(((pointsTotals.get(team.teamId) ?? 0) / SIMULATIONS) * 10) /
-        10,
-      titleProb:
-        Math.round(((titleCounts.get(team.teamId) ?? 0) / SIMULATIONS) * 1000) /
-        10,
-      topFourProb:
-        Math.round(
-          ((topFourCounts.get(team.teamId) ?? 0) / SIMULATIONS) * 1000,
-        ) / 10,
-      relegationProb:
-        Math.round(
-          ((relegationCounts.get(team.teamId) ?? 0) / SIMULATIONS) * 1000,
-        ) / 10,
-    }))
+    .map((team) => {
+      const row = completeTable ? table.get(team.teamId) : undefined;
+      return {
+        teamId: team.teamId,
+        name: team.name,
+        shortName: team.shortName,
+        crest: team.crest,
+        currentPosition: row?.position ?? currentRank.get(team.teamId) ?? teamList.length,
+        currentPoints: row?.points ?? team.currentPoints,
+        currentPlayed: row?.playedGames ?? team.currentPlayed,
+        currentGD: row?.goalDifference ?? team.currentGF - team.currentGA,
+        predictedPosition: Math.round(((positionTotals.get(team.teamId) ?? 0) / SIMULATIONS) * 10) / 10,
+        avgPoints: Math.round(((pointsTotals.get(team.teamId) ?? 0) / SIMULATIONS) * 10) / 10,
+        titleProb: Math.round(((titleCounts.get(team.teamId) ?? 0) / SIMULATIONS) * 1000) / 10,
+        topFourProb: Math.round(((topFourCounts.get(team.teamId) ?? 0) / SIMULATIONS) * 1000) / 10,
+        relegationProb: Math.round(((relegationCounts.get(team.teamId) ?? 0) / SIMULATIONS) * 1000) / 10,
+      };
+    })
     .sort((a, b) => a.currentPosition - b.currentPosition);
 
   return {

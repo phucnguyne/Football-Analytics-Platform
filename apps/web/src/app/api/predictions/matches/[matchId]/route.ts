@@ -5,6 +5,7 @@ import prisma from '@app/database/src/client'
 import { getUserId } from '@/lib/auth'
 import { isEntityId, predictionChoices } from '@/lib/dashboard'
 import { predictionMatchSelect, predictionSelect, toPredictionPick } from '@/lib/personal-predictions'
+import { reserveRequestBudget } from '@/lib/request-budget'
 
 type Context = { params: Promise<{ matchId: string }> }
 const goals = z.number().int().min(0).max(99)
@@ -37,6 +38,12 @@ export async function PUT(request: Request, { params }: Context) {
 
   const body = choiceSchema.safeParse(await request.json().catch(() => null))
   if (!body.success) return NextResponse.json({ error: 'invalid prediction' }, { status: 400 })
+  const allowed = await reserveRequestBudget(`prediction-write:${userId}`, 30, 60).catch(() => null)
+  if (!allowed) {
+    return NextResponse.json({ error: allowed === null ? 'unavailable' : 'rateLimited' }, {
+      status: allowed === null ? 503 : 429, headers: { ...headers, 'Retry-After': '60' },
+    })
+  }
 
   const selection = body.data
   const { mode, stake: placedStake } = selection

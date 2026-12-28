@@ -172,13 +172,18 @@ test('Supabase public key validation rejects secret and service role keys', () =
 
 test('public quota rejects expensive reads without limiting the live feed', async () => {
   reservePublicRead.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(false)
   const blocked = await proxy(request('/api/search?query=Arsenal'))
   expect(blocked.status).toBe(429)
   expect(blocked.headers.get('retry-after')).toBe('60')
   expect(blocked.headers.get('cache-control')).toBe('no-store')
   expect((await proxy(request('/api/teams/57'))).status).toBe(200)
+  for (const path of ['/api/matches/100', '/api/matches/100/shots', '/api/matches/100/tactics']) {
+    expect((await proxy(request(path))).status).toBe(429)
+  }
   expect((await proxy(request('/api/matches?status=IN_PLAY'))).status).toBe(200)
-  expect(reservePublicRead).toHaveBeenCalledTimes(2)
+  expect((await proxy(request('/api/matches/100/provider-events'))).status).toBe(200)
+  expect(reservePublicRead).toHaveBeenCalledTimes(5)
 })
 
 test('an exhausted provider budget blocks network calls and allowed calls have a timeout and reject redirects', async () => {

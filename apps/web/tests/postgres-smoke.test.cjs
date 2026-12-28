@@ -472,6 +472,11 @@ function runPostgresChecks() {
         ['INITIAL', 5], ['STAKE', -1], ['STAKE', -1], ['STAKE', -1], ['PAYOUT', 2], ['REFUND', 1], ['GRANT', 3],
       ].sort())
       expect(ledger.entries.reduce((sum, entry) => sum + entry.amount, 0)).toBe(ledger.stars)
+      await Promise.all(Array.from({ length: 30 }, () => reserveRequestBudget(`prediction-write:${user.id}`, 30, 60)))
+      const rateLimited = await place({ prediction: 'HOME_WIN' })
+      expect(rateLimited.status).toBe(429)
+      expect(rateLimited.headers.get('retry-after')).toBe('60')
+      expect(await balance()).toBe(ledger.stars)
       await prisma.match.deleteMany({ where: { id: { in: [matchId, cancelledId] } } })
       expect((await (await history('stars')).json()).entries).toHaveLength(7)
     })
@@ -592,11 +597,111 @@ function runPostgresChecks() {
       expect(await prisma.user.count({ where: { id: { in: [admin.id, account.id] }, role: 'ADMIN' } })).toBe(1)
     })
 
+    test('PitchAPI refresh shares one live snapshot, then retries missing coordinates after full time', async () => {
+      const { readPitchLive } = require('@app/database/src/pitch-api-live')
+      const { refreshPitchMatches } = require('@/services/pitch-match-refresh.service')
+      const worker = require('@/app/api/internal/pitch-match-refresh/route')
+      const providerEvents = require('@/app/api/matches/[id]/provider-events/route')
+      const stats = require('@/app/api/matches/[id]/stats/route')
+      const shots = require('@/app/api/matches/[id]/shots/route')
+      const matchId = 1_990_499
+      const now = new Date()
+      const kickoff = new Date(+now - 100 * 60_000)
+      const provider = { id: 'm_smoke', time_utc: kickoff.toISOString(), home_team: { id: 't_home', name: 'Smoke Home' },
+        away_team: { id: 't_away', name: 'Smoke Away' }, score_home: 1, score_away: 0 }
+      const player = { id: 'p_example', name: 'Smoke Player One' }
+      let shotRequests = 0
+      const originalFetch = global.fetch
+      const remote = jest.fn(async url => {
+        const data = {
+          '/v1/leagues': { leagues: [{ id: 'l_pl', name: 'Premier League', country_code: 'ENG', seasons: ['2027/2028'] }] },
+          '/v1/leagues/l_pl/matches': { league: { id: 'l_pl', season: '2027/2028' }, matches: [provider] },
+          '/v1/matches/m_smoke/live': { ...provider, live: true, status: 'started', match_id: provider.id, fetched_at: now.toISOString(),
+            events: [{ type: 'goal', team_id: 't_home', minute: 10, added: 0, player: { player_id: player.id, name: player.name } }],
+            stats: [{ key: 'total_shots', home: '4', away: '0' }, { key: 'shots_on_target', home: '2', away: '0' }] },
+          '/v1/matches/m_smoke/events': { match_id: provider.id,
+            events: [{ event_type: 'goal', team_id: 't_home', minute: 10, player }] },
+        }
+        if (url.pathname === '/v1/matches/m_smoke/shots') {
+          const values = ++shotRequests === 1 ? [] : [{ id: 's_example', player, team_id: 't_home',
+            x: 94.5, y: 34, event_type: 'Goal', minute: 10, expected_goals: 0.3 }]
+          return Response.json({ data: { match_id: provider.id, periods: [{ period: 'FirstHalf', shots: values }] } })
+        }
+        if (!data[url.pathname]) throw new Error(`Unexpected PitchAPI path ${url.pathname}`)
+        return Response.json({ data: data[url.pathname] })
+      })
+      const context = { params: Promise.resolve({ id: String(matchId) }) }
+      const request = new NextRequest(app)
+      const currentSeason = await prisma.season.create({ data: { leagueId, year: 2027,
+        startDate: new Date('2027-07-01'), endDate: new Date('2028-06-01'), isCurrent: true } })
+      global.fetch = remote
+      try {
+        expect((await worker.POST(new Request(app, { method: 'POST' }))).status).toBe(401)
+        await prisma.match.create({ data: { id: matchId, utcDate: kickoff, status: 'IN_PLAY', leagueId,
+          homeTeamId: home, awayTeamId: away, seasonId: currentSeason.id, rawData: { id: matchId },
+          score: { create: { homeTeamGoals: 1, awayTeamGoals: 0 } } } })
+        const beforeCalls = remote.mock.calls.length
+        const calls = await Promise.all([refreshPitchMatches('test-key', now), refreshPitchMatches('test-key', now)])
+        expect(calls.reduce((sum, row) => sum + row.stored, 0)).toBe(1)
+        expect(remote.mock.calls.slice(beforeCalls).filter(([url]) => url.pathname === '/v1/matches/m_smoke/live')).toHaveLength(1)
+        expect(await (await providerEvents.GET(request, context)).json()).toMatchObject({ eventSource: 'pitch-api', events: [{ eventType: 'goal' }] })
+        expect(await (await stats.GET(request, context)).json()).toMatchObject({ source: 'pitch-api', shots: { home: 4, away: 0 }, shotsOnTarget: { home: 2, away: 0 } })
+        expect(await (await shots.GET(request, context)).json()).toMatchObject({ available: false })
+
+        await prisma.match.update({ where: { id: matchId }, data: { status: 'FINISHED' } })
+        const completed = await prisma.match.findUniqueOrThrow({ where: { id: matchId },
+          include: { homeTeam: true, awayTeam: true, score: true, pitchRefresh: true } })
+        expect(readPitchLive(completed, completed.pitchRefresh, +now + 4 * 60_000).events).toHaveLength(1)
+        await refreshPitchMatches('test-key', new Date(+now + 1_000))
+        expect(await (await providerEvents.GET(request, context)).json()).toMatchObject({ timelinePending: false, events: [{ eventType: 'goal' }] })
+        expect(await (await shots.GET(request, context)).json()).toMatchObject({ available: false, pendingFinal: true })
+        expect((await refreshPitchMatches('test-key', new Date(+now + 5_000))).requests).toBe(0)
+        await refreshPitchMatches('test-key', new Date(+now + 120_000))
+        expect(await (await shots.GET(request, context)).json()).toMatchObject({ available: true, source: 'pitch-api-shots',
+          shots: [{ x: 90, y: 50, providerXg: 0.3 }] })
+        expect((await refreshPitchMatches('test-key', new Date(+now + 240_000))).requests).toBe(0)
+        expect(shotRequests).toBe(2)
+      } finally {
+        global.fetch = originalFetch
+        await prisma.match.deleteMany({ where: { id: matchId } })
+        await prisma.season.delete({ where: { id: currentSeason.id } })
+      }
+    })
+
     test('the shared request budget accepts only the allotted requests during concurrent reservations', async () => {
       const key = `smoke:${randomUUID()}`
       const results = await Promise.all(Array.from({ length: 10 }, () => reserveRequestBudget(key, 4, 60)))
       expect(results.filter(Boolean)).toHaveLength(4)
       expect(await reserveRequestBudget(`${key}:other`, 4, 60)).toBe(true)
+    })
+
+    test('verified account deletion is scoped to one account and removes authentication and owned records', async () => {
+      const { removeVerifiedAccount } = require('@app/database/src/account-retention')
+      const address = email('retention')
+      const owner = await prisma.user.create({
+        data: { email: address, normalizedEmail: address, emailVerified: new Date() },
+      })
+      const session = await prisma.session.create({
+        data: { userId: owner.id, sessionToken: randomUUID(), expires: new Date(Date.now() + 60_000) },
+      })
+      await prisma.favorite.create({ data: { userId: owner.id, entityId: String(home), entityType: 'TEAM' } })
+      const token = await prisma.authToken.create({
+        data: { hash: randomUUID(), email: address, purpose: 'REGISTER', expiresAt: new Date(Date.now() + 60_000),
+          emailJob: { create: { payload: 'local-fixture' } } },
+      })
+
+      expect(await removeVerifiedAccount(prisma, owner.id, false)).toBe('eligible')
+      expect(await prisma.session.count({ where: { id: session.id } })).toBe(1)
+      await expect(removeVerifiedAccount(runtime, owner.id, true)).rejects.toThrow()
+      expect(await removeVerifiedAccount(prisma, owner.id, true)).toBe('deleted')
+      expect(await removeVerifiedAccount(prisma, owner.id, true)).toBe('ineligible')
+      expect(await Promise.all([
+        prisma.session.count({ where: { userId: owner.id } }),
+        prisma.favorite.count({ where: { userId: owner.id } }),
+        prisma.starTransaction.count({ where: { userId: owner.id } }),
+        prisma.authEmailJob.count({ where: { tokenHash: token.hash } }),
+      ])).toEqual([0, 0, 0, 0])
+      expect(await prisma.user.count({ where: { id: legacyId } })).toBe(1)
     })
 
     test('security alerts report login and registration spikes without identity or request data', async () => {
@@ -840,6 +945,7 @@ function runPostgresChecks() {
       const startDate = '2026-07-01'
       const endDate = '2027-06-01'
       const laterKickoff = '2026-12-28T12:00:00.000Z'
+      await prisma.match.update({ where: { id: fixtureId }, data: { utcDate: new Date('2026-12-28T11:00:00.000Z') } })
       const providerSeason = { startDate, endDate }
       const competition = { id: leagueId, code: 'PL' }
       const homeTeam = { id: home, name: 'Smoke Home', shortName: 'H', coach: { id: null, name: null } }

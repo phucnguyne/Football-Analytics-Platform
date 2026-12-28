@@ -12,6 +12,7 @@ export interface FormMatch {
   score: string | null;
   minutes: number | null;
   rating: number | null;
+  ratingSource?: 'soccer-data' | 'highlightly' | 'api-football';
   goals: number | null;
   assists: number | null;
   xG: number | null;

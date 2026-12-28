@@ -1,0 +1,24 @@
+-- Configure the Vault secrets pitch_match_worker_url (the HTTPS
+-- /api/internal/pitch-match-refresh URL) and pitch_match_worker_secret first.
+SELECT cron.schedule(
+    'refresh-pitch-matches',
+    '30 seconds',
+    $$
+        SELECT net.http_post(
+            url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'pitch_match_worker_url'),
+            headers := jsonb_build_object(
+                'Content-Type', 'application/json',
+                'x-pitch-sync-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'pitch_match_worker_secret')
+            ),
+            timeout_milliseconds := 45000
+        )
+        WHERE EXISTS (
+            SELECT 1 FROM public.matches m
+            JOIN public.leagues l ON l.id = m."leagueId" AND l.name = 'Premier League'
+            JOIN public.seasons s ON s.id = m."seasonId" AND s."isCurrent"
+            WHERE m.status IN ('IN_PLAY', 'PAUSED', 'FINISHED')
+              AND m."utcDate" BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - interval '6 hours'
+                                 AND (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+        );
+    $$
+);
