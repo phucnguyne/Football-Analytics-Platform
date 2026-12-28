@@ -51,7 +51,8 @@ export function useSeasonForecast(userId?: string) {
     queryKey: ['season-prediction', userId],
     enabled: !!userId,
     queryFn: fetchSeasonPrediction,
-    staleTime: 10 * 60_000,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
     retry: false,
   })
 }

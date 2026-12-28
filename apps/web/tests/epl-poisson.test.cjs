@@ -1,10 +1,12 @@
 jest.mock('@/lib/request-budget', () => ({ reserveProviderRequest: async () => true }))
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/env', () => ({ env: { FOOTBALL_DATA_API_URL: 'https://example.test' } }))
+jest.mock('@/services/standings.service', () => ({ getCompetitionStandings: jest.fn().mockResolvedValue(null) }))
 
 const { computeMatchProbabilities } = require('@/lib/poisson')
 const { fitPremierLeaguePoisson } = require('@/lib/epl-poisson')
 const { getSeasonPrediction } = require('@/services/season-prediction.service')
+const { getCompetitionStandings } = require('@/services/standings.service')
 
 test('Premier League model fits the bundled results and excludes same-day and future scores', () => {
   const now = new Date('2026-11-26T14:00:00Z')
@@ -111,6 +113,15 @@ test('season simulations keep live fixtures until their final score counts once'
         expect.objectContaining({ name: 'Arsenal FC', currentPlayed: 2, currentPoints: 3, currentGD: -1, avgPoints: 4 }),
       ]),
     })
+
+    getCompetitionStandings.mockResolvedValueOnce({ data: { standings: [{ type: 'TOTAL', table: [
+      { team: arsenal, position: 2, playedGames: 2, points: 0, goalsFor: 2, goalsAgainst: 3, goalDifference: -1 },
+      { team: chelsea, position: 1, playedGames: 2, points: 3, goalsFor: 3, goalsAgainst: 2, goalDifference: 1 },
+      { team: everton, position: 3, playedGames: 0, points: 0, goalsFor: 0, goalsAgainst: 0, goalDifference: 0 },
+      { team: liverpool, position: 4, playedGames: 0, points: 0, goalsFor: 0, goalsAgainst: 0, goalDifference: 0 },
+    ] }] } })
+    const official = await forecast('FINISHED', { fullTime: { home: 2, away: 0 } })
+    expect(official.teams[1]).toMatchObject({ teamId: arsenal.id, currentPosition: 2, currentPoints: 0, avgPoints: 1 })
   } finally {
     random.mockRestore()
     provider.mockRestore()
