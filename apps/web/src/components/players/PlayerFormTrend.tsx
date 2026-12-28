@@ -1,7 +1,8 @@
 'use client'
 
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { DataSourceLabel } from '@/components/ui/DataSourceLabel'
+import { TeamCrest } from '@/components/teams/TeamCrest'
 import React, { useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -12,6 +13,7 @@ import {
   YAxis,
   Tooltip,
   CartesianGrid,
+  Legend,
 } from 'recharts'
 import { ChartSkeleton } from '@/components/ui/Skeleton'
 import type { FormMatch, FormSummary } from '@/lib/player-analytics'
@@ -19,6 +21,12 @@ import type { FormMatch, FormSummary } from '@/lib/player-analytics'
 interface PlayerFormTrendProps {
   playerId: number
   compact?: boolean
+}
+
+const formSources: Record<string, string> = {
+  'soccer-data': 'Soccer Data', highlightly: 'Highlightly', 'api-football': 'API-Football',
+  'statsbomb-open-data': 'StatsBomb Open Data', 'soccer-data-shots': 'Soccer Data',
+  'understat-shots': 'Understat', 'pitch-api-shots': 'PitchAPI',
 }
 
 // Defined outside the component so Recharts gets a stable reference and
@@ -34,7 +42,7 @@ function FormCustomTooltip({ active, payload }: {
       <div className="bg-popover border text-popover-foreground shadow-2xl p-3.5 rounded-xl text-xs space-y-1.5 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3 border-b pb-1.5 font-bold">
           <span className="flex items-center gap-1.5">
-            <span>vs</span>
+            <TeamCrest team={d.opponent} size={20} initials={false} />
             <span>{d.opponent.shortName || d.opponent.name}</span>
           </span>
           <span
@@ -72,12 +80,14 @@ function FormCustomTooltip({ active, payload }: {
 
 export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendProps) {
   const t = useTranslations('Player')
-  const [metric, setMetric] = useState<'rating' | 'xg_xa' | 'goals_assists'>('rating')
+  const format = useFormatter()
+  const [metric, setMetric] = useState<'rating' | 'xg_xa' | 'goals_assists'>()
 
   const { data, isLoading, isError } = useQuery<{
     matches: FormMatch[]
     summary: FormSummary
     source: string
+    sources?: string[]
   }>({
     queryKey: ['player-form', playerId],
     placeholderData: undefined,
@@ -113,7 +123,7 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
                 height: `${Math.min(rating, 10) * 10}%`,
                 background: rating >= 7.5 ? 'var(--accent)' : rating >= 6.5 ? 'var(--info)' : 'var(--mute)',
               }} />
-            <span className="w-full truncate text-center font-mono text-[9px] text-design-mute">{opponent.shortName || opponent.name}</span>
+            <TeamCrest team={opponent} size={20} initials={false} />
           </li>
         ))}
       </ul>
@@ -135,60 +145,61 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
     xg_xa: matches.some((match) => match.xG !== null || match.xA !== null),
     goals_assists: matches.some((match) => match.goals !== null || match.assists !== null),
   }
-  const activeMetric = metrics[metric] ? metric : (Object.keys(metrics) as (keyof typeof metrics)[]).find((key) => metrics[key])
+  const activeMetric = metric ?? (Object.keys(metrics) as (keyof typeof metrics)[]).find((key) => metrics[key]) ?? 'rating'
+  const sources = [...new Set((data.sources ?? [data.source]).flatMap((source) => formSources[source] ? [formSources[source]] : []))]
 
   return (
-    <div className="bg-card p-6 rounded-2xl border space-y-5 shadow-sm">
+    <div className="min-w-0 space-y-5 rounded-2xl border bg-card p-4 shadow-sm sm:p-6">
       {/* Header with Title and Form Badge */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="w-2.5 h-6 bg-primary rounded-full" />
             <h3 className="text-lg font-bold">{t('formTrend')}</h3>
-            <DataSourceLabel kind="real" detail={data.source === 'soccer-data' ? 'Soccer Data' : data.source === 'highlightly' ? 'Highlightly' : data.source === 'api-football' ? 'API-Football' : 'StatsBomb Open Data'} />
+            {sources.length > 0 && <DataSourceLabel kind="real" detail={sources.join(' · ')} />}
             <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
               {t('mapCoverage', { count: matches.length })}
             </span>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Match-by-match performance ratings and output trajectory
-          </p>
         </div>
 
         {/* Metric Switcher */}
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl border">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border bg-muted/60 p-1">
           <button
+            type="button"
             onClick={() => setMetric('rating')}
-            disabled={!metrics.rating}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-40 ${
+            aria-pressed={activeMetric === 'rating'}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeMetric === 'rating'
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            ⭐ Rating
+            {t('formRatingTab')}
           </button>
           <button
+            type="button"
             onClick={() => setMetric('xg_xa')}
-            disabled={!metrics.xg_xa}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-40 ${
+            aria-pressed={activeMetric === 'xg_xa'}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeMetric === 'xg_xa'
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            🎯 xG & xA
+            xG &amp; xA
           </button>
           <button
+            type="button"
             onClick={() => setMetric('goals_assists')}
-            disabled={!metrics.goals_assists}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-40 ${
+            aria-pressed={activeMetric === 'goals_assists'}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeMetric === 'goals_assists'
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            ⚽ G + A
+            G + A
           </button>
         </div>
       </div>
@@ -205,7 +216,7 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
           </div>
         </div>
 
-        <div className="flex items-center gap-4 text-xs">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
           <div className="text-right">
             <span className="text-[10px] text-muted-foreground block uppercase font-bold">{t('recentGoals')}</span>
             <span className="font-bold text-emerald-400">{summary.totalGoalsLast5 ?? '—'}</span>
@@ -225,14 +236,14 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
                   : 'text-muted-foreground'
               }`}
             >
-              {summary.trend === 'UP' ? '▲ Rising' : summary.trend === 'DOWN' ? '▼ Cooling' : summary.trend === 'STABLE' ? '▶ Stable' : '—'}
+              {summary.trend === 'UP' ? t('formRising') : summary.trend === 'DOWN' ? t('formCooling') : summary.trend === 'STABLE' ? t('formStable') : '—'}
             </span>
           </div>
         </div>
       </div>
 
       {/* Main Form Trend Chart */}
-      {activeMetric && <div className="h-64 w-full">
+      {metrics[activeMetric] ? <div className="h-64 w-full min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
             <defs>
@@ -254,17 +265,19 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
 
             <XAxis
               dataKey="matchLabel"
+              tickFormatter={(value: string) => format.dateTime(new Date(value), { month: 'short', day: 'numeric', timeZone: 'UTC' })}
               tick={{ fill: 'currentColor', fontSize: 11 }}
               className="text-muted-foreground font-medium"
             />
 
             <YAxis
-              domain={activeMetric === 'rating' ? [0, 10] : [0, 'auto']}
+              domain={activeMetric === 'rating' ? [0, 10] : [0, (max: number) => Math.max(1, max)]}
               tick={{ fill: 'currentColor', fontSize: 11 }}
               className="text-muted-foreground font-medium"
             />
 
             <Tooltip content={<FormCustomTooltip />} />
+            {activeMetric !== 'rating' && <Legend wrapperStyle={{ fontSize: 11 }} />}
 
             {activeMetric === 'rating' && (
               <Area
@@ -279,71 +292,71 @@ export function PlayerFormTrend({ playerId, compact = false }: PlayerFormTrendPr
               />
             )}
 
-            {activeMetric === 'xg_xa' && (
-              <>
-                <Area
-                  type="monotone"
-                  dataKey="xG"
-                  name="Expected Goals"
-                  stroke="#38bdf8"
-                  strokeWidth={2}
-                  fill="url(#xgGradient)"
-                  dot={{ r: 3, fill: '#38bdf8' }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="xA"
-                  name="Expected Assists"
-                  stroke="#a855f7"
-                  strokeWidth={2}
-                  fill="url(#xaGradient)"
-                  dot={{ r: 3, fill: '#a855f7' }}
-                />
-              </>
+            {activeMetric === 'xg_xa' && matches.some((match) => match.xG !== null) && (
+              <Area
+                type="monotone"
+                dataKey="xG"
+                name="xG"
+                stroke="#38bdf8"
+                strokeWidth={2}
+                fill="url(#xgGradient)"
+                dot={{ r: 3, fill: '#38bdf8' }}
+              />
             )}
-
-            {activeMetric === 'goals_assists' && (
-              <>
-                <Area
-                  type="monotone"
-                  dataKey="goals"
-                  name="Goals"
-                  stroke="#10b981"
-                  strokeWidth={2.5}
-                  fill="#10b981"
-                  fillOpacity={0.15}
-                  dot={{ r: 4, fill: '#10b981' }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="assists"
-                  name="Assists"
-                  stroke="#38bdf8"
-                  strokeWidth={2}
-                  fill="#38bdf8"
-                  fillOpacity={0.1}
-                  dot={{ r: 3, fill: '#38bdf8' }}
-                />
-              </>
+            {activeMetric === 'xg_xa' && matches.some((match) => match.xA !== null) && (
+              <Area
+                type="monotone"
+                dataKey="xA"
+                name="xA"
+                stroke="#a855f7"
+                strokeWidth={2}
+                fill="url(#xaGradient)"
+                dot={{ r: 3, fill: '#a855f7' }}
+              />
+            )}
+            {activeMetric === 'goals_assists' && matches.some((match) => match.goals !== null) && (
+              <Area
+                type="monotone"
+                dataKey="goals"
+                name={t('recentGoals')}
+                stroke="#10b981"
+                strokeWidth={2.5}
+                fill="#10b981"
+                fillOpacity={0.15}
+                dot={{ r: 4, fill: '#10b981' }}
+              />
+            )}
+            {activeMetric === 'goals_assists' && matches.some((match) => match.assists !== null) && (
+              <Area
+                type="monotone"
+                dataKey="assists"
+                name={t('recentAssists')}
+                stroke="#38bdf8"
+                strokeWidth={2}
+                fill="#38bdf8"
+                fillOpacity={0.1}
+                dot={{ r: 3, fill: '#38bdf8' }}
+              />
             )}
           </AreaChart>
         </ResponsiveContainer>
-      </div>}
+      </div> : <p role="status" className="rounded-xl border bg-muted/30 p-4 text-sm text-muted-foreground">{t('formMetricUnavailable')}</p>}
 
       {/* Match-by-Match Strip */}
       <div className="border-t pt-4">
         <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider block mb-2">
           {t('ratingHistory')}
         </span>
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-5 xl:grid-cols-10">
           {matches.map((m) => (
             <div
               key={m.matchId}
-              className="bg-muted/40 hover:bg-muted/80 p-2 rounded-xl text-center border transition-all cursor-default"
+              className="min-w-0 rounded-xl border bg-muted/40 p-2 text-center"
               title={`${m.isHome ? 'vs' : '@'} ${m.opponent.name} (${m.score ?? '—'}) - Rating: ${m.rating ?? '—'}`}
             >
-              <div className="text-[10px] text-muted-foreground font-semibold truncate mb-1">
-                {m.opponent.shortName}
+              <div className="mb-1 grid justify-items-center gap-1">
+                <TeamCrest team={m.opponent} size={28} initials={false} />
+                <span className="w-full truncate text-[10px] font-semibold text-muted-foreground">{m.opponent.shortName || m.opponent.name}</span>
               </div>
               <div
                 className={`w-6 h-6 rounded-full mx-auto flex items-center justify-center font-black text-[10px] ${

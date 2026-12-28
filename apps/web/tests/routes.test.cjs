@@ -112,11 +112,40 @@ test('latest saved form is returned without provider calls and retains its sourc
       score: { winner: 'AWAY', homeTeamGoals: 0, awayTeamGoals: 1 },
     },
   }])
+  prisma.match.findMany.mockResolvedValueOnce([])
   const result = await form.GET(request('/api/persons/1/form'), { params: Promise.resolve({ playerId: '1' }) })
   expect(await result.json()).toMatchObject({
     source: 'highlightly', matches: [{ isHome: false, result: 'W', minutes: 71, xG: null, xA: 0.5 }],
   })
   expect(apiFootball.getFixturePlayerPerformance).not.toHaveBeenCalled()
+})
+
+test('recent player form joins verified metrics once per match and compares recent rating windows', async () => {
+  prisma.player.findUnique.mockResolvedValueOnce({ name: 'Verified Player', teams: [] })
+  const ratings = [9, 5, 5, 7, 7, 8]
+  const recorded = ratings.map((rating, index) => {
+    const matchId = index + 1
+    return {
+      matchId, teamId: 2, minutes: 90, rating, source: 'HIGHLIGHTLY',
+      goals: 0, assists: null, xG: null, xA: null, keyPasses: null, tackles: null,
+      match: { id: matchId, utcDate: new Date(`2026-11-0${matchId}T19:00Z`),
+        homeTeam: { id: 1, name: 'Home', crest: 'https://crests.football-data.org/57.png' },
+        awayTeam: { id: 2, name: 'Away' }, score: { winner: 'AWAY', homeTeamGoals: 0, awayTeamGoals: 1 } },
+    }
+  })
+  prisma.playerMatchStat.findMany.mockResolvedValueOnce(recorded)
+  prisma.soccerDataPlayerMatchStat.findMany.mockResolvedValueOnce([
+    { ...recorded[5], rating: null, goals: null, assists: 1, xG: 0, xA: 0.51 },
+  ])
+  prisma.match.findMany.mockResolvedValueOnce([])
+  const response = await form.GET(request('/api/persons/1/form'), { params: Promise.resolve({ playerId: '1' }) })
+  const result = await response.json()
+  expect(result.source).toBe('mixed')
+  expect(result.matches.map(({ matchId }) => matchId)).toEqual([1, 2, 3, 4, 5, 6])
+  expect(result.matches.at(-1)).toMatchObject({
+    rating: 8, goals: 0, assists: 1, xG: 0, xA: 0.51, opponent: { crest: 'https://crests.football-data.org/57.png' },
+  })
+  expect(result.summary).toMatchObject({ trend: 'UP', last5Rating: 6.4, totalAssistsLast5: null })
 })
 
 test('player shot map keeps source and coverage distinct from action events', async () => {
