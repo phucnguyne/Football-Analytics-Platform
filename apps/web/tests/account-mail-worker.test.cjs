@@ -54,6 +54,12 @@ test('Gmail delivers the encrypted account code over SMTP and retries a temporar
   nodemailer.createTransport.mockReturnValue({ sendMail })
 
   await expect(sendAccountEmails()).resolves.toEqual({ sent: 0, failed: 1 })
+  const [warning] = console.warn.mock.calls[0]
+  expect(JSON.parse(warning)).toMatchObject({
+    event: 'auth_email_delivery_failed', status: 421, attempt: 1, terminal: false, requestId: expect.any(String),
+  })
+  expect(warning).not.toContain(mail.to)
+  expect(warning).not.toContain(mail.text)
   expect(prisma.authEmailJob.updateMany).toHaveBeenCalledWith({
     where: { tokenHash, availableAt }, data: { availableAt: expect.any(Date) },
   })

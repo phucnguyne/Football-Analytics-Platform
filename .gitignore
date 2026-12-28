@@ -98,6 +98,7 @@ packages/database/scripts/*
 !packages/database/scripts/migrate-vercel.mjs
 !packages/database/scripts/seed-statsbomb.ts
 !packages/database/scripts/provision-admin-mfa.ts
+!packages/database/scripts/remove-verified-account.ts
 
 .npmrc
 

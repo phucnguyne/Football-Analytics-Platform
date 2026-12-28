@@ -24,6 +24,18 @@
     "admin": "Quản trị",
     "install": "Cài ứng dụng",
     "apiDocs": "Tài liệu API",
+    "support": "Liên hệ hỗ trợ",
+    "privacy": "Dữ liệu tài khoản"
+  },
+  "Privacy": {
+    "title": "Dữ liệu tài khoản và thời gian lưu",
+    "accountTitle": "Dữ liệu tài khoản",
+    "account": "Tài khoản lưu thông tin đăng nhập, hồ sơ, mục yêu thích, dự đoán, lịch sử Stars và bình luận trận đấu. Thông tin đăng ký nhận thông báo được lưu khi bạn bật thông báo đẩy.",
+    "retentionTitle": "Thời gian lưu dữ liệu",
+    "retention": "Mã email hết hạn sau 10 phút và liên kết xác minh cũ hết hạn sau 24 giờ. Phiên trong cơ sở dữ liệu hết hạn trong vòng bảy ngày. Hệ thống dọn mã email hết hạn và bản ghi thông báo cũ. Tài khoản không hoạt động được giữ cho đến khi chủ tài khoản yêu cầu xóa.",
+    "deletionTitle": "Yêu cầu xóa tài khoản",
+    "deletion": "Hãy liên hệ bộ phận hỗ trợ từ địa chỉ email đã xác minh trên tài khoản. Sau khi xác minh yêu cầu, người vận hành sẽ xóa tài khoản cùng hồ sơ, phiên đăng nhập, dự đoán, lịch sử Stars, mục yêu thích và bình luận khỏi cơ sở dữ liệu đang hoạt động.",
+    "backups": "Bản sao dữ liệu trong bản sao lưu có thể còn đến khi bản sao lưu hết hạn.",
     "support": "Liên hệ hỗ trợ"
   },
   "Admin": {
@@ -198,6 +210,7 @@
     "placePrediction": "Xác nhận · 1 Star",
     "insufficientStars": "Cần 1 Star để đặt dự đoán. Bạn vẫn có thể dự đoán miễn phí.",
     "alreadyPlaced": "Bạn đã chốt một dự đoán loại này.",
+    "predictionRateLimited": "Bạn đã gửi quá nhiều yêu cầu dự đoán. Vui lòng thử lại sau một phút.",
     "predictionRefunded": "Đã hoàn Star",
     "home": "Chủ nhà thắng",
     "draw": "Hòa",

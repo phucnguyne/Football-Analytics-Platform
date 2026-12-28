@@ -132,6 +132,7 @@ export function MatchPredictionForm({ matchId, open, homeName, awayName, matchSt
             {save.isSuccess && <p role="status" className="mt-2 text-sm text-muted-foreground">{t('saved')}</p>}
             {save.isError && <p role="alert" className="mt-2 text-sm text-destructive">
               {save.error.message === 'insufficientStars' ? t('insufficientStars') : save.error.message === 'alreadyPlaced' ? t('alreadyPlaced')
+                : save.error.message === 'rateLimited' ? t('predictionRateLimited')
                 : save.error.message === 'closed' ? t('predictionClosed') : common('error')}
             </p>}
           </>

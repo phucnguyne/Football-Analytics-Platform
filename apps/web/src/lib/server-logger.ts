@@ -1,16 +1,18 @@
-import { randomUUID } from 'node:crypto'
-
 type LogField = string | number | boolean | undefined
 
-function eventRecord(level: 'warn' | 'error', event: string, fields: Record<string, LogField>) {
+function eventRecord(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, LogField>) {
   return JSON.stringify({
     ...fields,
     level,
     service: 'web',
     event,
     timestamp: new Date().toISOString(),
-    requestId: randomUUID(),
+    requestId: globalThis.crypto.randomUUID(),
   })
+}
+
+export function logServerInfo(event: string, fields: Record<string, LogField>) {
+  console.info(eventRecord('info', event, fields))
 }
 
 export function logServerError(event: string, fields: Record<string, LogField>) {

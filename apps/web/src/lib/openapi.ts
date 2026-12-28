@@ -281,7 +281,7 @@ add('/api/predictions/matches/{matchId}', 'put', 'Place a free or one-Star match
   tag: 'Predictions', access: 'session', body: { oneOf: [
     object({ mode: { ...text, const: 'RESULT' }, prediction, stake: predictionStake }, ['prediction']),
     object({ mode: { ...text, const: 'SCORE' }, homeGoals: predictionGoals, awayGoals: predictionGoals, stake: predictionStake }, ['mode', 'homeGoals', 'awayGoals']),
-  ] }, schema: object({ prediction, pick: matchPick, stars: integer }), failures: [400],
+  ] }, schema: object({ prediction, pick: matchPick, stars: integer }), failures: [400, 429, 503],
   extraResponses: { 409: { description: 'Predictions closed, insufficient Stars or a different pick is already saved for this mode', content: json(ref('Error')) } },
 })
 

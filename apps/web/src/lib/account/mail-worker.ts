@@ -2,6 +2,7 @@ import 'server-only'
 import { constants, createDecipheriv, privateDecrypt } from 'node:crypto'
 import prisma from '@app/database/src/client'
 import nodemailer from 'nodemailer'
+import { logSecurityWarning, logServerInfo } from '@/lib/server-logger'
 import type { AccountMail } from './mail-payload'
 
 function openMail(payload: string, privateKey: string): AccountMail {
@@ -107,7 +108,7 @@ export async function sendAccountEmails() {
         result = await delivery.send(openMail(current.payload, key), job.tokenHash)
         if (result.sent) {
           await prisma.authEmailJob.deleteMany({ where })
-          console.info('Auth email sent', { delayMs: Date.now() - current.token.createdAt.getTime() })
+          logServerInfo('auth_email_sent', { delayMs: Date.now() - current.token.createdAt.getTime() })
           return 'sent'
         }
       } catch {
@@ -121,7 +122,7 @@ export async function sendAccountEmails() {
           where, data: { availableAt: new Date(Date.now() + 30_000 * 2 ** (job.attempts - 1)) },
         })
       }
-      console.warn('Auth email delivery failed', { status: result.status, attempt: job.attempts, terminal })
+      logSecurityWarning('auth_email_delivery_failed', { status: result.status, attempt: job.attempts, terminal })
       return 'failed'
     })))
   }

@@ -472,6 +472,11 @@ function runPostgresChecks() {
         ['INITIAL', 5], ['STAKE', -1], ['STAKE', -1], ['STAKE', -1], ['PAYOUT', 2], ['REFUND', 1], ['GRANT', 3],
       ].sort())
       expect(ledger.entries.reduce((sum, entry) => sum + entry.amount, 0)).toBe(ledger.stars)
+      await Promise.all(Array.from({ length: 30 }, () => reserveRequestBudget(`prediction-write:${user.id}`, 30, 60)))
+      const rateLimited = await place({ prediction: 'HOME_WIN' })
+      expect(rateLimited.status).toBe(429)
+      expect(rateLimited.headers.get('retry-after')).toBe('60')
+      expect(await balance()).toBe(ledger.stars)
       await prisma.match.deleteMany({ where: { id: { in: [matchId, cancelledId] } } })
       expect((await (await history('stars')).json()).entries).toHaveLength(7)
     })
@@ -668,6 +673,35 @@ function runPostgresChecks() {
       const results = await Promise.all(Array.from({ length: 10 }, () => reserveRequestBudget(key, 4, 60)))
       expect(results.filter(Boolean)).toHaveLength(4)
       expect(await reserveRequestBudget(`${key}:other`, 4, 60)).toBe(true)
+    })
+
+    test('verified account deletion is scoped to one account and removes authentication and owned records', async () => {
+      const { removeVerifiedAccount } = require('@app/database/src/account-retention')
+      const address = email('retention')
+      const owner = await prisma.user.create({
+        data: { email: address, normalizedEmail: address, emailVerified: new Date() },
+      })
+      const session = await prisma.session.create({
+        data: { userId: owner.id, sessionToken: randomUUID(), expires: new Date(Date.now() + 60_000) },
+      })
+      await prisma.favorite.create({ data: { userId: owner.id, entityId: String(home), entityType: 'TEAM' } })
+      const token = await prisma.authToken.create({
+        data: { hash: randomUUID(), email: address, purpose: 'REGISTER', expiresAt: new Date(Date.now() + 60_000),
+          emailJob: { create: { payload: 'local-fixture' } } },
+      })
+
+      expect(await removeVerifiedAccount(prisma, owner.id, false)).toBe('eligible')
+      expect(await prisma.session.count({ where: { id: session.id } })).toBe(1)
+      await expect(removeVerifiedAccount(runtime, owner.id, true)).rejects.toThrow()
+      expect(await removeVerifiedAccount(prisma, owner.id, true)).toBe('deleted')
+      expect(await removeVerifiedAccount(prisma, owner.id, true)).toBe('ineligible')
+      expect(await Promise.all([
+        prisma.session.count({ where: { userId: owner.id } }),
+        prisma.favorite.count({ where: { userId: owner.id } }),
+        prisma.starTransaction.count({ where: { userId: owner.id } }),
+        prisma.authEmailJob.count({ where: { tokenHash: token.hash } }),
+      ])).toEqual([0, 0, 0, 0])
+      expect(await prisma.user.count({ where: { id: legacyId } })).toBe(1)
     })
 
     test('security alerts report login and registration spikes without identity or request data', async () => {

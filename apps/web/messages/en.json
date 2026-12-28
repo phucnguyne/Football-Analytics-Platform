@@ -24,6 +24,18 @@
     "admin": "Administration",
     "install": "Install app",
     "apiDocs": "API documentation",
+    "support": "Contact support",
+    "privacy": "Account data"
+  },
+  "Privacy": {
+    "title": "Account data and retention",
+    "accountTitle": "Account data",
+    "account": "Your account stores your sign-in details, profile, favorites, predictions, Stars activity and match comments. Push subscriptions are stored when you enable notifications.",
+    "retentionTitle": "How long data is kept",
+    "retention": "Email codes expire in 10 minutes and legacy verification links in 24 hours. Database sessions expire within seven days. The workers remove expired email tokens and old push delivery records. Inactive accounts stay open until their owner requests deletion.",
+    "deletionTitle": "Request account deletion",
+    "deletion": "Contact support from the verified email on your account. After verifying the request, the operator removes the account and its associated profile, sessions, predictions, Stars activity, favorites and comments from the active database.",
+    "backups": "Copies in backups can remain until the backup expires.",
     "support": "Contact support"
   },
   "Admin": {
@@ -198,6 +210,7 @@
     "placePrediction": "Confirm · 1 Star",
     "insufficientStars": "You need 1 Star to stake a prediction. Free predictions are still available.",
     "alreadyPlaced": "A prediction of this type is already locked in.",
+    "predictionRateLimited": "Too many prediction requests. Try again in a minute.",
     "predictionRefunded": "Stake refunded",
     "home": "Home win",
     "draw": "Draw",

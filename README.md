@@ -1075,6 +1075,28 @@ failed readiness probes emit JSON events in the deployment logs.
   self-hosted use and are not part of the current Vercel production deployment.
 - Supabase Free projects may pause after a period of inactivity.
 
+## Account data requests
+
+The [account data page](apps/web/src/app/privacy/page.tsx) describes the data the
+site keeps and how to request account deletion. Accounts are retained until
+their owner asks for deletion. Verify control of the account's confirmed email
+before acting on a request. Resolve legacy identity collisions and remove any
+administrator access through the existing operator process first.
+
+From a private operator environment, set `DATABASE_URL` to the app schema
+owner connection for the intended deployment. Run a dry run with the verified
+user ID, then add `--apply` for the same ID when the request is confirmed.
+
+```bash
+pnpm --filter @app/database exec tsx scripts/remove-verified-account.ts <user-id>
+pnpm --filter @app/database exec tsx scripts/remove-verified-account.ts <user-id> --apply
+```
+
+The command removes the account and its dependent records from the active
+database. Keep backup expiry and restore handling in the operator's retention
+process. Reapply completed account deletions before a restored backup serves
+users again.
+
 ---
 
 ## 📄 License
