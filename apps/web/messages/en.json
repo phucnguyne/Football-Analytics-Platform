@@ -585,7 +585,7 @@
     "xgFormCoverage": "Pre-match form · {home} home-team and {away} away-team results",
     "matchesTitle": "Matches",
     "fixturesTitle": "Fixtures",
-    "roundOrder": "Every round of the season — latest first, matchday 1 at the bottom.",
+    "roundOrder": "Latest matches first, followed by the other fixtures in each matchday.",
     "fixtureOrder": "Upcoming matches grouped by your local date, earliest kick-off first.",
     "currentMatchday": "Matchday · now",
     "upcomingCount": "{count, number} upcoming",

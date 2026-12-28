@@ -13,7 +13,7 @@ import { CardGridSkeleton } from '@/components/ui/Skeleton'
 import { useMatches } from '@/hooks/useMatches'
 import { useMatchLive } from '@/hooks/useMatchLive'
 import { defaultCompetition, parseSeasonIdentifier } from '@/lib/competition-seasons'
-import { getMatchdays, getUpcomingFixtures } from '@/lib/match-schedule'
+import { getMatchdays, getUpcomingFixtures, isUpcoming } from '@/lib/match-schedule'
 import { cn } from '@/lib/utils'
 import type { Match } from '@/types/TypesBarrel'
 
@@ -31,15 +31,16 @@ function scheduleHref(view: ScheduleView, seasonId: string) {
   return query ? `${views[view]}?${query}` : views[view]
 }
 
-function groupByKickoffDate(matches: Match[], formatDate: (date: Date) => string) {
-  const groups = new Map<string, Match[]>()
+function groupByKickoffDate(matches: Match[], formatDate: (date: Date) => string, now?: number) {
+  const groups = new Map<string, { key: string; label: string; matches: Match[] }>()
   for (const match of matches) {
     const label = formatDate(new Date(match.utcDate))
-    const group = groups.get(label)
-    if (group) group.push(match)
-    else groups.set(label, [match])
+    const key = now !== undefined && isUpcoming(match, now) ? `upcoming:${label}` : label
+    const group = groups.get(key)
+    if (group) group.matches.push(match)
+    else groups.set(key, { key, label, matches: [match] })
   }
-  return Array.from(groups, ([label, fixtures]) => ({ key: label, label, matches: fixtures }))
+  return [...groups.values()]
 }
 
 function MatchdayRail({ days }: { days: number[] }) {
@@ -85,7 +86,7 @@ function MatchdayRail({ days }: { days: number[] }) {
     <nav ref={nav} aria-label={t('jumpToMatchday')} className="sticky top-[var(--site-header-height)] z-30 border-b border-design-line bg-design-bg/90 backdrop-blur-xl">
       <Container size="2xl">
         <div ref={rail} className="relative flex gap-1 overflow-x-auto py-2 [scrollbar-width:none]">
-          {[...days].reverse().map((day) => (
+          {days.map((day) => (
             <a href={`#matchday-${day}`} key={day} data-day={day}
               aria-current={active === day ? 'location' : undefined} aria-label={t('matchday', { day })}
               className={cn('relative flex h-9 min-w-11 shrink-0 items-center justify-center rounded-md px-2 font-mono text-xs font-bold transition-colors',
@@ -170,7 +171,10 @@ export function MatchSchedule({ view }: { view: ScheduleView }) {
         <div className="space-y-16">
           {groups.map(({ key, label, matches }) => {
             const isRound = typeof key === 'number' && key > 0
-            const dates = upcoming ? [{ key: label, label, matches }] : groupByKickoffDate(matches, formatDate)
+            const dates = upcoming ? [{ key: label, label, matches }] : groupByKickoffDate(matches, formatDate, now.getTime())
+            const byKickoff = [...matches].sort((a, b) => Date.parse(a.utcDate) - Date.parse(b.utcDate))
+            const firstDate = formatDate(new Date(byKickoff[0].utcDate))
+            const lastDate = formatDate(new Date(byKickoff.at(-1)!.utcDate))
             const played = matches.filter((match) => match.status === 'FINISHED').length
             const live = matches.filter((match) => match.status === 'IN_PLAY' || match.status === 'PAUSED').length
             const pending = matches.filter((match) => match.status === 'SCHEDULED' || match.status === 'TIMED').length
@@ -193,7 +197,7 @@ export function MatchSchedule({ view }: { view: ScheduleView }) {
                     </h2>
                     <p className="mt-2 text-sm text-design-mute">{fixtureDate
                       ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(fixtureDate)
-                      : dates.length === 1 ? dates[0].label : `${dates[0].label} – ${dates.at(-1)?.label}`}</p>
+                      : firstDate === lastDate ? firstDate : `${firstDate} – ${lastDate}`}</p>
                   </div>
                   <ul className="flex flex-wrap gap-1.5 font-mono text-[10px] font-bold tracking-wider uppercase lg:mt-4 lg:flex-col lg:items-start">
                     {live > 0 && <li className="flex items-center gap-1.5 rounded-full bg-design-live/15 px-2 py-0.5 text-design-live">

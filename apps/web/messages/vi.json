@@ -585,7 +585,7 @@
     "xgFormCoverage": "Phong độ trước trận · {home} trận của chủ nhà và {away} trận của đội khách",
     "matchesTitle": "Trận đấu",
     "fixturesTitle": "Lịch thi đấu",
-    "roundOrder": "Tất cả các vòng trong mùa giải, vòng mới nhất ở trên cùng.",
+    "roundOrder": "Trận mới nhất hiển thị trước, tiếp theo là các trận còn lại trong cùng vòng.",
     "fixtureOrder": "Các trận sắp tới theo ngày địa phương và giờ bóng lăn.",
     "currentMatchday": "Vòng hiện tại",
     "upcomingCount": "{count, number} sắp tới",
