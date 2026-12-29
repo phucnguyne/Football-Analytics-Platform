@@ -1,4 +1,4 @@
-const { createHash, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
+const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { createServer } = require('node:http')
 const { resolve } = require('node:path')
@@ -24,7 +24,7 @@ function runPostgresChecks() {
   const password = 'mosslope'
   const nextPassword = 'ricehill'
   const compromisedPassword = 'password'
-  const compromisedDigest = createHash('sha1').update(compromisedPassword).digest('hex').toUpperCase()
+  const compromisedDigest = '5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8'
   const origin = { origin: app, 'content-type': 'application/json' }
 
   describe('PostgreSQL smoke checks', () => {

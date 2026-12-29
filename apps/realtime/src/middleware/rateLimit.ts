@@ -38,10 +38,7 @@ export function rateLimitMiddleware(opts: Partial<RateLimitOptions> = {}) {
       store.set(socket.id, { count: 0, resetAt: connectedAt + windowMs });
     }
 
-    socket.use(([event], nextEvent) => {
-      // Bỏ qua event nội bộ của Socket.io
-      if (event.startsWith("socket.io")) return nextEvent();
-
+    socket.use((_packet, nextEvent) => {
       const now = Date.now();
       const redis = getRedisClient();
       const checkLimit = redis
