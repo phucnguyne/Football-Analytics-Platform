@@ -36,6 +36,7 @@ export function hashPassword(password: string) {
 export async function getNewPasswordError(password: string): Promise<'invalidPasswordLength' | 'invalidPassword' | undefined> {
   if (!hasValidNewPasswordLength(password)) return 'invalidPasswordLength'
 
+  // Pwned Passwords uses a SHA-1 digest for range lookup. Credentials are stored at hashPassword.
   const digest = createHash('sha1').update(password).digest('hex').toUpperCase()
   const response = await fetch(`https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`, {
     headers: { 'Add-Padding': 'true' }, cache: 'no-store',

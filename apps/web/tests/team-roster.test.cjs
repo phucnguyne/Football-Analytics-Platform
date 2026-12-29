@@ -355,7 +355,7 @@ test('the Arsenal team API supplies the verified coach profile if API-Football r
   const coach = { id: 179744, name: 'Mikel Arteta', dateOfBirth: '1982-03-26', nationality: 'Spain' }
   const params = { params: Promise.resolve({ teamId: '57' }) }
   prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [{ seasonId: 1 }] })
-  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+  global.fetch.mockImplementation(async (url) => Response.json(new URL(url).origin === 'https://provider.example'
     ? { ...team, coach } : { response: [] }))
 
   const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), params)
@@ -369,7 +369,7 @@ test('the Arsenal team API supplies the verified coach profile if API-Football r
     ],
   })
 
-  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+  global.fetch.mockImplementation(async (url) => Response.json(new URL(url).origin === 'https://provider.example'
     ? { ...team, coach: { ...coach, id: coach.id + 1 } } : { response: [] }))
   const differentCoach = await teamDetails(new NextRequest('http://localhost/api/teams/57'), params)
   expect((await differentCoach.json()).coach.photo).toBeUndefined()
@@ -412,7 +412,7 @@ test('Manchester United uses the verified Pochettino appointment while the prima
   const united = { id: 66, name: 'Manchester United FC', shortName: 'Man United', crest: null }
   const oldCoach = { id: 19, name: 'Michael Carrick', photo: 'old-coach.png' }
   prisma.team.findUnique.mockResolvedValue({ ...united, players: [], seasons: [{ seasonId: 1 }] })
-  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+  global.fetch.mockImplementation(async (url) => Response.json(new URL(url).origin === 'https://provider.example'
     ? { ...united, coach: oldCoach } : { response: [] }))
   const params = { params: Promise.resolve({ teamId: '66' }) }
 
@@ -444,7 +444,7 @@ test('the last verified coaching appointment and club info survive an outdated p
   const latest = { id: 'api-football-716', name: 'New Coach', contract: { start: '2026-11-01' } }
   prisma.team.findUnique.mockResolvedValue({ ...team, players: [], seasons: [{ seasonId: 1 }], coachProfile: latest,
     profileSnapshot: { address: 'Club address', website: 'https://club.example' } })
-  global.fetch.mockImplementation(async (url) => Response.json(String(url).startsWith('https://provider.example')
+  global.fetch.mockImplementation(async (url) => Response.json(new URL(url).origin === 'https://provider.example'
     ? { ...team, coach: { id: 12, name: 'Old Coach', contract: { start: '2024-01-01' } } }
     : { response: [] }))
   const response = await teamDetails(new NextRequest('http://localhost/api/teams/57'), { params: Promise.resolve({ teamId: '57' }) })
