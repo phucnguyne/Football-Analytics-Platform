@@ -161,7 +161,7 @@ Football-Analytics-Platform/          ← monorepo root
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org) 22 or later
+- [Node.js](https://nodejs.org) 22.18+ on the 22.x line, or 24+
 - [pnpm](https://pnpm.io) 11.24.0 — `npm install -g pnpm@11.24.0`
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for PostgreSQL + Redis)
 
