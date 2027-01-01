@@ -1,12 +1,9 @@
 import 'dotenv/config'
 import { env, getFootballDataEnv } from '@app/config'
-import { PrismaClient, MatchStatus, Winner, Duration } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { MatchStatus, Winner, Duration } from '@prisma/client'
 
-const prisma = new PrismaClient({
-  datasources: {
-    db: { url: env.DATABASE_URL },
-  },
-})
+const prisma = createPrismaClient(env.DATABASE_URL)
 
 const { FOOTBALL_DATA_API_KEY: API_KEY, FOOTBALL_DATA_API_URL: API_URL } =
   getFootballDataEnv()

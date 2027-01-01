@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { env, getFootballDataEnv } from '@app/config'
 import { refreshCurrentTeamProfiles } from './team-profile-sync'
 import { footballDataCompetition, footballDataMatches, footballDataStandings, footballDataTeamList, isPremierLeaguePayload } from '../src/football-data-payload'
-import { PrismaClient, type MatchStatus, type Winner, type Duration } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { type MatchStatus, type Winner, type Duration } from '@prisma/client'
 
-const prisma = new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } })
+const prisma = createPrismaClient(env.DATABASE_URL)
 const { FOOTBALL_DATA_API_KEY, FOOTBALL_DATA_API_URL } = getFootballDataEnv()
 const competitionCode = process.argv.find((arg) => arg.startsWith('--competition='))?.slice('--competition='.length).toUpperCase() ?? 'PL'
 const seasonOption = process.argv.find((arg) => arg.startsWith('--season='))?.slice('--season='.length)

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { setTimeout } from 'node:timers/promises'
 import { parse } from 'dotenv'
-import { PrismaClient } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
 
 const webEnvFile = new URL('../../../apps/web/.env', import.meta.url)
 const web = existsSync(webEnvFile) ? parse(readFileSync(webEnvFile)) : {}
@@ -15,7 +15,7 @@ const requestedTeam = Number(argument('team') ?? 0)
 const startTeam = Number(argument('from-team') ?? 0)
 const pageLimit = Number(argument('pages') ?? 57)
 const write = process.argv.includes('--write')
-const db = new PrismaClient()
+const db = createPrismaClient()
 
 interface ProviderResponse<T> {
   response: T[]

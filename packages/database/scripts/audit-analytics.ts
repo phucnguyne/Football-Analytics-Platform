@@ -1,6 +1,6 @@
-import { PrismaClient } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
 
-const database = new PrismaClient()
+const database = createPrismaClient()
 
 async function audit() {
   const report = await database.$transaction(async (tx) => {

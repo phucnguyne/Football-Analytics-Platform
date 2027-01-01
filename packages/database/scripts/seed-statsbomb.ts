@@ -16,9 +16,10 @@
 import 'dotenv/config'
 import { env } from '@app/config'
 import { fetchHuggingFaceDataset } from '../src/hugging-face-download'
-import { PrismaClient, MatchStatus, Winner, type EventType } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { MatchStatus, Winner, type EventType } from '@prisma/client'
 
-const prisma = new PrismaClient({ datasources: { db: { url: env.DATABASE_URL } } })
+const prisma = createPrismaClient(env.DATABASE_URL)
 
 // ── CLI args ─────────────────────────────────────────────────────────────────
 const DRY_RUN = process.argv.includes('--dry-run')

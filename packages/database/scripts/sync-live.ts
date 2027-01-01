@@ -2,20 +2,14 @@ import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import { deliverMatchPush } from "../src/push-delivery";
 import { env, getFootballDataEnv } from "@app/config";
+import prisma from "../src/client";
 import {
-  PrismaClient,
   MatchStatus,
   Winner,
   Duration,
   EventType,
   Side,
 } from "@prisma/client";
-
-const prisma = new PrismaClient({
-  datasources: {
-    db: { url: env.DATABASE_URL },
-  },
-});
 
 const { FOOTBALL_DATA_API_KEY: API_KEY, FOOTBALL_DATA_API_URL: API_URL } =
   getFootballDataEnv();

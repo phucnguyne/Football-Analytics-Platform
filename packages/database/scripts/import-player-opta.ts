@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Prisma, PrismaClient } from '@prisma/client'
+import { Prisma } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
 import { matchFixture, sameTeam } from '../src/match-coverage'
 import { optaPlayerMetrics } from '../src/opta-player-metrics'
 import { parsePlayerCsv, playerByNameAndBirthDate, providerNumber, uniqueMatch } from './player-import-identity'
 
-const db = new PrismaClient()
+const db = createPrismaClient()
 const directory = process.argv.find((arg) => arg.startsWith('--data='))?.slice(7)
 const write = process.argv.includes('--write')
 

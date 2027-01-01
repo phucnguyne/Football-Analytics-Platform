@@ -51,7 +51,7 @@ function databaseEnv(environment) {
 }
 
 function prisma(env, args, allowedStatus) {
-  return run(process.execPath, [resolve('prisma'), ...args], { cwd: database, env, allowedStatus })
+  return run(process.execPath, [resolve('prisma/build/index.js'), ...args], { cwd: database, env, allowedStatus })
 }
 
 function migrationDirectories() {
@@ -63,7 +63,7 @@ function migrationDirectories() {
 
 function createMigration(env, name) {
   const existing = migrationDirectories()
-  prisma(env, ['migrate', 'dev', '--create-only', '--name', name, '--skip-generate', '--skip-seed'])
+  prisma(env, ['migrate', 'dev', '--create-only', '--name', name])
 
   const [created, ...other] = migrationDirectories().filter((migration) => !existing.includes(migration))
   if (!created || other.length) throw new Error('Expected Prisma to create one migration.')
@@ -87,7 +87,7 @@ function applyDevelopment(option) {
   prisma(env, ['migrate', 'deploy'])
   const schema = 'prisma/schema.prisma'
   const changes = prisma(env, [
-    'migrate', 'diff', '--from-schema-datasource', schema, '--to-schema-datamodel', schema, '--exit-code',
+    'migrate', 'diff', '--from-config-datasource', '--to-schema', schema, '--exit-code',
   ], [0, 2])
   if (changes === 2) {
     createMigration(env, name)

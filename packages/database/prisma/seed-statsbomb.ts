@@ -13,7 +13,8 @@
  *   HF_TOKEN      – HuggingFace access token (optional, avoids rate-limits)
  */
 
-import { PrismaClient, EventType, MatchStatus, Position, Winner, Side } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { EventType, MatchStatus, Position, Winner, Side } from '@prisma/client'
 import * as dotenv from 'dotenv'
 import path from 'node:path'
 
@@ -202,7 +203,7 @@ export async function seedStatsBomb(options: { dryRun?: boolean } = {}) {
   console.log(`\n🏟️  StatsBomb Seed — ${dryRun ? 'DRY RUN (no DB writes)' : 'LIVE'}`)
   console.log('='.repeat(60))
 
-  const prisma = dryRun ? null : new PrismaClient()
+  const prisma = dryRun ? null : createPrismaClient()
 
   try {
     // ── Step 1: Fetch competitions ─────────────────────────────────────────

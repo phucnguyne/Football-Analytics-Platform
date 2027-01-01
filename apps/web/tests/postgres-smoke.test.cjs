@@ -33,7 +33,7 @@ function runPostgresChecks() {
       throw new Error('Use the dedicated localhost PostgreSQL database named ci or ci_<suffix>')
     }
     const prisma = require('@app/database/src/client').default
-    const { PrismaClient } = require(require.resolve('@prisma/client', { paths: [resolve(__dirname, '../../../packages/database')] }))
+    const { createPrismaClient } = require('@app/database/src/create-client')
     const rolePassword = randomBytes(32).toString('hex')
     const roleUrl = (role) => {
       const url = new URL(database)
@@ -41,8 +41,8 @@ function runPostgresChecks() {
       url.password = rolePassword
       return url.href
     }
-    const runtime = new PrismaClient({ datasources: { db: { url: roleUrl('football_web') } } })
-    const importer = new PrismaClient({ datasources: { db: { url: roleUrl('football_ingest') } } })
+    const runtime = createPrismaClient(roleUrl('football_web'))
+    const importer = createPrismaClient(roleUrl('football_ingest'))
     jest.doMock('@app/database/src/client', () => ({ __esModule: true, default: runtime }))
     const nextAuth = require('next-auth')
     const { NextRequest } = require('next/server')
