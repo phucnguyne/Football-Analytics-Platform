@@ -1,4 +1,5 @@
-import { PrismaClient, type Prisma } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { type Prisma } from '@prisma/client'
 import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
 import { fixtureFingerprint, readMatchCoverage, sameTeam, type CoverageFixture, type CoverageShot, type MatchCoverage } from '../src/match-coverage'
 import { saveMatchCoverage } from '../src/save-match-coverage'
@@ -18,7 +19,7 @@ const skipShotMaps = process.argv.includes('--skip-shot-maps')
 const fillGaps = process.argv.includes('--fill-gaps')
 const retryIncomplete = process.argv.includes('--retry-incomplete')
 const competition = 'competition_705uv6jm8myn'
-const db = new PrismaClient()
+const db = createPrismaClient()
 const club = { select: { id: true, name: true, shortName: true } } as const
 
 type ProviderTeam = { id: string; name: string; side?: string }

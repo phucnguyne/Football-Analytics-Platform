@@ -1,15 +1,16 @@
-import { PrismaClient } from '@prisma/client'
+import { createPrismaClient } from './create-client'
 import { env } from '@app/config'
 import { queryTimingEnabled, timeQuery } from './query-timing'
 
 const prismaClientSingleton = () => {
-  const client = new PrismaClient({
-    datasources: {
-      db: { url: env.DATABASE_URL },
+  const client = createPrismaClient(env.DATABASE_URL)
+  return client.$extends({
+    query: {
+      $allOperations({ args, query }) {
+        return queryTimingEnabled ? timeQuery(() => query(args)) : query(args)
+      },
     },
   })
-  if (queryTimingEnabled) client.$use((params, next) => timeQuery(() => next(params)))
-  return client
 }
 
 declare global {

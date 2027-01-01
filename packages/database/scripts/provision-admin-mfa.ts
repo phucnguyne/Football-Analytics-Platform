@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
 import { authenticator } from 'otplib'
 import { encryptAdminSecret } from '../src/admin-totp'
 
@@ -7,7 +7,7 @@ async function provision() {
   if (!process.stdout.isTTY || !email || (option && option !== '--replace')) {
     throw new Error('Use a private terminal: tsx scripts/provision-admin-mfa.ts <email> [--replace]')
   }
-  const db = new PrismaClient()
+  const db = createPrismaClient()
   try {
     const secret = authenticator.generateSecret(20)
     const uri = await db.$transaction(async tx => {

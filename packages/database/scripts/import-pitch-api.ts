@@ -1,4 +1,5 @@
-import { PrismaClient, type Prisma } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { type Prisma } from '@prisma/client'
 import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
 import { fixtureFingerprint, readMatchCoverage, type CoverageFixture } from '../src/match-coverage'
 import { matchesPitchFixture, pitchApiClient, pitchApiLineups, type PitchLineups, type PitchTeam } from '../src/pitch-api-match-details'
@@ -14,7 +15,7 @@ const write = process.argv.includes('--write')
 const refresh = process.argv.includes('--refresh')
 const fillGaps = process.argv.includes('--fill-gaps')
 const source = 'PITCH_API_ACTIONS' as const
-const db = new PrismaClient()
+const db = createPrismaClient()
 
 type PlayerGrid = {
   player: { id: string; name: string }; team: PitchTeam; side: 'home' | 'away'; actions: number; cells: number[][]

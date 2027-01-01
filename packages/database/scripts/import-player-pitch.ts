@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { PrismaClient, type Prisma } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { type Prisma } from '@prisma/client'
 import { nameKey, parsePlayerCsv, playerByNameAndBirthDate, providerNumber, teamKey, uniqueMatch } from './player-import-identity'
 import { fixtureFingerprint, readMatchCoverage, type CoverageFixture, type CoverageShot } from '../src/match-coverage'
 import { saveMatchCoverage } from '../src/save-match-coverage'
@@ -9,7 +10,7 @@ const source = arg('source')
 const write = process.argv.includes('--write')
 const onlyPlayer = arg('player')
 const matchShotMaps = process.argv.includes('--match-shot-maps')
-const db = new PrismaClient()
+const db = createPrismaClient()
 type Point = Prisma.PlayerPitchPointCreateManyInput
 
 function input(key: string) {

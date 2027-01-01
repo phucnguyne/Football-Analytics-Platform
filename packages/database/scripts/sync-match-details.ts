@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { setTimeout } from 'node:timers/promises'
 import { parse } from 'dotenv'
@@ -26,7 +26,7 @@ const latestFirst = process.argv.includes('--latest-first')
 const retryIncomplete = process.argv.includes('--retry-incomplete')
 const extended = process.argv.includes('--extended')
 const budget = Number(argument('requests') ?? 80)
-const db = new PrismaClient()
+const db = createPrismaClient()
 const team = { select: { id: true, name: true, shortName: true } } as const
 const HOUR = 60 * 60_000
 

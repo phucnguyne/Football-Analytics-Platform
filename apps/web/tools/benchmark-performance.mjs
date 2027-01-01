@@ -13,8 +13,8 @@ const databaseUrl = new URL(process.env.PERF_DATABASE_URL ?? 'postgresql://inval
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(databaseUrl.hostname) &&
   databaseUrl.pathname === '/football_performance', 'Use a dedicated local football_performance database')
 const require = createRequire(new URL('../../../packages/database/package.json', import.meta.url))
-const { PrismaClient } = require('@prisma/client')
-const db = new PrismaClient({ datasources: { db: { url: String(databaseUrl) } } })
+const { createPrismaClient } = require('./src/create-client.ts')
+const db = createPrismaClient(databaseUrl.href)
 const standalone = resolve(process.argv[2] ?? 'apps/web/.next/standalone')
 const rounds = 5
 const concurrency = 8

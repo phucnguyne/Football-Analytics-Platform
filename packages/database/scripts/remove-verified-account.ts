@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
 import { removeVerifiedAccount } from '../src/account-retention'
 
 async function main() {
@@ -10,7 +10,7 @@ async function main() {
     return
   }
 
-  const db = new PrismaClient()
+  const db = createPrismaClient()
   try {
     const result = await removeVerifiedAccount(db, userId, mode === '--apply')
     console.log(result)

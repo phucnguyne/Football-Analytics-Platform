@@ -1,9 +1,9 @@
-import type { PrismaClient } from '@prisma/client'
+import type database from './client'
 import { sendNotification } from 'web-push'
 
 const pushMaxAgeMs = 10 * 60_000
 
-export async function deliverMatchPush(prisma: PrismaClient) {
+export async function deliverMatchPush(prisma: Pick<typeof database, 'pushSubscription' | 'pushDelivery' | '$queryRaw'>) {
   const subject = process.env.VAPID_SUBJECT
   const publicKey = process.env.VAPID_PUBLIC_KEY
   const privateKey = process.env.VAPID_PRIVATE_KEY

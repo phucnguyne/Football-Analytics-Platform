@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { parse } from 'dotenv'
-import { PrismaClient, type Prisma, type PlayerMatchSource } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { type Prisma, type PlayerMatchSource } from '@prisma/client'
 import { nameKey, providerNumber, rosterNameMatches, teamKey, uniqueMatch } from './player-import-identity'
 import { highlightlyLeagueName, matchesHighlightlyFixture, type HighlightlyMatch } from '../src/highlightly-match-details'
 import { saveMatchCoverage } from '../src/save-match-coverage'
@@ -37,7 +38,7 @@ if (argv('league') && argv('league')?.trim().toLowerCase() !== league.toLowerCas
 const write = process.argv.includes('--write')
 const missingOnly = process.argv.includes('--missing-only')
 const fillGaps = process.argv.includes('--fill-gaps')
-const db = new PrismaClient()
+const db = createPrismaClient()
 const webEnv = new URL('../../../apps/web/.env', import.meta.url)
 const web = existsSync(webEnv) ? parse(readFileSync(webEnv)) : {}
 

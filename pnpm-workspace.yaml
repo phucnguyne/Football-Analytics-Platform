@@ -17,6 +17,8 @@ overrides:
   'handlebars@4': ^4.7.10
   'cross-spawn@7': ^7.1.1
   'js-yaml@3': ^3.15.3
+  'effect@3': ^3.22.1
+  'mysql2@3': ^3.25.0
   'minimatch@10': ^11.0.25
   'minimatch@11': ^11.0.25
   '@isaacs/nonrecursive-glob-match@1': ^1.1.11

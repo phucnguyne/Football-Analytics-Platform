@@ -12,7 +12,6 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingIncludes: {
     "/api/**": [
-      "../../node_modules/.pnpm/@prisma+client@*/node_modules/.prisma/client/libquery_engine-*",
       // prebuild puts the native binary beside the loader in the physical package.
       "../../node_modules/.pnpm/@node-rs+argon2@*/node_modules/@node-rs/argon2/*.node",
     ],

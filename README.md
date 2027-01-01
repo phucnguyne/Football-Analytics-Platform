@@ -14,7 +14,7 @@ League records.
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript)](https://typescriptlang.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2F17-4169E1?style=flat-square&logo=postgresql)](https://postgresql.org)
-[![Prisma](https://img.shields.io/badge/Prisma-5-2D3748?style=flat-square&logo=prisma)](https://prisma.io)
+[![Prisma](https://img.shields.io/badge/Prisma-7-2D3748?style=flat-square&logo=prisma)](https://prisma.io)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-38BDF8?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
 
 <p>
@@ -108,7 +108,7 @@ API, and realtime Node.js applications run locally with `pnpm dev`.
 | Tool           | Version | Purpose                                                                    |
 | -------------- | ------- | -------------------------------------------------------------------------- |
 | PostgreSQL     | 16 / 17 | Local Docker / Supabase production database                               |
-| Prisma         | 5       | Type-safe ORM + migrations                                                 |
+| Prisma         | 7       | Type-safe ORM + migrations                                                 |
 | Redis          | 7       | Local development and legacy Socket.IO deployments                        |
 | Docker Compose | v2      | Local DB + Redis containers                                                |
 

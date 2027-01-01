@@ -1,12 +1,13 @@
 import 'server-only'
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import type { AuthPurpose, Prisma } from '@app/database'
+import type { AuthPurpose } from '@app/database'
 import prisma from '@app/database/src/client'
 import { env } from '@/lib/env'
 import { safeCallbackPath } from '@/lib/login-link'
 import { sealMail } from './mail-payload'
 import { getNewPasswordError, hashPassword, verifyPassword } from './password'
 
+type IdentityTransaction = Pick<typeof prisma, '$queryRaw' | 'authToken' | 'authEmailJob'>
 type Locale = 'vi' | 'en'
 const MINUTE = 60_000
 const CODE_LIFETIME = 10 * MINUTE
@@ -19,11 +20,11 @@ const labels = {
   vi: { REGISTER: 'Xác minh địa chỉ email', LEGACY_VERIFY: 'Xác minh tài khoản hiện có', RESET: 'Đặt lại mật khẩu' },
 }
 
-async function lockIdentity(tx: Prisma.TransactionClient, email: string) {
+async function lockIdentity(tx: IdentityTransaction, email: string) {
   await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended('identity:' || ${email}, 0))`
 }
 
-async function invalidate(tx: Prisma.TransactionClient, purpose: AuthPurpose, email: string, now: Date) {
+async function invalidate(tx: IdentityTransaction, purpose: AuthPurpose, email: string, now: Date) {
   await tx.authToken.updateMany({
     where: { purpose, email, consumedAt: null },
     data: { consumedAt: now },
@@ -31,7 +32,7 @@ async function invalidate(tx: Prisma.TransactionClient, purpose: AuthPurpose, em
   await tx.authEmailJob.deleteMany({ where: { token: { purpose, email } } })
 }
 
-async function lookupIdentity(tx: Prisma.TransactionClient, email: string) {
+async function lookupIdentity(tx: IdentityTransaction, email: string) {
   // Include legacy collision groups even when their unique key is still null.
   const [identity] = await tx.$queryRaw<{ id: string; emailVerified: Date | null; role: string; hasPassword: boolean; normalizedEmail: string | null }[]>`
     SELECT id, "emailVerified", role::text, password IS NOT NULL AS "hasPassword", "normalizedEmail" FROM public.users

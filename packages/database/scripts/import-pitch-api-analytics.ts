@@ -1,4 +1,5 @@
-import { PrismaClient, type Prisma } from '@prisma/client'
+import { createPrismaClient } from '../src/create-client'
+import { type Prisma } from '@prisma/client'
 import { analyticsRequests, AnalyticsBudgetReached } from '../src/analytics-requests'
 import { MATCH_COVERAGE_KEY, fixtureFingerprint, hasBookingRecipient, readMatchCoverage, selectVerifiedShots, type CoverageFixture, type MatchCoverage, type RecordedShots } from '../src/match-coverage'
 import { matchesPitchFixture, pitchApiClient, pitchApiEvents, type PitchEvents } from '../src/pitch-api-match-details'
@@ -7,7 +8,7 @@ import { saveMatchCoverage } from '../src/save-match-coverage'
 import { nameKey, resolvePremierLeagueSeason, resolveRosterPlayer, uniqueMatch, verifiedProviderLinks } from './player-import-identity'
 import { pitchRosterSelect } from './pitch-api-player-identity'
 
-const db = new PrismaClient()
+const db = createPrismaClient()
 const arg = (name: string) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3)
 const write = process.argv.includes('--write')
 const refresh = process.argv.includes('--refresh')
