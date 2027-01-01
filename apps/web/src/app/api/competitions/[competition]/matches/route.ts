@@ -20,8 +20,9 @@ export async function GET(
     if ('error' in selection) return NextResponse.json({ error: selection.error }, { status: selection.status })
     const { season, year: seasonYear } = selection
     const code = selection.competition.code
+    // The active Premier League season spans two calendar years.
     if (
-      code === 'PL' && selection.requested &&
+      code === 'PL' && selection.requested && !season?.isCurrent &&
       seasonYear !== undefined &&
       seasonYear < new Date().getUTCFullYear()
     ) {
