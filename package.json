@@ -28,6 +28,7 @@
     "db:sync-live": "pnpm --filter @app/database run sync-live",
     "db:sync-live:watch": "pnpm --filter @app/database run sync-live:watch",
     "test": "jest",
+    "test:e2e": "playwright test",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "db:import-player-matches": "pnpm --filter @app/database run import-player-matches",
@@ -38,6 +39,7 @@
     "db:import-pitch-api-analytics": "pnpm --filter @app/database run import-pitch-api-analytics"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^6.4.2",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^20.12.0",

@@ -41,6 +41,8 @@ apps/web/dist/
 
 
 coverage/
+/playwright-report/
+/test-results/
 apps/web/coverage/
 .nyc_output/
 
