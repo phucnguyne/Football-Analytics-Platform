@@ -1,3 +1,5 @@
+export const MAX_STAR_BALANCE = 10_000
+export const starActions = ['grant-stars', 'revoke-stars'] as const
 export const adminRoles = ['USER', 'ADMIN'] as const
 export const adminSections = ['overview', 'users', 'comments', 'operations'] as const
 export type AdminRole = typeof adminRoles[number]
@@ -39,4 +41,4 @@ export type AdminList<T> = { rows: T[]; hasMore: boolean }
 export type AdminUserAction =
   | { action: 'role'; role: AdminRole; expectedRole: AdminRole }
   | { action: 'revoke-sessions' }
-  | { action: 'grant-stars'; amount: number; requestId: string }
+  | { action: typeof starActions[number]; amount: number; requestId: string }

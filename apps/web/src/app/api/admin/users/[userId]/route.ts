@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import prisma from '@app/database/src/client'
-import { adminRoles } from '@/lib/admin'
+import { adminRoles, MAX_STAR_BALANCE, starActions } from '@/lib/admin'
 import { adminHeaders, adminJson, adminResponse } from '@/lib/admin-response'
 import { adminSessionWhere } from '@/lib/admin-mfa'
 import { readSmallJson, RequestBodyTooLarge } from '@/lib/read-small-json'
@@ -9,7 +9,7 @@ const userIdSchema = z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/)
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('role'), role: z.enum(adminRoles), expectedRole: z.enum(adminRoles) }),
   z.object({ action: z.literal('revoke-sessions') }),
-  z.object({ action: z.literal('grant-stars'), amount: z.number().int().min(1).max(10_000), requestId: z.string().uuid() }).strict(),
+  z.object({ action: z.enum(starActions), amount: z.number().int().min(1).max(MAX_STAR_BALANCE), requestId: z.string().uuid() }).strict(),
 ])
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ userId: string }> }) {
@@ -22,7 +22,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ us
     const parsed = actionSchema.safeParse(body)
     if (!parsed.success || !userIdSchema.safeParse(userId).success) return adminJson({ error: 'Invalid action' }, 400)
     const change = parsed.data
-    if (userId === session.user.id && change.action !== 'grant-stars') return adminJson({ error: 'Cannot manage your own account here' }, 409)
+    if (userId === session.user.id && !('amount' in change)) return adminJson({ error: 'Cannot manage your own account here' }, 409)
 
     const result = await prisma.$transaction(async (tx) => {
       // Serialize account administration so two admins cannot revoke each other's authority.
@@ -34,21 +34,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ us
       })
       if (!actor) return { status: 403, error: 'Authenticator verification required' }
 
-      const [target] = await tx.$queryRaw<{ role: 'USER' | 'ADMIN' }[]>`
-        SELECT role FROM public.users WHERE id = ${userId} FOR UPDATE
+      const [target] = await tx.$queryRaw<{ role: 'USER' | 'ADMIN'; stars: number }[]>`
+        SELECT role, stars FROM public.users WHERE id = ${userId} FOR UPDATE
       `
       if (!target) return { status: 404, error: 'Account not found' }
-      if (change.action === 'grant-stars') {
-        const data = { id: change.requestId, amount: change.amount, adminId: session.user.id, userId }
-        const inserted = await tx.starGrant.createMany({ data: [data], skipDuplicates: true })
-        if (inserted.count) {
-          await tx.user.update({ where: { id: userId }, data: { stars: { increment: change.amount } } })
-        } else {
-          const previous = await tx.starGrant.findUnique({ where: { id: data.id } })
-          if (previous?.userId !== userId || previous.amount !== data.amount || previous.adminId !== data.adminId) {
-            return { status: 409, error: 'Grant request already used' }
+      if ('amount' in change) {
+        const amount = change.action === 'grant-stars' ? change.amount : -change.amount
+        const data = { id: change.requestId, amount, adminId: session.user.id, userId }
+        const previous = await tx.starGrant.findUnique({ where: { id: data.id } })
+        if (previous) {
+          if (previous.userId !== userId || previous.amount !== amount || previous.adminId !== data.adminId) {
+            return { status: 409, error: 'Star adjustment request already used' }
           }
+          return { status: 204 }
         }
+
+        const stars = target.stars + amount
+        if (stars > MAX_STAR_BALANCE) return { status: 409, error: 'Star balance limit exceeded' }
+        if (stars < 0) return { status: 409, error: 'Insufficient Stars to revoke' }
+        await tx.starGrant.create({ data })
+        await tx.user.update({ where: { id: userId }, data: { stars } })
         return { status: 204 }
       }
       if (change.action === 'role') {

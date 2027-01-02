@@ -1,7 +1,10 @@
-const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
+const { createECDH, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
+const { mkdtemp, readFile, rm } = require('node:fs/promises')
 const { createServer } = require('node:http')
-const { resolve } = require('node:path')
+const { Agent, createServer: createHttpsServer } = require('node:https')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
 const { promisify } = require('node:util')
 
 jest.mock('server-only', () => ({}), { virtual: true })
@@ -216,6 +219,41 @@ function runPostgresChecks() {
         await prisma.$disconnect()
       }
     })
+
+    test('PitchAPI registration rolls back an expired transaction and retries without duplicate appearances', async () => {
+      const { registerPitchIdentity } = require('../../../packages/database/scripts/pitch-api-player-identity')
+      const player = { name: 'Retry Forward', pitchApiId: 'p_retry123', position: 'FORWARD' }
+      const alias = { sourceId: 'p_alias123', name: 'Retry Alias' }
+      const fixture = await prisma.match.create({
+        data: { id: 1_990_452, utcDate: new Date('2026-12-31T12:00:00Z'), status: 'FINISHED',
+          leagueId, seasonId: season.id, homeTeamId: home, awayTeamId: away },
+        include: { homeTeam: true, awayTeam: true, score: true },
+      })
+      const where = { pitchApiId: player.pitchApiId }
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        // Shorten only the first real transaction and let it expire after all writes.
+        const db = { $transaction: jest.fn()
+          .mockImplementationOnce(run => importer.$transaction(async tx => {
+            expect(await run(tx)).toMatchObject(where)
+            await new Promise(resolve => setTimeout(resolve, 1100))
+            await tx.$queryRaw`SELECT 1`
+          }, { timeout: 1000 }))
+          .mockImplementation(async (run, options) => {
+            expect(await prisma.player.count({ where })).toBe(0)
+            return importer.$transaction(run, options)
+          }) }
+        const saved = await registerPitchIdentity(db, fixture, home, { player, alias }, true)
+        expect(db.$transaction).toHaveBeenCalledTimes(2)
+        expect(saved).toMatchObject({ ...where, pitchApiAliases: [alias], teams: [{ teamId: home }] })
+        expect(await prisma.player.findMany({ where })).toMatchObject([player])
+        expect(await prisma.playerTeam.count({ where: { playerId: saved.id } })).toBe(1)
+      } finally {
+        warn.mockRestore()
+        await prisma.player.deleteMany({ where })
+        await prisma.match.delete({ where: { id: fixture.id } })
+      }
+    }, 15_000)
 
     test('browser grants and restricted backend database roles enforce their boundaries', async () => {
       const [role] = await runtime.$queryRaw`SELECT current_user AS name,
@@ -481,6 +519,64 @@ function runPostgresChecks() {
       expect((await (await history('stars')).json()).entries).toHaveLength(7)
     })
 
+    test('Star revocations are idempotent and the balance cap preserves match settlement and ledger totals', async () => {
+      const { MAX_STAR_BALANCE: cap } = require('@/lib/admin')
+      const user = await prisma.user.create({ data: { email: email('star-cap'), emailVerified: new Date(), stars: cap - 1 } })
+      const admin = await prisma.user.create({ data: { email: email('star-revoke-admin'), emailVerified: new Date(), role: 'ADMIN' } })
+      const adminToken = await issue(admin)
+      const userToken = await issue(user)
+      const matchId = 1_990_650
+      await prisma.match.create({ data: {
+        id: matchId, utcDate: new Date(Date.now() + 3_600_000), status: 'TIMED',
+        leagueId, seasonId: season.id, homeTeamId: home, awayTeamId: away,
+      } })
+      const adjust = (action, amount, requestId = randomUUID()) => accountAction.PATCH(new Request(app, {
+        method: 'PATCH', headers: origin, body: JSON.stringify({ action, amount, requestId }),
+      }), { params: Promise.resolve({ userId: user.id }) })
+      const balance = async () => (await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { stars: true } })).stars
+
+      try {
+        await viewer(adminToken)
+        expect((await adjust('revoke-stars', 1)).status).toBe(403)
+        const secret = await provisionAdmin(admin)
+        expect((await send(adminMfa, { code: authenticator.generate(secret) })).status).toBe(200)
+
+        const grants = await Promise.all([adjust('grant-stars', 1), adjust('grant-stars', 1)])
+        expect(grants.map(({ status }) => status).sort()).toEqual([204, 409])
+        expect(await balance()).toBe(cap)
+
+        const requestId = randomUUID()
+        const revocations = await Promise.all([adjust('revoke-stars', 2, requestId), adjust('revoke-stars', 2, requestId)])
+        expect(revocations.map(({ status }) => status)).toEqual([204, 204])
+        expect((await adjust('grant-stars', 2, requestId)).status).toBe(409)
+        expect((await adjust('revoke-stars', cap - 1)).status).toBe(409)
+        expect(await balance()).toBe(cap - 2)
+
+        await viewer(userToken)
+        const pick = await matchPrediction.PUT(new Request(app, {
+          method: 'PUT', headers: origin, body: JSON.stringify({ prediction: 'HOME_WIN' }),
+        }), { params: Promise.resolve({ matchId: String(matchId) }) })
+        expect(pick.status).toBe(200)
+        await viewer(adminToken)
+        expect((await adjust('grant-stars', 3)).status).toBe(204)
+        await prisma.match.update({ where: { id: matchId }, data: { status: 'FINISHED' } })
+        await prisma.matchScore.create({ data: { matchId, homeTeamGoals: 2, awayTeamGoals: 1, winner: 'HOME' } })
+        expect(await balance()).toBe(cap)
+        expect(await prisma.prediction.findFirst({ where: { matchId, userId: user.id } })).toMatchObject({ correct: true, payout: 2 })
+
+        expect((await adjust('revoke-stars', cap)).status).toBe(204)
+        expect((await adjust('revoke-stars', 1)).status).toBe(409)
+        expect(await balance()).toBe(0)
+        const entries = await prisma.starTransaction.findMany({ where: { userId: user.id } })
+        expect(entries.filter(({ eventKey }) => eventKey === `revoke:${requestId}`)).toEqual([
+          expect.objectContaining({ kind: 'ADJUSTMENT', amount: -2 }),
+        ])
+        expect(entries.reduce((sum, { amount }) => sum + amount, 0)).toBe(0)
+      } finally {
+        await prisma.match.delete({ where: { id: matchId } })
+      }
+    })
+
     test('personal prediction and Star history paginate without exposing another account or losing wallet movements', async () => {
       const owner = await prisma.user.create({ data: { email: email('history-owner'), emailVerified: new Date() } })
       const other = await prisma.user.create({ data: { email: email('history-other'), emailVerified: new Date() } })
@@ -726,11 +822,11 @@ function runPostgresChecks() {
 
     const dispatchSecret = 'test-only-push-dispatch-key-for-postgres-smoke'
     const vapidDetails = { subject: 'mailto:push@example.test', publicKey: 'test-public-key', privateKey: 'test-private-key' }
-    function useTestDispatcher() {
+    function useTestDispatcher(keys = vapidDetails) {
       sendNotification.mockReset().mockResolvedValue({ statusCode: 201 })
       return jest.replaceProperty(process, 'env', {
         ...process.env, PUSH_DISPATCH_SECRET: dispatchSecret,
-        VAPID_SUBJECT: vapidDetails.subject, VAPID_PUBLIC_KEY: vapidDetails.publicKey, VAPID_PRIVATE_KEY: vapidDetails.privateKey,
+        VAPID_SUBJECT: keys.subject, VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey,
       })
     }
     function dispatch(secret = dispatchSecret) {
@@ -815,6 +911,92 @@ function runPostgresChecks() {
         config.restore()
       }
     })
+
+    test('dispatcher retries a real HTTPS push after the endpoint resets the connection', async () => {
+      // Load web-push's ESM entry through Node, outside Jest's CommonJS mocks.
+      const transport = process.getBuiltinModule('node:module').createRequire(transportPath)(transportPath)
+      const scratch = await mkdtemp(join(tmpdir(), 'fa-push-https-'))
+      const keyFile = join(scratch, 'key.pem')
+      const certFile = join(scratch, 'cert.pem')
+      const config = useTestDispatcher({ subject: vapidDetails.subject, ...transport.generateVAPIDKeys() })
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      let server, agent, userId
+      try {
+        await promisify(execFile)('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+          '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
+          '-keyout', keyFile, '-out', certFile], { timeout: 10_000 })
+        const [key, cert] = await Promise.all([readFile(keyFile), readFile(certFile)])
+        agent = new Agent({ ca: cert })
+        let requests = 0
+        let accepted
+        server = createHttpsServer({ key, cert }, (request, response) => {
+          if (++requests === 1) {
+            request.socket.destroy()
+            return
+          }
+          let bytes = 0
+          request.on('data', (chunk) => { bytes += chunk.length })
+          request.on('end', () => {
+            accepted = { method: request.method, encoding: request.headers['content-encoding'], bytes }
+            response.writeHead(201).end()
+          })
+        })
+        await new Promise((done, fail) => {
+          server.once('error', fail)
+          server.listen(0, '127.0.0.1', done)
+        })
+        const endpoint = `https://127.0.0.1:${server.address().port}/test-push`
+        const device = await pushDevice('push-https-retry', new Date(Date.now() + 3600_000))
+        userId = device.userId
+        const p256dh = createECDH('prime256v1').generateKeys().toString('base64url')
+        await prisma.pushSubscription.update({ where: { id: device.id }, data: {
+          endpoint, p256dh, auth: randomBytes(16).toString('base64url'),
+        } })
+        const deliveryKey = { subscriptionId: device.id, eventKey: 'local-https-reset' }
+        const where = { subscriptionId_eventKey: deliveryKey }
+        await prisma.pushDelivery.create({ data: { ...deliveryKey, matchId: fixtureId,
+          kind: 'GOAL', homeTeam: 'Smoke Home', awayTeam: 'Smoke Away', homeScore: 1, awayScore: 0 } })
+        let networkError
+        sendNotification.mockImplementation(async (subscription, payload, options) => {
+          expect(subscription.endpoint).toBe(endpoint)
+          try {
+            return await transport.sendNotification(subscription, payload, { ...options, agent })
+          } catch (error) {
+            networkError = error.code
+            throw error
+          }
+        })
+
+        const started = Date.now()
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 0, queue: { pending: 1, retrying: 1 } })
+        expect(networkError).toBe('ECONNRESET')
+        const failed = await prisma.pushDelivery.findUniqueOrThrow({ where })
+        expect(failed).toMatchObject({ attempts: 1, sentAt: null })
+        expect(failed.availableAt.getTime()).toBeGreaterThanOrEqual(started + 60_000)
+        expect(failed.availableAt.getTime()).toBeLessThanOrEqual(Date.now() + 60_000)
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 0, queue: { retrying: 1 } })
+        expect(requests).toBe(1)
+
+        // Advance this fixture's retry deadline without slowing every smoke run by a minute.
+        await prisma.pushDelivery.update({ where, data: { availableAt: new Date(0) } })
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 1, queue: { pending: 0, retrying: 0 } })
+        expect(accepted).toMatchObject({ method: 'POST', encoding: 'aes128gcm' })
+        expect(accepted.bytes).toBeGreaterThan(0)
+        expect(await prisma.pushDelivery.findUniqueOrThrow({ where })).toMatchObject({ attempts: 2, sentAt: expect.any(Date) })
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 0 })
+        expect(requests).toBe(2)
+      } finally {
+        agent?.destroy()
+        if (server?.listening) await new Promise((done) => server.close(done))
+        try {
+          if (userId) await prisma.user.deleteMany({ where: { id: userId } })
+        } finally {
+          warn.mockRestore()
+          config.restore()
+          await rm(scratch, { recursive: true, force: true })
+        }
+      }
+    }, 20_000)
 
     test('dispatcher drains a queue across batches and skips aged deliveries and expired sessions', async () => {
       const config = useTestDispatcher()

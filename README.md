@@ -2,6 +2,8 @@
 
 # ⚽ Football Analytics Platform
 
+<a href="TESTING.md">QA &amp; Testing</a>
+
 **A Premier League analytics platform for live scores, fixtures, match insights,
 and player and team statistics.**
 
@@ -1051,8 +1053,9 @@ pnpm build
 ```
 
 `pnpm test` runs Jest unit, route and component tests. The
-[GitHub CI workflow](.github/workflows/ci.yml) also runs the PostgreSQL smoke suite,
+[GitHub CI workflow](.github/workflows/ci.yml) also runs the PostgreSQL smoke suite and Playwright browser tests,
 checks the migrated schema and Edge Function, and publishes TypeScript coverage.
+See [QA & Testing](TESTING.md) for local setup, browser profiles and test cases.
 Use `pnpm test:coverage` to generate a report locally. The coverage scope includes
 TypeScript and TSX under the apps' and packages' `src` directories.
 

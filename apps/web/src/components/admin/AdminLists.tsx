@@ -8,7 +8,7 @@ import { ArrowLeft, ArrowRight, Search, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { type AdminComment, type AdminList, type AdminUser, type AdminUserAction } from '@/lib/admin'
+import { MAX_STAR_BALANCE, starActions, type AdminComment, type AdminList, type AdminUser, type AdminUserAction } from '@/lib/admin'
 import { cn } from '@/lib/utils'
 import { adminRequest, AdminRequestError, useAdminQuery } from './admin-query'
 
@@ -50,11 +50,12 @@ export function AdminLists({ view, viewerId }: { view: 'users' | 'comments'; vie
     onSuccess: async (_, target) => {
       const message = target.type === 'comment' ? 'commentDeleted'
         : target.change.action === 'grant-stars' ? 'starsGranted'
+        : target.change.action === 'revoke-stars' ? 'starsRevoked'
         : target.change.action === 'role' ? 'roleUpdated' : 'sessionsRevoked'
       setAction(null)
       setNotice(t(message))
       await client.invalidateQueries({ queryKey: ['admin'] })
-      if (target.type === 'account' && target.change.action === 'grant-stars') {
+      if (target.type === 'account' && 'amount' in target.change) {
         await Promise.all([
           client.invalidateQueries({ queryKey: ['dashboard', target.user.id] }),
           client.invalidateQueries({ queryKey: ['match-prediction', target.user.id] }),
@@ -84,10 +85,15 @@ export function AdminLists({ view, viewerId }: { view: 'users' | 'comments'; vie
   const comments = query.data?.rows.filter((entry): entry is AdminComment => 'matchId' in entry) ?? []
   const dialogTitle = action?.type === 'comment' ? 'deleteComment'
     : action?.change.action === 'grant-stars' ? 'grantStars'
+    : action?.change.action === 'revoke-stars' ? 'revokeStars'
     : action?.change.action === 'role' ? 'changeRole' : 'revokeSessions'
-  const starGrant = action?.type === 'account' && action.change.action === 'grant-stars' ? action.change : null
-  const validStars = !starGrant || (Number.isInteger(starGrant.amount) && starGrant.amount >= 1 && starGrant.amount <= 10_000)
-  const actionError = mutation.error instanceof AdminRequestError && mutation.error.status === 409 ? 'accountChanged' : 'actionFailed'
+  const starChange = action?.type === 'account' && 'amount' in action.change
+    ? { user: action.user, change: action.change } : null
+  const currentStars = starChange && (users.find((user) => user.id === starChange.user.id)?.stars ?? starChange.user.stars)
+  const maxAmount = currentStars === null ? 0 : starChange?.change.action === 'grant-stars'
+    ? MAX_STAR_BALANCE - currentStars : currentStars
+  const validStars = !starChange || (Number.isInteger(starChange.change.amount) && starChange.change.amount >= 1 && starChange.change.amount <= maxAmount)
+  const actionError = mutation.error instanceof AdminRequestError && mutation.error.status === 409 ? starChange ? 'starsChanged' : 'accountChanged' : 'actionFailed'
 
   return (
     <section aria-labelledby="admin-list-title" className="space-y-4">
@@ -150,13 +156,16 @@ export function AdminLists({ view, viewerId }: { view: 'users' | 'comments'; vie
                   </td>
                   <td className={cn(cell, 'text-xs text-muted-foreground')}><time dateTime={user.createdAt}>{date(user.createdAt)}</time></td>
                   <td className={cn(cell, 'tabular-nums')}>{format.number(user.activeSessions)}</td>
-                  <td className={cn(cell, 'tabular-nums')}>{format.number(user.stars)}</td>
+                  <td className={cn(cell, 'tabular-nums')}>{format.number(user.stars)} / {format.number(MAX_STAR_BALANCE)}</td>
                   <td className={cell}>
                     <div className="mb-2 flex flex-wrap gap-2">
-                      <Button type="button" variant="outline" size="sm" disabled={mutation.isPending}
-                        onClick={(event) => open({ type: 'account', user, change: { action: 'grant-stars', amount: 1, requestId: crypto.randomUUID() } }, event.currentTarget)}>
-                        {t('grantStars')}
-                      </Button>
+                      {starActions.map((starAction) => (
+                        <Button key={starAction} type="button" variant="outline" size="sm"
+                          disabled={mutation.isPending || (starAction === 'grant-stars' ? user.stars >= MAX_STAR_BALANCE : user.stars === 0)}
+                          onClick={(event) => open({ type: 'account', user, change: { action: starAction, amount: 1, requestId: crypto.randomUUID() } }, event.currentTarget)}>
+                          {t(starAction === 'grant-stars' ? 'grantStars' : 'revokeStars')}
+                        </Button>
+                      ))}
                     </div>
                     {user.id === viewerId ? <span className="text-sm text-muted-foreground">{t('yourAccount')}</span> : (
                       <div className="flex flex-wrap gap-2">
@@ -218,24 +227,25 @@ export function AdminLists({ view, viewerId }: { view: 'users' | 'comments'; vie
         }}>
           <DialogTitle>{t(dialogTitle)}</DialogTitle>
           <DialogDescription>
-            {action?.type === 'comment' ? t('confirmDelete') : action?.change.action === 'grant-stars'
-              ? t('confirmGrantStars', { email: action.user.email }) : action?.change.action === 'role'
+            {action?.type === 'comment' ? t('confirmDelete') : starChange
+              ? t(starChange.change.action === 'grant-stars' ? 'confirmGrantStars' : 'confirmRevokeStars', { email: starChange.user.email })
+              : action?.change.action === 'role'
               ? t('confirmRole', { email: action.user.email, role: action.change.role })
               : action ? t('confirmRevoke', { email: action.user.email }) : null}
           </DialogDescription>
-          {starGrant && <label className="space-y-1 text-sm">
-            <span>{t('grantAmount')}</span>
-            <Input type="number" min={1} max={10_000} step={1} value={starGrant.amount || ''} disabled={mutation.isPending}
+          {starChange && <label className="space-y-1 text-sm">
+            <span>{t('starAmount', { max: format.number(Math.max(0, maxAmount)) })}</span>
+            <Input type="number" min={1} max={maxAmount} step={1} value={starChange.change.amount || ''} disabled={mutation.isPending}
               onChange={(event) => {
                 const amount = Number(event.target.value)
-                setAction((current) => current?.type === 'account' && current.change.action === 'grant-stars'
+                setAction((current) => current?.type === 'account' && 'amount' in current.change
                   ? { ...current, change: { ...current.change, amount } } : current)
               }} />
           </label>}
           {mutation.isError && <p role="alert" className="text-sm text-destructive">{t(actionError)}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => setAction(null)}>{t('cancel')}</Button>
-            <Button type="button" variant={action?.type === 'comment' ? 'destructive' : 'default'} disabled={mutation.isPending || !action || !validStars}
+            <Button type="button" variant={action?.type === 'comment' || starChange?.change.action === 'revoke-stars' ? 'destructive' : 'default'} disabled={mutation.isPending || !action || !validStars}
               onClick={() => { if (action) mutation.mutate(action) }}>
               {mutation.isPending ? common('loading') : t('confirm')}
             </Button>
