@@ -1,3 +1,5 @@
+import { MAX_STAR_BALANCE, starActions } from './admin'
+
 type Access = 'public' | 'session' | 'admin' | 'authMail' | 'push' | 'writer' | 'internal' | 'edgeSync' | 'pitchSync'
 type Schema = Record<string, unknown>
 type Parameter = { name: string; in: 'path' | 'query'; required?: boolean; description?: string; schema: Schema }
@@ -131,13 +133,13 @@ add('/api/admin', 'get', 'Administration overview and directories', {
     query('role', adminRole, 'Filter accounts by role'),
   ],
 })
-add('/api/admin/users/{userId}', 'patch', 'Change an account role, revoke its sessions, or grant Stars', {
+add('/api/admin/users/{userId}', 'patch', 'Change an account role, revoke its sessions, or adjust its Star balance', {
   tag: 'Administration', access: 'admin', concealAccess: true, success: 204, failures: [400, 403, 413, 503],
-  extraResponses: { 409: { description: 'Conflicting role or action targeting your own account', content: json(ref('Error')) } },
+  extraResponses: { 409: { description: 'Conflicting account action, balance limit, insufficient Stars, or reused request ID', content: json(ref('Error')) } },
   body: { oneOf: [
     object({ action: { ...text, const: 'role' }, role: adminRole, expectedRole: adminRole }),
     object({ action: { ...text, const: 'revoke-sessions' } }),
-    object({ action: { ...text, const: 'grant-stars' }, amount: { ...integer, minimum: 1, maximum: 10000 }, requestId: { ...text, format: 'uuid' } }),
+    ...starActions.map(action => object({ action: { ...text, const: action }, amount: { ...integer, minimum: 1, maximum: MAX_STAR_BALANCE }, requestId: { ...text, format: 'uuid' } })),
   ] },
 })
 const accountProfile = object({ displayName: nullable(text), nextEditAt: nullable(dateTime) })

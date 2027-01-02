@@ -516,6 +516,64 @@ function runPostgresChecks() {
       expect((await (await history('stars')).json()).entries).toHaveLength(7)
     })
 
+    test('Star revocations are idempotent and the balance cap preserves match settlement and ledger totals', async () => {
+      const { MAX_STAR_BALANCE: cap } = require('@/lib/admin')
+      const user = await prisma.user.create({ data: { email: email('star-cap'), emailVerified: new Date(), stars: cap - 1 } })
+      const admin = await prisma.user.create({ data: { email: email('star-revoke-admin'), emailVerified: new Date(), role: 'ADMIN' } })
+      const adminToken = await issue(admin)
+      const userToken = await issue(user)
+      const matchId = 1_990_650
+      await prisma.match.create({ data: {
+        id: matchId, utcDate: new Date(Date.now() + 3_600_000), status: 'TIMED',
+        leagueId, seasonId: season.id, homeTeamId: home, awayTeamId: away,
+      } })
+      const adjust = (action, amount, requestId = randomUUID()) => accountAction.PATCH(new Request(app, {
+        method: 'PATCH', headers: origin, body: JSON.stringify({ action, amount, requestId }),
+      }), { params: Promise.resolve({ userId: user.id }) })
+      const balance = async () => (await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { stars: true } })).stars
+
+      try {
+        await viewer(adminToken)
+        expect((await adjust('revoke-stars', 1)).status).toBe(403)
+        const secret = await provisionAdmin(admin)
+        expect((await send(adminMfa, { code: authenticator.generate(secret) })).status).toBe(200)
+
+        const grants = await Promise.all([adjust('grant-stars', 1), adjust('grant-stars', 1)])
+        expect(grants.map(({ status }) => status).sort()).toEqual([204, 409])
+        expect(await balance()).toBe(cap)
+
+        const requestId = randomUUID()
+        const revocations = await Promise.all([adjust('revoke-stars', 2, requestId), adjust('revoke-stars', 2, requestId)])
+        expect(revocations.map(({ status }) => status)).toEqual([204, 204])
+        expect((await adjust('grant-stars', 2, requestId)).status).toBe(409)
+        expect((await adjust('revoke-stars', cap - 1)).status).toBe(409)
+        expect(await balance()).toBe(cap - 2)
+
+        await viewer(userToken)
+        const pick = await matchPrediction.PUT(new Request(app, {
+          method: 'PUT', headers: origin, body: JSON.stringify({ prediction: 'HOME_WIN' }),
+        }), { params: Promise.resolve({ matchId: String(matchId) }) })
+        expect(pick.status).toBe(200)
+        await viewer(adminToken)
+        expect((await adjust('grant-stars', 3)).status).toBe(204)
+        await prisma.match.update({ where: { id: matchId }, data: { status: 'FINISHED' } })
+        await prisma.matchScore.create({ data: { matchId, homeTeamGoals: 2, awayTeamGoals: 1, winner: 'HOME' } })
+        expect(await balance()).toBe(cap)
+        expect(await prisma.prediction.findFirst({ where: { matchId, userId: user.id } })).toMatchObject({ correct: true, payout: 2 })
+
+        expect((await adjust('revoke-stars', cap)).status).toBe(204)
+        expect((await adjust('revoke-stars', 1)).status).toBe(409)
+        expect(await balance()).toBe(0)
+        const entries = await prisma.starTransaction.findMany({ where: { userId: user.id } })
+        expect(entries.filter(({ eventKey }) => eventKey === `revoke:${requestId}`)).toEqual([
+          expect.objectContaining({ kind: 'ADJUSTMENT', amount: -2 }),
+        ])
+        expect(entries.reduce((sum, { amount }) => sum + amount, 0)).toBe(0)
+      } finally {
+        await prisma.match.delete({ where: { id: matchId } })
+      }
+    })
+
     test('personal prediction and Star history paginate without exposing another account or losing wallet movements', async () => {
       const owner = await prisma.user.create({ data: { email: email('history-owner'), emailVerified: new Date() } })
       const other = await prisma.user.create({ data: { email: email('history-other'), emailVerified: new Date() } })
