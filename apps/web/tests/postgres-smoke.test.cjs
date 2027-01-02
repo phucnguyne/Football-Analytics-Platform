@@ -1,7 +1,10 @@
-const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
+const { createECDH, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
+const { mkdtemp, readFile, rm } = require('node:fs/promises')
 const { createServer } = require('node:http')
-const { resolve } = require('node:path')
+const { Agent, createServer: createHttpsServer } = require('node:https')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
 const { promisify } = require('node:util')
 
 jest.mock('server-only', () => ({}), { virtual: true })
@@ -819,11 +822,11 @@ function runPostgresChecks() {
 
     const dispatchSecret = 'test-only-push-dispatch-key-for-postgres-smoke'
     const vapidDetails = { subject: 'mailto:push@example.test', publicKey: 'test-public-key', privateKey: 'test-private-key' }
-    function useTestDispatcher() {
+    function useTestDispatcher(keys = vapidDetails) {
       sendNotification.mockReset().mockResolvedValue({ statusCode: 201 })
       return jest.replaceProperty(process, 'env', {
         ...process.env, PUSH_DISPATCH_SECRET: dispatchSecret,
-        VAPID_SUBJECT: vapidDetails.subject, VAPID_PUBLIC_KEY: vapidDetails.publicKey, VAPID_PRIVATE_KEY: vapidDetails.privateKey,
+        VAPID_SUBJECT: keys.subject, VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey,
       })
     }
     function dispatch(secret = dispatchSecret) {
@@ -908,6 +911,92 @@ function runPostgresChecks() {
         config.restore()
       }
     })
+
+    test('dispatcher retries a real HTTPS push after the endpoint resets the connection', async () => {
+      // Load web-push's ESM entry through Node, outside Jest's CommonJS mocks.
+      const transport = process.getBuiltinModule('node:module').createRequire(transportPath)(transportPath)
+      const scratch = await mkdtemp(join(tmpdir(), 'fa-push-https-'))
+      const keyFile = join(scratch, 'key.pem')
+      const certFile = join(scratch, 'cert.pem')
+      const config = useTestDispatcher({ subject: vapidDetails.subject, ...transport.generateVAPIDKeys() })
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      let server, agent, userId
+      try {
+        await promisify(execFile)('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+          '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
+          '-keyout', keyFile, '-out', certFile], { timeout: 10_000 })
+        const [key, cert] = await Promise.all([readFile(keyFile), readFile(certFile)])
+        agent = new Agent({ ca: cert })
+        let requests = 0
+        let accepted
+        server = createHttpsServer({ key, cert }, (request, response) => {
+          if (++requests === 1) {
+            request.socket.destroy()
+            return
+          }
+          let bytes = 0
+          request.on('data', (chunk) => { bytes += chunk.length })
+          request.on('end', () => {
+            accepted = { method: request.method, encoding: request.headers['content-encoding'], bytes }
+            response.writeHead(201).end()
+          })
+        })
+        await new Promise((done, fail) => {
+          server.once('error', fail)
+          server.listen(0, '127.0.0.1', done)
+        })
+        const endpoint = `https://127.0.0.1:${server.address().port}/test-push`
+        const device = await pushDevice('push-https-retry', new Date(Date.now() + 3600_000))
+        userId = device.userId
+        const p256dh = createECDH('prime256v1').generateKeys().toString('base64url')
+        await prisma.pushSubscription.update({ where: { id: device.id }, data: {
+          endpoint, p256dh, auth: randomBytes(16).toString('base64url'),
+        } })
+        const deliveryKey = { subscriptionId: device.id, eventKey: 'local-https-reset' }
+        const where = { subscriptionId_eventKey: deliveryKey }
+        await prisma.pushDelivery.create({ data: { ...deliveryKey, matchId: fixtureId,
+          kind: 'GOAL', homeTeam: 'Smoke Home', awayTeam: 'Smoke Away', homeScore: 1, awayScore: 0 } })
+        let networkError
+        sendNotification.mockImplementation(async (subscription, payload, options) => {
+          expect(subscription.endpoint).toBe(endpoint)
+          try {
+            return await transport.sendNotification(subscription, payload, { ...options, agent })
+          } catch (error) {
+            networkError = error.code
+            throw error
+          }
+        })
+
+        const started = Date.now()
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 0, queue: { pending: 1, retrying: 1 } })
+        expect(networkError).toBe('ECONNRESET')
+        const failed = await prisma.pushDelivery.findUniqueOrThrow({ where })
+        expect(failed).toMatchObject({ attempts: 1, sentAt: null })
+        expect(failed.availableAt.getTime()).toBeGreaterThanOrEqual(started + 60_000)
+        expect(failed.availableAt.getTime()).toBeLessThanOrEqual(Date.now() + 60_000)
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 0, queue: { retrying: 1 } })
+        expect(requests).toBe(1)
+
+        // Advance this fixture's retry deadline without slowing every smoke run by a minute.
+        await prisma.pushDelivery.update({ where, data: { availableAt: new Date(0) } })
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 1, queue: { pending: 0, retrying: 0 } })
+        expect(accepted).toMatchObject({ method: 'POST', encoding: 'aes128gcm' })
+        expect(accepted.bytes).toBeGreaterThan(0)
+        expect(await prisma.pushDelivery.findUniqueOrThrow({ where })).toMatchObject({ attempts: 2, sentAt: expect.any(Date) })
+        expect(await (await dispatch()).json()).toMatchObject({ sent: 0 })
+        expect(requests).toBe(2)
+      } finally {
+        agent?.destroy()
+        if (server?.listening) await new Promise((done) => server.close(done))
+        try {
+          if (userId) await prisma.user.deleteMany({ where: { id: userId } })
+        } finally {
+          warn.mockRestore()
+          config.restore()
+          await rm(scratch, { recursive: true, force: true })
+        }
+      }
+    }, 20_000)
 
     test('dispatcher drains a queue across batches and skips aged deliveries and expired sessions', async () => {
       const config = useTestDispatcher()
