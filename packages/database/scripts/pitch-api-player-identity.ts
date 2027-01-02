@@ -73,9 +73,15 @@ export async function recordPitchAppearance(tx: Prisma.TransactionClient, player
   }
 }
 
+function isExpiredTransaction(error: unknown) {
+  if (!(error instanceof Error) || !('code' in error) || error.code !== 'P2028') return false
+  // P2028 also covers unrelated errors, e.g. an already committed transaction.
+  return /expired transaction|transaction (?:has )?(?:expired|timed out)|timeout for this transaction/i.test(error.message)
+}
+
 export async function registerPitchIdentity(db: PrismaClient, fixture: CoverageFixture, teamId: number,
   details: NonNullable<ReturnType<typeof verifiedPitchProfile>>, currentSeason: boolean) {
-  return db.$transaction(async tx => {
+  const register = async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1725304)`
     const match = await tx.match.findUnique({ where: { id: fixture.id }, select: { id: true, utcDate: true, status: true,
       homeTeam: { select: { id: true, name: true } }, awayTeam: { select: { id: true, name: true } },
@@ -99,5 +105,17 @@ export async function registerPitchIdentity(db: PrismaClient, fixture: CoverageF
     if (aliases.length) await tx.pitchApiPlayerAlias.createMany({ data: aliases.map(row => ({ ...row, playerId: player.id })), skipDuplicates: true })
     await recordPitchAppearance(tx, player, teamId, fixture.utcDate, currentSeason)
     return tx.player.findUniqueOrThrow({ where: { id: player.id }, select: pitchRosterSelect })
-  })
+  }
+
+  // Start a fresh transaction on each retry so the lock and all identity checks run again.
+  const delays = [250, 500]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.$transaction(register, { timeout: 20_000 })
+    } catch (error) {
+      if (attempt >= delays.length || !isExpiredTransaction(error)) throw error
+      console.warn(`PitchAPI identity transaction expired for match ${fixture.id}, retry ${attempt + 1}/${delays.length}`)
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]))
+    }
+  }
 }

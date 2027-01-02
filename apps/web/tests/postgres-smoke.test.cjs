@@ -217,6 +217,41 @@ function runPostgresChecks() {
       }
     })
 
+    test('PitchAPI registration rolls back an expired transaction and retries without duplicate appearances', async () => {
+      const { registerPitchIdentity } = require('../../../packages/database/scripts/pitch-api-player-identity')
+      const player = { name: 'Retry Forward', pitchApiId: 'p_retry123', position: 'FORWARD' }
+      const alias = { sourceId: 'p_alias123', name: 'Retry Alias' }
+      const fixture = await prisma.match.create({
+        data: { id: 1_990_452, utcDate: new Date('2026-12-31T12:00:00Z'), status: 'FINISHED',
+          leagueId, seasonId: season.id, homeTeamId: home, awayTeamId: away },
+        include: { homeTeam: true, awayTeam: true, score: true },
+      })
+      const where = { pitchApiId: player.pitchApiId }
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        // Shorten only the first real transaction and let it expire after all writes.
+        const db = { $transaction: jest.fn()
+          .mockImplementationOnce(run => importer.$transaction(async tx => {
+            expect(await run(tx)).toMatchObject(where)
+            await new Promise(resolve => setTimeout(resolve, 1100))
+            await tx.$queryRaw`SELECT 1`
+          }, { timeout: 1000 }))
+          .mockImplementation(async (run, options) => {
+            expect(await prisma.player.count({ where })).toBe(0)
+            return importer.$transaction(run, options)
+          }) }
+        const saved = await registerPitchIdentity(db, fixture, home, { player, alias }, true)
+        expect(db.$transaction).toHaveBeenCalledTimes(2)
+        expect(saved).toMatchObject({ ...where, pitchApiAliases: [alias], teams: [{ teamId: home }] })
+        expect(await prisma.player.findMany({ where })).toMatchObject([player])
+        expect(await prisma.playerTeam.count({ where: { playerId: saved.id } })).toBe(1)
+      } finally {
+        warn.mockRestore()
+        await prisma.player.deleteMany({ where })
+        await prisma.match.delete({ where: { id: fixture.id } })
+      }
+    }, 15_000)
+
     test('browser grants and restricted backend database roles enforce their boundaries', async () => {
       const [role] = await runtime.$queryRaw`SELECT current_user AS name,
         rolbypassrls AS bypass, rolcreaterole AS admin, rolsuper AS superuser
