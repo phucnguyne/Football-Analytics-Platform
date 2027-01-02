@@ -44,11 +44,14 @@ function Feature({ number, kicker, title, body, action, href, children, flip }: 
 
 function Ticker({ live, empty, warning }: { live: DesignMatch[]; empty: string; warning?: string }) {
   const t = useTranslations('HomeDesign')
+  const airing = live.length > 0 && !warning
 
   return (
     <div className="design-ticker flex shrink-0 items-stretch overflow-hidden border-y border-design-line bg-design-bg/85 backdrop-blur" aria-label={t('ticker')}>
-      <Link href="/live" className="design-slant z-10 flex shrink-0 items-center gap-2 bg-design-live px-4 text-xs font-bold tracking-widest text-white uppercase">
-        <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" /> {t('live')}
+      <Link href="/live" className={cn('design-slant z-10 flex shrink-0 items-center gap-2 px-4 text-xs font-bold tracking-widest uppercase',
+        airing ? 'bg-design-live text-white' : 'bg-design-panel2 text-design-fg')}>
+        {airing && <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" />}
+        {t(airing ? 'live' : 'liveScores')}
       </Link>
       {live.length > 0 && warning && (
         <span className="max-w-[40%] shrink-0 self-center truncate pl-4 text-xs text-design-warn" title={warning}>{warning}</span>
@@ -156,7 +159,8 @@ export function HomeDesign({ review }: { review: HomeReview | null }) {
             <div className="mt-[clamp(1.25rem,3.45svh,2rem)] flex flex-wrap gap-3">
               <Link href="/matches" className={designButton('primary', 'lg')}>{t('browseMatches')} <DesignArrow /></Link>
               <Link href="/live" className={cn(designButton('outline', 'lg'), 'bg-design-bg/50 backdrop-blur')}>
-                <span className="size-2 rounded-full bg-design-live motion-safe:animate-pulse" aria-hidden="true" /> {t('liveScores')}
+                {feedStatus === 'ready' && live.length > 0 && <span className="size-2 rounded-full bg-design-live motion-safe:animate-pulse" aria-hidden="true" />}
+                {t('liveScores')}
               </Link>
             </div>
           </div>

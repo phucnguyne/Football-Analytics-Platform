@@ -629,6 +629,7 @@
     "loadFailed": "Chưa tải được tỷ số trực tiếp. Thử lại để kiểm tra cập nhật.",
     "retry": "Thử lại",
     "empty": "Hiện không có trận nào đang diễn ra",
+    "recentResults": "Kết quả gần đây",
     "auto": "Trang tự cập nhật khi trận đấu bắt đầu.",
     "schedule": "Xem lịch thi đấu",
     "fallback": "Trận đang diễn ra",

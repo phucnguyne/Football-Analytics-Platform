@@ -14,6 +14,7 @@ const liveStatuses = ['IN_PLAY', 'PAUSED']
 const scheduledStatuses = ['SCHEDULED', 'TIMED']
 const step = { upcoming: 4, results: 10 }
 const filterClass = 'h-10 min-w-0 rounded-md border bg-background px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring'
+const historyTitleClass = 'border-b bg-muted/40 px-4 py-3 text-base font-bold'
 
 export function TeamMatchHistory({ teamId, matches }: { teamId: number; matches: TeamHistoryMatch[] }) {
   const t = useTranslations('Team')
@@ -96,7 +97,7 @@ function HistoryLists({ matches, teamId }: { matches: TeamHistoryMatch[]; teamId
       </div>
       <div id="team-fixtures" className={cn('min-w-0 space-y-4', mobileView === 'results' && 'hidden lg:block')}>
         <section aria-labelledby="team-upcoming-title" className="min-w-0 overflow-hidden rounded-xl border bg-card">
-          <h3 id="team-upcoming-title" className="sr-only border-b bg-muted/40 px-4 py-3 text-base font-bold lg:not-sr-only">{t('historyUpcoming')}</h3>
+          <h3 id="team-upcoming-title" className={historyTitleClass}>{t('historyUpcoming')}</h3>
           {live.length + fixtures.length > 0 ? <ul className="divide-y">
             {[...live, ...fixtures.slice(0, limits.upcoming)].map((match) => <HistoryRow key={match.id} match={match} teamId={teamId} timeZone={timeZone} />)}
           </ul> : <p className="p-4 text-sm text-muted-foreground">{t('historyNoUpcoming')}</p>}
@@ -113,7 +114,7 @@ function HistoryLists({ matches, teamId }: { matches: TeamHistoryMatch[]; teamId
       </div>
       <section id="team-results" aria-labelledby="team-results-title" className={cn('min-w-0 overflow-hidden rounded-xl border bg-card',
         mobileView === 'upcoming' && 'hidden lg:block')}>
-        <h3 id="team-results-title" className="sr-only border-b bg-muted/40 px-4 py-3 text-base font-bold lg:not-sr-only">{t('historyResults')}</h3>
+        <h3 id="team-results-title" className={historyTitleClass}>{t('historyResults')}</h3>
         {results.length ? Array.from(months, ([month, rows]) => (
           <div key={month}>
             <h4 className="border-b bg-muted/25 px-4 py-2 text-xs font-semibold capitalize text-muted-foreground">{month}</h4>

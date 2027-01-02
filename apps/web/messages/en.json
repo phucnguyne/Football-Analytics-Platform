@@ -629,6 +629,7 @@
     "loadFailed": "Live scores could not be loaded. Try again to check for updates.",
     "retry": "Try again",
     "empty": "No matches are live right now",
+    "recentResults": "Recent results",
     "auto": "This page updates automatically when a tracked match starts.",
     "schedule": "View the match schedule",
     "fallback": "Live match",
